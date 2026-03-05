@@ -1,0 +1,307 @@
+"""DNS tunnel server — authoritative DNS server for the Umbra DNS transport.
+
+Listens on UDP/TCP port 53 and handles the Umbra DNS tunnel protocol:
+  - HELO queries → assign session tokens
+  - Upstream data queries → decode and enqueue for the tunnel
+  - Downstream poll queries → drain the downstream queue into TXT answers
+  - FIN queries → clean up session
+
+Usage:
+    from umbra.transport.dns.server import DnsTunnelServer
+
+    server = DnsTunnelServer(
+        domain="tunnel.example.com",
+        bind_host="0.0.0.0",
+        bind_port=5053,
+    )
+    await server.start()
+
+Requirements: dnspython >= 2.4
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import os
+import socket
+import struct
+import time
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any
+
+import dns.exception  # type: ignore[import-untyped]
+import dns.flags  # type: ignore[import-untyped]
+import dns.message  # type: ignore[import-untyped]
+import dns.name  # type: ignore[import-untyped]
+import dns.rdata  # type: ignore[import-untyped]
+import dns.rdataclass  # type: ignore[import-untyped]
+import dns.rdataset  # type: ignore[import-untyped]
+import dns.rdatatype  # type: ignore[import-untyped]
+import dns.rrset  # type: ignore[import-untyped]
+
+from umbra.common.logging import get_logger
+
+log = get_logger(__name__)
+
+_SESSION_TTL = 300  # seconds before idle session expires
+
+
+def _b32enc(data: bytes) -> str:
+    return base64.b32hexencode(data).decode().lower().rstrip("=")
+
+
+def _b32dec(s: str) -> bytes:
+    s = s.upper()
+    pad = (8 - len(s) % 8) % 8
+    return base64.b32hexdecode(s + "=" * pad)
+
+
+def _txt_rrset(name: str, *strings: str) -> dns.rrset.RRset:  # type: ignore[name-defined]
+    """Build a TXT RRset with the given strings."""
+    rname = dns.name.from_text(name)
+    rrset = dns.rrset.RRset(rname, dns.rdataclass.IN, dns.rdatatype.TXT)
+    for s in strings:
+        bstrings = [s.encode()]
+        rdata = dns.rdata.from_text(  # type: ignore[call-arg]
+            dns.rdataclass.IN, dns.rdatatype.TXT, f'"{s}"'
+        )
+        rrset.add(rdata, ttl=1)
+    return rrset
+
+
+@dataclass
+class _Session:
+    token: str
+    created: float = field(default_factory=time.monotonic)
+    last_active: float = field(default_factory=time.monotonic)
+    upstream_queue: asyncio.Queue[bytes] = field(default_factory=asyncio.Queue)
+    downstream_queue: asyncio.Queue[bytes] = field(default_factory=asyncio.Queue)
+    upstream_buf: dict[int, dict[int, str]] = field(default_factory=dict)  # seq→{idx→label}
+
+    def touch(self) -> None:
+        self.last_active = time.monotonic()
+
+    def expired(self) -> bool:
+        return time.monotonic() - self.last_active > _SESSION_TTL
+
+
+class DnsTunnelServer:
+    """Authoritative DNS server for the Umbra DNS tunnel protocol.
+
+    Handles hostname queries under ``domain`` and routes them
+    to the tunnel protocol handler, placing reassembled frames
+    into per-session upstream queues.
+
+    Args:
+        domain:     Authoritative domain (e.g. "tunnel.example.com").
+        bind_host:  IP to bind UDP listener (default "0.0.0.0").
+        bind_port:  UDP port to bind (default 5053; use 53 in production).
+    """
+
+    def __init__(
+        self,
+        domain: str,
+        bind_host: str = "0.0.0.0",
+        bind_port: int = 5053,
+    ) -> None:
+        self._domain = domain.rstrip(".") + "."
+        self._bind_host = bind_host
+        self._bind_port = bind_port
+        self._sessions: dict[str, _Session] = {}
+        self._server: asyncio.BaseTransport | None = None
+        self._on_frame: Any = None  # callback(session_token, data)
+
+    def set_frame_callback(self, cb: Any) -> None:
+        """Register callback called with (session_token, data_bytes) on each upstream frame."""
+        self._on_frame = cb
+
+    async def put_downstream(self, session_token: str, data: bytes) -> None:
+        """Queue data to be sent downstream to the client in the next poll response."""
+        sess = self._sessions.get(session_token)
+        if sess:
+            await sess.downstream_queue.put(data)
+
+    async def start(self) -> None:
+        """Start the UDP DNS server."""
+        loop = asyncio.get_event_loop()
+
+        transport, _ = await loop.create_datagram_endpoint(
+            lambda: _DnsUdpProtocol(self),
+            local_addr=(self._bind_host, self._bind_port),
+        )
+        self._server = transport
+        log.info(
+            "dns_server.started",
+            bind=f"{self._bind_host}:{self._bind_port}",
+            domain=self._domain,
+        )
+
+    async def stop(self) -> None:
+        if self._server:
+            self._server.close()
+            self._server = None
+        log.info("dns_server.stopped")
+
+    # ─────────────────────────────────────────── Internal protocol logic ────
+
+    def handle_query(self, wire: bytes) -> bytes:
+        """Parse a DNS query wire packet and return a response wire packet."""
+        try:
+            request = dns.message.from_wire(wire)
+        except dns.exception.DNSException:
+            return b""
+
+        response = dns.message.make_response(request)
+        response.flags |= dns.flags.AA  # type: ignore[attr-defined]
+
+        for q in request.question:
+            qname = q.name.to_text(omit_final_dot=True).lower()
+            self._route(qname, response)
+
+        return response.to_wire()
+
+    def _route(self, qname: str, response: dns.message.Message) -> None:  # type: ignore[name-defined]
+        """Route a query name to the appropriate tunnel protocol handler."""
+        suffix = "." + self._domain.rstrip(".")
+        if not qname.endswith(suffix) and qname != self._domain.rstrip("."):
+            return
+
+        # Strip the domain suffix to get the tunnel labels
+        path = qname[: -len(suffix)] if qname.endswith(suffix) else ""
+        labels = path.split(".")
+
+        if not labels:
+            return
+
+        # Dispatch on last label (sub-zone)
+        zone = labels[-1] if len(labels) >= 1 else ""
+
+        if zone == "ctrl":
+            self._handle_ctrl(labels[:-1], qname, response)
+        elif zone == "up":
+            self._handle_upstream(labels[:-1], qname, response)
+        elif zone == "dn":
+            self._handle_downstream(labels[:-1], qname, response)
+
+    def _handle_ctrl(
+        self, labels: list[str], qname: str, response: dns.message.Message  # type: ignore[name-defined]
+    ) -> None:
+        if not labels:
+            return
+        cmd = labels[-1]
+
+        if cmd == "helo" and len(labels) >= 2:
+            # helo.<nonce>.ctrl.<domain>
+            token = _b32enc(os.urandom(8))
+            sess = _Session(token=token)
+            self._sessions[token] = sess
+            rrset = _txt_rrset(qname, f"session:{token}")
+            response.answer.append(rrset)
+            log.info("dns_server.session_new", token=token)
+
+        elif cmd == "fin" and len(labels) >= 2:
+            # fin.<session>.ctrl.<domain>
+            token = labels[-2]
+            self._sessions.pop(token, None)
+            rrset = _txt_rrset(qname, "ok")
+            response.answer.append(rrset)
+            log.info("dns_server.session_fin", token=token)
+
+    def _handle_upstream(
+        self, labels: list[str], qname: str, response: dns.message.Message  # type: ignore[name-defined]
+    ) -> None:
+        # <b32data>.<frag_idx>.<msg_seq>.<session>.up.<domain>
+        if len(labels) < 4:
+            return
+        b32data, frag_idx_s, msg_seq_s, session_token = (
+            labels[0], labels[1], labels[2], labels[3]
+        )
+        sess = self._sessions.get(session_token)
+        if not sess:
+            return
+        sess.touch()
+
+        try:
+            frag_idx = int(frag_idx_s)
+            msg_seq = int(msg_seq_s)
+        except ValueError:
+            return
+
+        # Buffer fragment
+        if msg_seq not in sess.upstream_buf:
+            sess.upstream_buf[msg_seq] = {}
+        sess.upstream_buf[msg_seq][frag_idx] = b32data
+
+        # Check if we have a "terminal" fragment (no gaps starting from 0)
+        frags = sess.upstream_buf[msg_seq]
+        expected = list(range(max(frags.keys()) + 1))
+        if all(i in frags for i in expected):
+            # Reassemble
+            payload_parts = [_b32dec(frags[i]) for i in expected]
+            payload = b"".join(payload_parts)
+            del sess.upstream_buf[msg_seq]
+
+            if self._on_frame:
+                asyncio.ensure_future(
+                    self._dispatch_frame(session_token, payload)
+                )
+
+        response.answer.append(_txt_rrset(qname, "ok"))
+
+    def _handle_downstream(
+        self, labels: list[str], qname: str, response: dns.message.Message  # type: ignore[name-defined]
+    ) -> None:
+        # poll.<dn_seq>.<session>.dn.<domain>
+        if len(labels) < 3:
+            return
+        session_token = labels[2]
+        sess = self._sessions.get(session_token)
+        if not sess:
+            return
+        sess.touch()
+
+        # Drain up to 3 chunks from the downstream queue (TXT multi-answer)
+        answers: list[str] = []
+        for _ in range(3):
+            try:
+                data = sess.downstream_queue.get_nowait()
+                answers.append(f"data:{_b32enc(data)}")
+            except asyncio.QueueEmpty:
+                break
+
+        if answers:
+            rrset = _txt_rrset(qname, *answers)
+            response.answer.append(rrset)
+        else:
+            response.answer.append(_txt_rrset(qname, "ok"))
+
+    async def _dispatch_frame(self, token: str, data: bytes) -> None:
+        if self._on_frame:
+            try:
+                await self._on_frame(token, data)
+            except Exception as exc:
+                log.warning("dns_server.frame_dispatch_error", error=str(exc))
+
+
+class _DnsUdpProtocol(asyncio.DatagramProtocol):
+    """asyncio UDP protocol that passes packets to DnsTunnelServer."""
+
+    def __init__(self, server: DnsTunnelServer) -> None:
+        self._server = server
+        self._transport: asyncio.DatagramTransport | None = None
+
+    def connection_made(self, transport: asyncio.BaseTransport) -> None:
+        self._transport = transport  # type: ignore[assignment]
+
+    def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
+        try:
+            response = self._server.handle_query(data)
+            if response and self._transport:
+                self._transport.sendto(response, addr)
+        except Exception as exc:
+            log.warning("dns_server.udp_error", error=str(exc))
+
+    def error_received(self, exc: Exception) -> None:
+        log.warning("dns_server.socket_error", error=str(exc))
