@@ -109,7 +109,7 @@
 | 3.3 | `websocket.py` — WebSocketTransport | ✅ | |
 | 3.4 | Entry points registration in `pyproject.toml` | ✅ | |
 | 3.5 | Unit tests for all raw transports | ✅ | TCP/TLS/WebSocket (test_raw_transports.py) |
-| 3.6 | Integration test: TCP tunnel client ↔ server | ⬜ | |
+| 3.6 | Integration test: TCP tunnel client ↔ server | ✅ | 4 tests: handshake, multi-stream, auth, sequential clients |
 
 ---
 
@@ -143,7 +143,7 @@
 | 5.1 | `transport.py` — WebRTCTransport (aiortc) | ✅ | Full aiortc impl with lazy imports |
 | 5.2 | `signaling.py` — WebSocket-based signaling | ✅ | aiohttp HTTP signaling server |
 | 5.3 | `config.py` — STUN/TURN configuration | ✅ | |
-| 5.4 | Unit tests | ⬜ | |
+| 5.4 | Unit tests | ✅ | 20 tests: config models, transport init, error paths |
 | 5.5 | Integration test: WebRTC tunnel | ⬜ | |
 
 ---
@@ -238,7 +238,7 @@
 | 10.8 | Config page (view, validate) | ✅ | JSON view per section, validate button |
 | 10.9 | Keys page (public key, fingerprint) | ✅ | copy buttons, protocol info |
 | 10.10 | WebSocket integration for real-time updates | ✅ | `api.ts` event stream + BandwidthChart |
-| 10.11 | Responsive mobile layout | ⬜ | sidebar collapses on mobile pending |
+| 10.11 | Responsive mobile layout | ✅ | DashboardShell: hamburger menu, slide-in sidebar, backdrop overlay |
 
 ---
 
@@ -257,7 +257,7 @@
 | 11.7 | Prometheus config (`deploy/prometheus.yml`) | ✅ | Scrapes server + api every 15s |
 | 11.8 | Grafana dashboard JSON (pre-provisioned) | ✅ | umbra-overview.json auto-provisioned |
 | 11.9 | Health check scripts | ✅ | scripts/healthcheck-{api,server,web,all}.sh |
-| 11.10 | Docker build verification | ⬜ | |
+| 11.10 | Docker build verification | ✅ | scripts/verify-docker-builds.sh + .ps1 (4 images) |
 
 ---
 
@@ -273,7 +273,7 @@
 | 12.4 | `docs/configuration.md` — Config reference | ✅ | All sections + env vars + security notes |
 | 12.5 | `CONTRIBUTING.md` | ✅ | |
 | 12.6 | `CHANGELOG.md` | ✅ | |
-| 12.7 | API reference (auto-generated OpenAPI) | ⬜ | |
+| 12.7 | API reference (auto-generated OpenAPI) | ✅ | docs/api-reference.md — all endpoints, WebSocket events, examples |
 | 12.8 | README badges (CI status, license, PyPI) | ✅ | CI, Docker, GPL, Python, Ruff, mypy, Codecov |
 
 ---
@@ -289,7 +289,7 @@
 | **M4: CLI & API** | Phase 8-9 done | ✅ | Full CLI + REST API implemented |
 | **M5: Web Dashboard** | Phase 10 done | ✅ | All 6 pages complete (dashboard, sessions, transports, logs, config, keys) |
 | **M6: All Transports** | Phase 5-6 done | 🔵 | Stubs done, full implementation pending |
-| **M7: Production** | Phase 11-12 done | 🔵 | Health checks, transport docs, config docs, README badges done; 11.10+12.7 pending |
+| **M7: Production** | Phase 11-12 done | ✅ | Health checks, transport docs, config docs, API reference, README badges, Docker verify, mobile layout |
 
 ---
 
