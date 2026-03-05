@@ -19,6 +19,7 @@ from typing import Any
 
 import anyio
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Header
+from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from umbra.common.config import UmbraConfig

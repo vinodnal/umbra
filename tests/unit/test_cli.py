@@ -1,0 +1,174 @@
+"""Unit tests for the Umbra CLI (umbra-cli package).
+
+Uses typer.testing.CliRunner to invoke commands without side effects.
+Tests that require file I/O use tmp_path fixtures.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from typer.testing import CliRunner
+
+from umbra.cli.main import app
+
+runner = CliRunner()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Helpers
+# ──────────────────────────────────────────────────────────────────────────────
+
+def invoke(*args: str) -> "Result":  # type: ignore[name-defined]
+    return runner.invoke(app, list(args))
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Top-level help / version
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTopLevel:
+    def test_help_shows_commands(self) -> None:
+        result = invoke("--help")
+        assert result.exit_code == 0
+        assert "umbra" in result.output.lower()
+
+    def test_no_args_shows_help(self) -> None:
+        result = invoke()
+        # typer with no_args_is_help=True may return exit code 0 or 2 depending on version
+        assert result.exit_code in (0, 2)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# config init
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigInit:
+    def test_creates_config_file(self, tmp_path: Path) -> None:
+        out = tmp_path / "umbra.toml"
+        result = invoke("config", "init", "--output", str(out))
+        assert result.exit_code == 0, result.output
+        assert out.exists()
+        content = out.read_text(encoding="utf-8")
+        assert "[general]" in content or "general" in content
+
+    def test_refuses_overwrite_by_default(self, tmp_path: Path) -> None:
+        out = tmp_path / "umbra.toml"
+        out.write_text("[general]\nmode = 'client'\n", encoding="utf-8")
+        result = invoke("config", "init", "--output", str(out))
+        assert result.exit_code != 0
+        # File should be unchanged
+        assert out.read_text(encoding="utf-8").strip() == "[general]\nmode = 'client'"
+
+    def test_overwrite_flag_replaces_file(self, tmp_path: Path) -> None:
+        out = tmp_path / "umbra.toml"
+        out.write_text("old content", encoding="utf-8")
+        result = invoke("config", "init", "--output", str(out), "--overwrite")
+        assert result.exit_code == 0, result.output
+        assert out.read_text(encoding="utf-8") != "old content"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# config validate
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigValidate:
+    def test_valid_config_exits_0(self, tmp_path: Path) -> None:
+        """A minimal valid config should pass validation."""
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text(
+            '[general]\nmode = "client"\n[client]\nsocks_listen = "127.0.0.1:1080"\n',
+            encoding="utf-8",
+        )
+        result = invoke("config", "validate", str(cfg))
+        assert result.exit_code == 0, result.output
+
+    def test_missing_file_exits_nonzero(self, tmp_path: Path) -> None:
+        result = invoke("config", "validate", str(tmp_path / "nonexistent.toml"))
+        assert result.exit_code != 0
+
+    def test_invalid_mode_exits_nonzero(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "bad.toml"
+        cfg.write_text('[general]\nmode = "invalid_mode"\n', encoding="utf-8")
+        result = invoke("config", "validate", str(cfg))
+        assert result.exit_code != 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# keys generate / keys show
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestKeysGenerate:
+    def test_generates_key_file(self, tmp_path: Path) -> None:
+        key_file = tmp_path / "umbra.key"
+        result = invoke("keys", "generate", "--output", str(key_file))
+        assert result.exit_code == 0, result.output
+        assert key_file.exists()
+
+    def test_output_contains_public_key(self, tmp_path: Path) -> None:
+        key_file = tmp_path / "umbra.key"
+        result = invoke("keys", "generate", "--output", str(key_file))
+        assert result.exit_code == 0
+        assert "base64:" in result.output
+
+    def test_output_contains_fingerprint(self, tmp_path: Path) -> None:
+        key_file = tmp_path / "umbra.key"
+        result = invoke("keys", "generate", "--output", str(key_file))
+        assert result.exit_code == 0
+        assert "Fingerprint:" in result.output or "fingerprint" in result.output.lower()
+
+
+class TestKeysShow:
+    def test_shows_key_for_existing_file(self, tmp_path: Path) -> None:
+        key_file = tmp_path / "umbra.key"
+        # First generate
+        gen_result = invoke("keys", "generate", "--output", str(key_file))
+        assert gen_result.exit_code == 0
+
+        # Then show
+        result = invoke("keys", "show", str(key_file))
+        assert result.exit_code == 0, result.output
+        assert "base64:" in result.output
+
+    def test_missing_key_exits_nonzero(self) -> None:
+        result = invoke("keys", "show", "/nonexistent/umbra.key")
+        assert result.exit_code != 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# transports list
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsList:
+    def test_lists_transports(self) -> None:
+        result = invoke("transports")
+        # Either shows installed transports or "No transports installed"
+        assert result.exit_code == 0, result.output
+        # With umbra-transport-raw installed, should see at least one transport
+        output_lower = result.output.lower()
+        assert "transport" in output_lower or "raw" in output_lower
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# status / stop — without live daemon
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestStatusNoApi:
+    def test_status_without_api_exits_nonzero(self) -> None:
+        """When no API is running, status should fail gracefully."""
+        result = invoke("status", "--api", "http://127.0.0.1:19999")
+        # Should exit non-zero, not crash with unhandled exception
+        assert result.exit_code != 0
+
+    def test_stop_without_api_exits_nonzero(self) -> None:
+        result = invoke("stop", "--api", "http://127.0.0.1:19999")
+        assert result.exit_code != 0

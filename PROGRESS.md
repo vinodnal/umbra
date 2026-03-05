@@ -108,7 +108,7 @@
 | 3.2 | `tls.py` — TlsTransport (TCP + TLS, SNI override, ALPN) | ✅ | |
 | 3.3 | `websocket.py` — WebSocketTransport | ✅ | |
 | 3.4 | Entry points registration in `pyproject.toml` | ✅ | |
-| 3.5 | Unit tests for all raw transports | ⬜ | |
+| 3.5 | Unit tests for all raw transports | ✅ | TCP/TLS/WebSocket (test_raw_transports.py) |
 | 3.6 | Integration test: TCP tunnel client ↔ server | ⬜ | |
 
 ---
@@ -198,7 +198,7 @@
 | 8.7 | `bridge-line` command | ✅ | outputs Tor PT bridge line |
 | 8.8 | `status` command (via API) | ✅ | Rich table + `version` + `logs` commands |
 | 8.9 | Rich output formatting (tables, colors) | ✅ | Rich panels, tables, status indicators |
-| 8.10 | Unit tests for CLI commands | ⬜ | |
+| 8.10 | Unit tests for CLI commands | ✅ | test_cli.py: config/keys/transports/status |
 
 ---
 
@@ -218,7 +218,7 @@
 | 9.8 | `GET /api/v1/keys/public` | ✅ | public key + fingerprint |
 | 9.9 | `GET /api/v1/health` | ✅ | health check |
 | 9.10 | `WS /ws/events` — WebSocket events | ✅ | real-time event stream |
-| 9.11 | Unit tests for API endpoints | ⬜ | |
+| 9.11 | Unit tests for API endpoints | ✅ | test_api.py: all 10 endpoint groups + auth |
 
 ---
 
@@ -256,7 +256,7 @@
 | 11.6 | `docker-compose.dev.yml` (development) | ✅ | |
 | 11.7 | Prometheus config (`deploy/prometheus.yml`) | ✅ | Scrapes server + api every 15s |
 | 11.8 | Grafana dashboard JSON (pre-provisioned) | ✅ | umbra-overview.json auto-provisioned |
-| 11.9 | Health check scripts | ⬜ | |
+| 11.9 | Health check scripts | ✅ | scripts/healthcheck-{api,server,web,all}.sh |
 | 11.10 | Docker build verification | ⬜ | |
 
 ---
@@ -269,12 +269,12 @@
 |---|------|--------|-------|
 | 12.1 | `docs/development.md` — Developer setup guide | ✅ | |
 | 12.2 | `docs/deployment.md` — Production deployment guide | ✅ | |
-| 12.3 | `docs/transports/` — Per-transport docs | ⬜ | |
-| 12.4 | `docs/configuration.md` — Config reference | ⬜ | |
+| 12.3 | `docs/transports/` — Per-transport docs | ✅ | README + tcp/tls/ws/webrtc/dns/whatsapp.md |
+| 12.4 | `docs/configuration.md` — Config reference | ✅ | All sections + env vars + security notes |
 | 12.5 | `CONTRIBUTING.md` | ✅ | |
 | 12.6 | `CHANGELOG.md` | ✅ | |
 | 12.7 | API reference (auto-generated OpenAPI) | ⬜ | |
-| 12.8 | README badges (CI status, license, PyPI) | ⬜ | |
+| 12.8 | README badges (CI status, license, PyPI) | ✅ | CI, Docker, GPL, Python, Ruff, mypy, Codecov |
 
 ---
 
@@ -289,7 +289,7 @@
 | **M4: CLI & API** | Phase 8-9 done | ✅ | Full CLI + REST API implemented |
 | **M5: Web Dashboard** | Phase 10 done | ✅ | All 6 pages complete (dashboard, sessions, transports, logs, config, keys) |
 | **M6: All Transports** | Phase 5-6 done | 🔵 | Stubs done, full implementation pending |
-| **M7: Production** | Phase 11-12 done | 🔵 | Dockerfiles done, monitoring + docs pending |
+| **M7: Production** | Phase 11-12 done | 🔵 | Health checks, transport docs, config docs, README badges done; 11.10+12.7 pending |
 
 ---
 

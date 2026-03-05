@@ -1,0 +1,247 @@
+"""Unit tests for the Umbra REST API (umbra-api package).
+
+Uses FastAPI TestClient (httpx-based) to test all API endpoints without
+starting a real server. Tests run synchronously — no anyio needed.
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from umbra.api.app import create_app
+from umbra.common.config import UmbraConfig
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Fixtures
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture()
+def client() -> TestClient:
+    """API client with default config and no daemon."""
+    app = create_app(config=UmbraConfig.default(), daemon=None)
+    return TestClient(app)
+
+
+@pytest.fixture()
+def client_with_key() -> TestClient:
+    """API client with API key authentication enabled."""
+    cfg = UmbraConfig.default()
+    cfg.api.api_key = "test-secret"
+    app = create_app(config=cfg, daemon=None)
+    return TestClient(app)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Health check
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestHealth:
+    def test_health_returns_ok(self, client: TestClient) -> None:
+        resp = client.get("/health")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "ok"
+        assert "version" in data
+
+    def test_health_no_auth_required(self, client_with_key: TestClient) -> None:
+        """Health check must work without API key."""
+        resp = client_with_key.get("/health")
+        assert resp.status_code == 200
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# API key authentication
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestAuthentication:
+    def test_protected_endpoint_without_key_returns_401(
+        self, client_with_key: TestClient
+    ) -> None:
+        resp = client_with_key.get("/api/v1/status")
+        assert resp.status_code == 401
+
+    def test_protected_endpoint_with_wrong_key_returns_401(
+        self, client_with_key: TestClient
+    ) -> None:
+        resp = client_with_key.get(
+            "/api/v1/status", headers={"X-Api-Key": "wrong-key"}
+        )
+        assert resp.status_code == 401
+
+    def test_protected_endpoint_with_correct_key_returns_200(
+        self, client_with_key: TestClient
+    ) -> None:
+        resp = client_with_key.get(
+            "/api/v1/status", headers={"X-Api-Key": "test-secret"}
+        )
+        assert resp.status_code == 200
+
+    def test_no_auth_configured_allows_all(self, client: TestClient) -> None:
+        """When api_key is empty, all requests are allowed."""
+        resp = client.get("/api/v1/status")
+        assert resp.status_code == 200
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Status endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestStatusEndpoint:
+    def test_status_without_daemon_returns_stopped(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/status")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["state"] == "stopped"
+
+    def test_status_response_has_expected_fields(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/status")
+        data = resp.json()
+        assert "state" in data
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Stats endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestStatsEndpoint:
+    def test_stats_without_daemon_returns_stopped(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/stats")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["state"] == "stopped"
+
+    def test_stats_has_numeric_fields(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/stats")
+        data = resp.json()
+        assert "bytes_sent" in data
+        assert isinstance(data["bytes_sent"], int)
+        assert "bytes_received" in data
+        assert isinstance(data["bytes_received"], int)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Sessions endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestSessionsEndpoint:
+    def test_sessions_without_daemon_returns_empty_list(
+        self, client: TestClient
+    ) -> None:
+        resp = client.get("/api/v1/sessions")
+        assert resp.status_code == 200
+        assert resp.json() == []
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Config endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigEndpoint:
+    def test_config_returns_mode(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "mode" in data
+        assert data["mode"] in ("client", "server", "bridge")
+
+    def test_config_returns_transports_list(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config")
+        data = resp.json()
+        assert "transports" in data
+        assert isinstance(data["transports"], list)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Transports endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsEndpoint:
+    def test_transports_returns_list(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/transports")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert isinstance(data, list)
+
+    def test_transports_have_name_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/transports")
+        data = resp.json()
+        for item in data:
+            assert "name" in item
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Logs endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestLogsEndpoint:
+    def test_logs_returns_object_with_logs_list(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/logs")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "logs" in data
+        assert isinstance(data["logs"], list)
+
+    def test_logs_accepts_n_parameter(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/logs?n=10")
+        assert resp.status_code == 200
+
+    def test_logs_accepts_level_parameter(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/logs?level=error")
+        assert resp.status_code == 200
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Keys endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestKeysEndpoint:
+    def test_keys_without_daemon_returns_404(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/keys/public")
+        assert resp.status_code == 404
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Stop endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestStopEndpoint:
+    def test_stop_returns_ok(self, client: TestClient) -> None:
+        resp = client.post("/api/v1/stop")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "message" in data
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# OpenAPI / docs
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestOpenAPI:
+    def test_openapi_schema_is_accessible(self, client: TestClient) -> None:
+        resp = client.get("/openapi.json")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "openapi" in data
+        assert data["info"]["title"] == "Umbra API"
+
+    def test_swagger_ui_is_accessible(self, client: TestClient) -> None:
+        resp = client.get("/docs")
+        assert resp.status_code == 200
+
+    def test_redoc_is_accessible(self, client: TestClient) -> None:
+        resp = client.get("/redoc")
+        assert resp.status_code == 200
