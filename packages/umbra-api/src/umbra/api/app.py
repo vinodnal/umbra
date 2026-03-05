@@ -333,3 +333,8 @@ async def main() -> None:
             log_level=cfg.general.log.level.value.lower(),
         )
     ).serve()
+
+
+# Module-level app instance for uvicorn / ASGI servers.
+# ``uvicorn umbra.api.app:app`` works out of the box.
+app = create_app()

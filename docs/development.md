@@ -43,7 +43,10 @@ development extras.  A single virtual environment is created at `.venv/`.
 
 ```bash
 # Start the API server (hot-reload)
-uv run uvicorn umbra.api.app:app --reload --port 8081
+uv run uvicorn umbra.api.app:app --reload --port 8081 --reload-dir packages
+
+# Or use the built-in entry point (reads umbra.toml automatically):
+uv run umbra-api
 
 # Talk to it
 uv run umbra --help
