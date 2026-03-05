@@ -39,21 +39,50 @@ development extras.  A single virtual environment is created at `.venv/`.
 
 ## Running the Stack Locally
 
-### API + CLI only
+### Quick start (local dev — recommended)
+
+**Step 1 — one-time key & config setup:**
 
 ```bash
-# Start the API server (hot-reload)
-uv run uvicorn umbra.api.app:app --reload --port 8081 --reload-dir packages
-
-# Or use the built-in entry point (reads umbra.toml automatically):
-uv run umbra-api
-
-# Talk to it
-uv run umbra --help
-uv run umbra status
+uv run python scripts/dev_setup.py
 ```
 
-### Full Docker Compose (recommended for integration work)
+Generates `keys/server.key` and `keys/client.key`, registers the client public
+key with the server, and writes the server public key into
+`config/dev-client.toml` automatically.
+
+**Step 2 — start the whole stack:**
+
+*VS Code:* press `Ctrl+Shift+B` (default build task → **Umbra: Dev Stack**) — opens server, client, and API each in a dedicated terminal panel.
+
+*PowerShell:*
+
+```powershell
+.\scripts\dev.ps1             # opens 3 separate windows
+.\scripts\dev.ps1 -Setup      # run key setup first, then start
+.\scripts\dev.ps1 -Only server  # single component
+.\scripts\dev.ps1 -Stop       # kill all dev processes
+```
+
+*Manual (one process at a time):*
+
+```bash
+uv run umbra start --config config/dev-server.toml   # tunnel :9000, API :8081
+uv run umbra start --config config/dev-client.toml   # SOCKS5 :1080, API :8082
+uv run uvicorn umbra.api.app:app --reload --port 8081 --reload-dir packages
+```
+
+Dev endpoints once running:
+
+| Service | Address |
+|---------|---------|
+| Tunnel server | `0.0.0.0:9000` (raw-tcp) |
+| SOCKS5 proxy | `127.0.0.1:1080` |
+| HTTP proxy | `127.0.0.1:8080` |
+| REST API (server) | http://127.0.0.1:8081/docs |
+| REST API (client) | http://127.0.0.1:8082/docs |
+
+### Full Docker Compose
 
 ```bash
 # Production-like stack: server, API, web, Prometheus, Grafana
@@ -62,8 +91,6 @@ docker compose up
 # Dev mode with bind-mounts for hot-reload
 docker compose -f docker-compose.dev.yml up
 ```
-
-Services exposed locally:
 
 | Service | URL |
 |---------|-----|
@@ -126,6 +153,7 @@ umbra/
 ├── tests/
 │   ├── unit/                  # Per-module unit tests
 │   └── integration/           # Cross-component tests
+├── config/                    # Dev configs (dev-server.toml, dev-client.toml)
 ├── deploy/                    # Docker, Prometheus, Grafana configs
 ├── docs/                      # Documentation
 └── PROGRESS.md                # Phase tracker

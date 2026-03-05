@@ -156,9 +156,21 @@ ClientTransportPlugin whatsapp exec umbra pt-client
 ## Development
 
 ```bash
-# Setup
-uv sync
+# One-time: generate keys and configure dev configs
+uv run python scripts/dev_setup.py
 
+# Start full dev stack (VS Code)
+# Ctrl+Shift+B  →  Umbra: Dev Stack
+
+# Start full dev stack (PowerShell)
+.\scripts\dev.ps1
+
+# Or start manually
+uv run umbra start --config config/dev-server.toml
+uv run umbra start --config config/dev-client.toml
+```
+
+```bash
 # Lint + format
 uv run ruff check . && uv run ruff format .
 
