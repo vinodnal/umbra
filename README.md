@@ -47,14 +47,14 @@ Umbra implements the **Tor Pluggable Transport 2.1 specification**, making every
 pip install umbra-server umbra-transport-raw
 
 # Generate keys
-umbra keygen --output keys/
+umbra keys generate
 
 # Configure
 cp umbra.toml.example umbra.toml
 # Edit umbra.toml: set [general] mode = "server"
 
 # Run
-umbra server start
+umbra start
 ```
 
 ### Client (censored-network side)
@@ -68,7 +68,7 @@ cp umbra.toml.example umbra.toml
 # Edit umbra.toml: set server_public_key and transport
 
 # Run
-umbra client start
+umbra start
 # → SOCKS5 proxy at 127.0.0.1:1080
 # → HTTP proxy at 127.0.0.1:8080
 ```
@@ -79,7 +79,7 @@ umbra client start
 git clone https://github.com/umbra-project/umbra
 cd umbra
 docker compose up
-# Server: :9000 | API: :8081 | Dashboard: :3000 | Metrics: :9090
+# Server: :9000 | API: :8081 | Web: :3001 | Grafana: :3000 | Metrics: :9090
 ```
 
 ---
@@ -119,18 +119,18 @@ packages/
 ```toml
 [general]
 mode = "client"  # or "server"
-private_key = "keys/umbra.key"
 log_level = "info"
 
 [client]
-server_public_key = "base64:MCow..."
-socks_listen = "127.0.0.1:1080"
-strategy = "failover"
+server_address = "relay.example.com:9000"
+transport = "raw-tls"
+socks5_listen = "127.0.0.1:1080"
+private_key_path = "keys/client.key"
+server_public_key_path = "keys/server.pub"
 
 [transport.raw-tls]
-enabled = true
-address = "relay.example.com:443"
 sni = "cdn.example.com"
+alpn = ["h2", "http/1.1"]
 
 [transport.whatsapp]
 enabled = true

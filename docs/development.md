@@ -43,7 +43,7 @@ development extras.  A single virtual environment is created at `.venv/`.
 
 ```bash
 # Start the API server (hot-reload)
-uv run uvicorn umbra.api.app:app --reload --port 8080
+uv run uvicorn umbra.api.app:app --reload --port 8081
 
 # Talk to it
 uv run umbra --help
@@ -64,11 +64,11 @@ Services exposed locally:
 
 | Service | URL |
 |---------|-----|
-| Web dashboard | http://localhost:3000 |
-| REST API | http://localhost:8080 |
-| Umbra server | TCP 7777 |
+| Web dashboard | http://localhost:3001 |
+| REST API | http://localhost:8081 |
+| Umbra server | TCP 9000 |
 | Prometheus | http://localhost:9090 |
-| Grafana | http://localhost:3001 |
+| Grafana | http://localhost:3000 |
 
 ---
 
@@ -81,10 +81,7 @@ uv run pytest tests/unit/ -v
 # Integration tests (spins up in-process server)
 uv run pytest tests/integration/ -v
 
-# Single package
-uv run pytest packages/umbra-core/tests/ -v
-
-# With coverage report
+# All tests with coverage report
 uv run pytest tests/ --cov=packages --cov-report=html
 ```
 
@@ -225,16 +222,16 @@ layers are handled by `umbra-core`.
 ## Noise IK Key Generation
 
 ```python
-from umbra.core.crypto import NoiseKeyPair
-kp = NoiseKeyPair.generate()
-print(kp.public_key.hex())   # share with peers
-print(kp.secret_key.hex())   # keep secret
+from umbra.core.crypto import KeyPair
+kp = KeyPair.generate()
+print(kp.public.hex())    # share with peers
+print(kp.private.hex())   # keep secret
 ```
 
 Keys can also be generated via the CLI:
 
 ```bash
-uv run umbra keygen
+uv run umbra keys generate
 ```
 
 ---
