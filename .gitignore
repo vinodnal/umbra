@@ -1,0 +1,75 @@
+# ═══════════════════════════════════════════════════════════════
+# Umbra .gitignore
+# ═══════════════════════════════════════════════════════════════
+
+# ─── Python ───────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+*.whl
+.eggs/
+
+# ─── Virtual Environments ────────────────────────────────────
+.venv/
+venv/
+env/
+.uv/
+
+# ─── Testing / Coverage ─────────────────────────────────────
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.hypothesis/
+
+# ─── Type Checking ───────────────────────────────────────────
+.mypy_cache/
+.pytype/
+
+# ─── IDE ─────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ─── OS ──────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# ─── Node.js (umbra-web + WhatsApp bridge) ───────────────────
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# ─── Environment / Secrets ───────────────────────────────────
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+!certs/.gitkeep
+
+# ─── Umbra State ─────────────────────────────────────────────
+state/
+keys/
+!keys/.gitkeep
+
+# ─── Docker ──────────────────────────────────────────────────
+docker-compose.override.yml
+*.log
+
+# ─── Build Artifacts ─────────────────────────────────────────
+packages/umbra-transport-social/bridge/whatsapp/dist/
+
+# ─── Lock files (not uv.lock) ────────────────────────────────
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
