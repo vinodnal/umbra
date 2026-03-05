@@ -11,13 +11,13 @@ RFC 7231 §4.3.6 — CONNECT method.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 import re
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 import anyio
 import anyio.abc
 
-from umbra.common.errors import ProtocolError
 from umbra.common.logging import get_logger
 
 log = get_logger(__name__)

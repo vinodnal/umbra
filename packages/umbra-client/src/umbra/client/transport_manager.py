@@ -15,12 +15,10 @@ retried after an exponential backoff.
 from __future__ import annotations
 
 import asyncio
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
+import time
 from typing import Any
-
-import anyio
 
 from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger

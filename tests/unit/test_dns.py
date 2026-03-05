@@ -8,31 +8,30 @@ Tests:
 
 from __future__ import annotations
 
-import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-
+import pytest
 
 # ─── DNS encoding ───────────────────────────────────────────────────────────────
 
 class TestDnsEncoding:
     def test_empty_roundtrip(self) -> None:
-        from umbra.transport.dns.encoding import encode_label, decode_label
+        from umbra.transport.dns.encoding import decode_label, encode_label
         assert decode_label(encode_label(b"")) == b""
 
     def test_single_byte_roundtrip(self) -> None:
-        from umbra.transport.dns.encoding import encode_label, decode_label
+        from umbra.transport.dns.encoding import decode_label, encode_label
         for b in range(256):
             raw = bytes([b])
             assert decode_label(encode_label(raw)) == raw
 
     def test_max_bytes_roundtrip(self) -> None:
-        from umbra.transport.dns.encoding import encode_label, decode_label, MAX_LABEL_BYTES
+        from umbra.transport.dns.encoding import MAX_LABEL_BYTES, decode_label, encode_label
         data = bytes(range(MAX_LABEL_BYTES))
         assert decode_label(encode_label(data)) == data
 
     def test_label_length_within_dns_limit(self) -> None:
-        from umbra.transport.dns.encoding import encode_label, MAX_LABEL_BYTES
+        from umbra.transport.dns.encoding import MAX_LABEL_BYTES, encode_label
         data = bytes(range(MAX_LABEL_BYTES))
         label = encode_label(data)
         assert len(label) <= 63
@@ -50,20 +49,18 @@ class TestDnsEncoding:
         assert set(label) <= allowed
 
     def test_exceeds_limit_raises(self) -> None:
-        from umbra.transport.dns.encoding import encode_label, MAX_LABEL_BYTES
+        from umbra.transport.dns.encoding import MAX_LABEL_BYTES, encode_label
         with pytest.raises(ValueError, match="exceeds limit"):
             encode_label(b"x" * (MAX_LABEL_BYTES + 1))
 
     def test_fragment_payload_empty(self) -> None:
-        from umbra.transport.dns.encoding import fragment_payload, decode_label
+        from umbra.transport.dns.encoding import decode_label, fragment_payload
         labels = fragment_payload(b"")
         assert len(labels) == 1
         assert decode_label(labels[0]) == b""
 
     def test_fragment_payload_roundtrip(self) -> None:
-        from umbra.transport.dns.encoding import (
-            fragment_payload, reassemble_fragments
-        )
+        from umbra.transport.dns.encoding import fragment_payload, reassemble_fragments
         for size in [0, 1, 34, 35, 36, 70, 350, 1000]:
             data = bytes(range(256)) * (size // 256) + bytes(range(size % 256))
             labels = fragment_payload(data)

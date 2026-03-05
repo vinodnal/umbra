@@ -24,8 +24,6 @@ Wire format for each tunnel data message (after Noise decryption):
 
 from __future__ import annotations
 
-import anyio
-
 from umbra.common.errors import HandshakeError, ProtocolError
 from umbra.common.types import StreamId
 
@@ -146,7 +144,7 @@ class TunnelServer:
         self._local_key = local_key
         self._allowed_keys = allowed_keys
 
-    async def accept(self, transport: Transport) -> "TunnelServerSession":
+    async def accept(self, transport: Transport) -> TunnelServerSession:
         """Complete Noise handshake with a newly-accepted transport connection.
 
         Returns a ``TunnelServerSession`` that yields inbound streams.
@@ -284,7 +282,7 @@ class _EncryptedTransport:
         framed = struct.pack(">I", len(ct)) + ct
         await self._inner.send(framed)
 
-    async def recv(self, max_bytes: int = 65535) -> bytes:  # noqa: ARG002
+    async def recv(self, max_bytes: int = 65535) -> bytes:
         """Read and decrypt exactly one encrypted frame.
 
         *max_bytes* is ignored here — the encrypted frame boundary determines

@@ -1,0 +1,113 @@
+# Umbra sample configuration
+# Copy this file to umbra.toml and edit as needed.
+# Environment overrides: UMBRA_<SECTION>_<KEY>
+# Example: UMBRA_GENERAL_LOG__LEVEL=debug
+
+# ──────────────────────────────────────────────────────────────────────────────
+[general]
+# Operating mode: "client" or "server"
+mode = "server"
+
+# Log level: "debug", "info", "warning", "error"
+log_level = "info"
+
+# Log format: "console" (human readable) or "json" (structured)
+log_format = "console"
+
+# ──────────────────────────────────────────────────────────────────────────────
+[client]
+# The server address to connect to  (host:port)
+server_address = "example.com:9000"
+
+# Transport to use for the tunnel connection
+# Available: raw-tcp, raw-tls, raw-ws, whatsapp, dns, webrtc
+transport = "raw-tls"
+
+# SOCKS5 proxy listen address (for applications to connect through)
+socks5_listen = "127.0.0.1:1080"
+
+# HTTP proxy listen address (leave empty to disable)
+http_proxy_listen = ""
+
+# Path to this client's private key (Ed25519 / X25519)
+private_key_path = "keys/client.key"
+
+# Path to the server's public key for authentication
+server_public_key_path = "keys/server.pub"
+
+# Maximum number of concurrent streams over the tunnel
+max_streams = 64
+
+# ──────────────────────────────────────────────────────────────────────────────
+[server]
+# Address to listen on for incoming tunnel connections
+listen_address = "0.0.0.0:9000"
+
+# Path to this server's private key
+private_key_path = "keys/server.key"
+
+# Directory containing allowed client public keys
+# Each file should contain one Base64-encoded public key.
+allowed_keys_dir = "keys/allowed"
+
+# Maximum simultaneous client sessions
+max_sessions = 1000
+
+# ──────────────────────────────────────────────────────────────────────────────
+[api]
+# REST API + WebSocket event server listen address
+listen_address = "127.0.0.1:8081"
+
+# API key required for all management endpoints
+# Set to empty string to disable authentication (NOT recommended in production)
+api_key = "change-me-before-deploying"
+
+# ──────────────────────────────────────────────────────────────────────────────
+[metrics]
+# Enable Prometheus /metrics endpoint
+enabled = true
+listen_address = "127.0.0.1:9100"
+
+# ──────────────────────────────────────────────────────────────────────────────
+# ── Transport-specific options ────────────────────────────────────────────────
+
+[transport.raw-tls]
+# Server Name Indication (SNI) to use — can be set to a permitted CDN domain
+sni = "example.com"
+# ALPN protocols to advertise (mimics browser TLS)
+alpn = ["h2", "http/1.1"]
+# Whether to verify the server's TLS certificate
+verify_cert = true
+# Optional path to a custom CA bundle (PEM) for certificate verification
+# ca_cert_path = "/etc/ssl/certs/ca-certificates.crt"
+
+[transport.raw-ws]
+# WebSocket endpoint path
+path = "/ws"
+# Additional HTTP headers to send during handshake
+# [transport.raw-ws.headers]
+# "User-Agent" = "Mozilla/5.0"
+
+[transport.whatsapp]
+# Credentials directory used by the Baileys bridge
+credentials_dir = "state/whatsapp-auth"
+# Maximum messages per minute (rate limiting)
+rate_limit = "6/minute"
+# Path to the compiled Baileys bridge script
+bridge_script = "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
+
+[transport.dns]
+# DNS resolver to forward queries to
+resolver = "8.8.8.8:53"
+# Domain used for DNS tunneling (must be delegated to your server)
+tunnel_domain = "t.example.com"
+# Encoding: "base32" or "base64url"
+encoding = "base32"
+# Max bytes per DNS query payload
+max_query_bytes = 230
+
+[transport.webrtc]
+# STUN server list
+stun_servers = ["stun:stun.l.google.com:19302"]
+# Signalling server WebSocket URL (must run alongside umbra-server)
+signalling_url = "wss://example.com:9000/webrtc/signal"

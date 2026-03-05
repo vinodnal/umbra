@@ -21,10 +21,9 @@ All cryptography is done via the `cryptography` library (BoringSSL/OpenSSL backe
 
 from __future__ import annotations
 
-import os
-import struct
 from dataclasses import dataclass, field
 from pathlib import Path
+import struct
 from typing import NamedTuple
 
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
@@ -32,14 +31,13 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.hashes import BLAKE2s, Hash
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
-    PublicFormat,
-    PrivateFormat,
     NoEncryption,
+    PrivateFormat,
+    PublicFormat,
 )
 
 from umbra.common.errors import CryptoError, DecryptionError, HandshakeError
 from umbra.common.utils import key_fingerprint
-
 
 # ─── Key management ────────────────────────────────────────────────────────────
 
@@ -50,7 +48,7 @@ class KeyPair(NamedTuple):
     public: bytes     # 32 bytes
 
     @classmethod
-    def generate(cls) -> "KeyPair":
+    def generate(cls) -> KeyPair:
         """Generate a fresh ephemeral X25519 key pair."""
         priv = X25519PrivateKey.generate()
         pub = priv.public_key()
@@ -60,7 +58,7 @@ class KeyPair(NamedTuple):
         )
 
     @classmethod
-    def from_private_bytes(cls, private_bytes: bytes) -> "KeyPair":
+    def from_private_bytes(cls, private_bytes: bytes) -> KeyPair:
         """Derive a KeyPair from 32 raw private key bytes."""
         priv = X25519PrivateKey.from_private_bytes(private_bytes)
         pub = priv.public_key()
@@ -70,15 +68,15 @@ class KeyPair(NamedTuple):
         )
 
     @classmethod
-    def load(cls, path: str | Path) -> "KeyPair":
+    def load(cls, path: str | Path) -> KeyPair:
         """Load a key pair from a file containing raw 32-byte private key."""
         data = Path(path).read_bytes()
-        if len(data) != 32:  # noqa: PLR2004
+        if len(data) != 32:
             raise CryptoError(f"Key file {path!r} must contain exactly 32 bytes")
         return cls.from_private_bytes(data)
 
     @classmethod
-    def generate_and_save(cls, path: str | Path) -> "KeyPair":
+    def generate_and_save(cls, path: str | Path) -> KeyPair:
         """Generate a new key pair and persist the private key to disk."""
         kp = cls.generate()
         p = Path(path)
@@ -115,8 +113,8 @@ def _blake2s(data: bytes) -> bytes:
 def _hkdf(chaining_key: bytes, input_material: bytes) -> tuple[bytes, bytes]:
     """Noise HKDF: derive two new 32-byte keys from chaining_key + input."""
     # temp = HMAC-HASH(chaining_key, input_material)
-    import hmac
     import hashlib
+    import hmac
     temp = hmac.new(chaining_key, input_material, hashlib.blake2s).digest()
     k1 = hmac.new(temp, b"\x01", hashlib.blake2s).digest()
     k2 = hmac.new(temp, k1 + b"\x02", hashlib.blake2s).digest()
@@ -223,11 +221,11 @@ class HandshakeState:
             self._mix_hash(local_static.public)
 
     @classmethod
-    def initiator(cls, local_static: KeyPair, remote_static_public: bytes) -> "HandshakeState":
+    def initiator(cls, local_static: KeyPair, remote_static_public: bytes) -> HandshakeState:
         return cls(True, local_static, remote_static_public)
 
     @classmethod
-    def responder(cls, local_static: KeyPair) -> "HandshakeState":
+    def responder(cls, local_static: KeyPair) -> HandshakeState:
         return cls(False, local_static, None)
 
     def _mix_hash(self, data: bytes) -> None:

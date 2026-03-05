@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import Callable
-from functools import wraps
+import time
 from typing import Any, TypeVar
 
 import anyio
@@ -37,13 +36,13 @@ class TokenBucket:
         self._lock = anyio.Lock() if False else asyncio.Lock()  # use asyncio.Lock directly
 
     @classmethod
-    def from_rate_string(cls, rate_str: str) -> "TokenBucket":
+    def from_rate_string(cls, rate_str: str) -> TokenBucket:
         """Parse a rate string like '6/minute', '15/s', '100/hour'.
 
         Supported units: s, sec, second, min, minute, h, hour.
         """
         parts = rate_str.strip().split("/")
-        if len(parts) != 2:  # noqa: PLR2004
+        if len(parts) != 2:
             raise ValueError(f"Invalid rate string: {rate_str!r}. Expected 'N/unit'.")
         count = int(parts[0].strip())
         unit = parts[1].strip().lower()

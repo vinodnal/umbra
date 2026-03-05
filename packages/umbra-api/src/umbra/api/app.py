@@ -13,14 +13,13 @@ Endpoints:
 
 from __future__ import annotations
 
-import time
 from contextlib import asynccontextmanager
 from typing import Any
 
 import anyio
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Depends, Header
-from fastapi.responses import Response
+from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 
 from umbra.common.config import UmbraConfig
 from umbra.common.logging import get_logger
@@ -28,7 +27,6 @@ from umbra.common.utils import format_bytes, format_duration
 
 from .models import (
     ConfigResponse,
-    ErrorResponse,
     KeyInfoResponse,
     LogEntry,
     LogsResponse,
@@ -36,8 +34,8 @@ from .models import (
     SessionModel,
     StatsResponse,
     TransportInfoModel,
-    TunnelStatusResponse,
     TransportStatusModel,
+    TunnelStatusResponse,
 )
 
 log = get_logger(__name__)
@@ -180,6 +178,7 @@ def create_app(
         if daemon is None or not hasattr(daemon, "public_key"):
             raise HTTPException(status_code=404, detail="Server not running")
         import base64
+
         from umbra.common.utils import key_fingerprint
         pk = daemon.public_key
         return KeyInfoResponse(
@@ -281,8 +280,8 @@ def create_app(
 
     if cfg.metrics.enabled:
         try:
-            from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
             from fastapi.responses import Response
+            from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
             @app.get("/metrics", tags=["monitoring"])
             async def metrics() -> Response:
@@ -319,6 +318,7 @@ def create_app(
 async def main() -> None:
     """Entry point for ``umbra-api`` script."""
     import uvicorn
+
     from umbra.common.config import load_config_or_default
 
     cfg = load_config_or_default()

@@ -27,9 +27,6 @@ import os
 import sys
 from typing import Any
 
-import anyio
-
-from umbra.common.errors import ConfigError
 from umbra.common.logging import get_logger
 
 log = get_logger(__name__)

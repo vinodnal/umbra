@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import anyio
 import anyio.abc
-from anyio.streams.memory import MemoryObjectSendStream, MemoryObjectReceiveStream
 
 from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
@@ -52,7 +51,7 @@ class TcpTransport(BaseTransport):
         self._on_connected()
         log.info("tcp.connected", host=host, port=port)
 
-    async def accept(self, **kwargs: object) -> "TcpTransport":
+    async def accept(self, **kwargs: object) -> TcpTransport:
         """Accept one inbound TCP connection.
 
         The transport must have been started as a listener via ``listen()``.
@@ -63,7 +62,7 @@ class TcpTransport(BaseTransport):
             pass  # accept is handled in listen()
         raise TransportError("accept() called outside listen() context")
 
-    async def listen(self, address: str) -> "_TcpListenerTransport":
+    async def listen(self, address: str) -> _TcpListenerTransport:
         """Start listening on ``host:port``. Returns a listener transport."""
         host, port_str = _parse_address(address)
         port = int(port_str)
@@ -111,7 +110,7 @@ class _TcpListenerTransport:
     def __init__(self, listener: anyio.abc.Listener) -> None:
         self._listener = listener
 
-    async def __aenter__(self) -> "_TcpListenerTransport":
+    async def __aenter__(self) -> _TcpListenerTransport:
         return self
 
     async def __aexit__(self, *args: object) -> None:
@@ -126,7 +125,7 @@ class _TcpListenerTransport:
         t._on_connected()
         return t
 
-    async def serve(self, handler: "Callable[[TcpTransport], Awaitable[None]]") -> None:  # noqa: F821
+    async def serve(self, handler: Callable[[TcpTransport], Awaitable[None]]) -> None:  # noqa: F821
         """Serve connections, calling ``handler(TcpTransport)`` for each."""
         async def _handle(stream: anyio.abc.ByteStream) -> None:
             transport = TcpTransport()

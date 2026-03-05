@@ -88,8 +88,8 @@ def _b32dec(s: str) -> bytes:
 __all__ = [
     "MAX_LABEL_BYTES",
     "MAX_LABEL_CHARS",
-    "encode_label",
     "decode_label",
+    "encode_label",
     "fragment_payload",
     "reassemble_fragments",
 ]

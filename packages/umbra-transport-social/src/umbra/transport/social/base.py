@@ -12,13 +12,11 @@ All social media transports (WhatsApp, Messenger, Instagram) inherit from
 
 from __future__ import annotations
 
-import asyncio
 from abc import abstractmethod
+import asyncio
 from typing import Any
 
-import anyio
-
-from umbra.common.errors import RateLimitError, TransportDisconnectedError, TransportError
+from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
 from umbra.common.utils import TokenBucket
@@ -79,7 +77,7 @@ class SocialTransport(BaseTransport):
         self._connected = True
         log.info("social.connected", transport=str(self.transport_id), address=address)
 
-    async def accept(self, **kwargs: Any) -> "SocialTransport":
+    async def accept(self, **kwargs: Any) -> SocialTransport:
         raise TransportError(
             f"{self.transport_id} does not support server-side accept(); "
             "use a dedicated relay account and call connect()."
@@ -110,7 +108,7 @@ class SocialTransport(BaseTransport):
             data = await asyncio.wait_for(
                 self._recv_queue.get(), timeout=self._recv_timeout
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             raise TransportDisconnectedError(
                 f"{self.transport_id}: recv timed out after {self._recv_timeout}s"
             )

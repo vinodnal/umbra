@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pytest
 
-
 # ─── SessionStore ───────────────────────────────────────────────────────────────
 
 class TestSessionStore:
@@ -80,6 +79,7 @@ class TestSessionStore:
 
     def test_creates_directory(self, tmp_path: pytest.TempPathFactory) -> None:
         import pathlib
+
         from umbra.transport.social.session_store import SessionStore
         nested = pathlib.Path(str(tmp_path)) / "a" / "b" / "c"
         store = SessionStore(nested, platform="test")
@@ -98,14 +98,16 @@ class TestWhatsAppConfig:
         assert cfg.max_message_size == 60_000
 
     def test_invalid_encoding(self) -> None:
-        from umbra.transport.social.config import WhatsAppConfig
         import pydantic
+
+        from umbra.transport.social.config import WhatsAppConfig
         with pytest.raises(pydantic.ValidationError, match="encoding"):
             WhatsAppConfig(encoding="base9999")
 
     def test_invalid_rate_limit(self) -> None:
-        from umbra.transport.social.config import WhatsAppConfig
         import pydantic
+
+        from umbra.transport.social.config import WhatsAppConfig
         with pytest.raises(pydantic.ValidationError, match="rate_limit"):
             WhatsAppConfig(rate_limit="fast")
 

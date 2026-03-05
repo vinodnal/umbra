@@ -14,10 +14,9 @@ from __future__ import annotations
 import anyio
 
 from umbra.common.config import UmbraConfig
-from umbra.common.errors import TransportError, HandshakeError
+from umbra.common.errors import HandshakeError, TransportError
 from umbra.common.logging import configure_logging, get_logger
 from umbra.common.types import TunnelState, TunnelStats
-from umbra.common.utils import TokenBucket, retry_async
 from umbra.core.crypto import KeyPair
 from umbra.core.registry import get_registry
 from umbra.core.tunnel import TunnelClient
@@ -49,7 +48,7 @@ class ClientDaemon:
         self._stats = TunnelStats(state=TunnelState.STOPPED)
 
     @classmethod
-    def from_config(cls, config: UmbraConfig) -> "ClientDaemon":
+    def from_config(cls, config: UmbraConfig) -> ClientDaemon:
         """Build a ClientDaemon from an UmbraConfig."""
         import base64
         key_path = config.general.private_key

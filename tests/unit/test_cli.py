@@ -6,10 +6,7 @@ Tests that require file I/O use tmp_path fixtures.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-
-import pytest
 
 from typer.testing import CliRunner
 
@@ -22,7 +19,7 @@ runner = CliRunner()
 # Helpers
 # ──────────────────────────────────────────────────────────────────────────────
 
-def invoke(*args: str) -> "Result":  # type: ignore[name-defined]
+def invoke(*args: str) -> Result:  # type: ignore[name-defined]
     return runner.invoke(app, list(args))
 
 

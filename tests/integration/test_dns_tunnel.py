@@ -27,9 +27,8 @@ _DOMAIN = "tunnel.test"
 # ─── Fixtures ────────────────────────────────────────────────────────────────
 
 @pytest.fixture()
-async def echo_dns_server() -> "AsyncGenerator[DnsTunnelServer, None]":  # noqa: F821
+async def echo_dns_server() -> AsyncGenerator[DnsTunnelServer, None]:  # noqa: F821
     """DnsTunnelServer that echoes each upstream frame back downstream."""
-    from typing import AsyncGenerator
 
     server = DnsTunnelServer(domain=_DOMAIN, bind_host="127.0.0.1", bind_port=_DNS_PORT)
 

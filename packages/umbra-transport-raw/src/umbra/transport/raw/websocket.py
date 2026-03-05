@@ -12,10 +12,6 @@ Optional kwargs to connect():
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import AsyncIterator
-
-import anyio
 import websockets.asyncio.client as ws_client
 import websockets.exceptions
 

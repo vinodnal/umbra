@@ -35,17 +35,16 @@ _SIGNALING_URL = f"http://127.0.0.1:{_SIG_PORT}"
 
 async def _run_answerer(
     signaling_url: str,
-    data_received: "asyncio.Queue[bytes]",
+    data_received: asyncio.Queue[bytes],
     done_event: anyio.Event,
     echo: bool = True,
 ) -> None:
     """WebRTC answerer: waits for an offer, creates an answer, echoes data back."""
-    async with aiohttp.ClientSession() as session:
-        async with session.get(
-            f"{signaling_url}/wait",
-            timeout=aiohttp.ClientTimeout(total=30.0),
-        ) as resp:
-            offer_data: dict[str, Any] = await resp.json()
+    async with aiohttp.ClientSession() as session, session.get(
+        f"{signaling_url}/wait",
+        timeout=aiohttp.ClientTimeout(total=30.0),
+    ) as resp:
+        offer_data: dict[str, Any] = await resp.json()
 
     peer_id: str = offer_data["peer_id"]
     # No STUN servers — rely on host ICE candidates (same machine)
@@ -84,8 +83,7 @@ async def _run_answerer(
 # ─── Fixture ─────────────────────────────────────────────────────────────────
 
 @pytest.fixture()
-async def signaling_server() -> "AsyncGenerator[WebRTCSignalingServer, None]":  # noqa: F821
-    from typing import AsyncGenerator  # noqa: UP035
+async def signaling_server() -> AsyncGenerator[WebRTCSignalingServer, None]:  # noqa: F821
 
     sig = WebRTCSignalingServer(host="127.0.0.1", port=_SIG_PORT)
     await sig.start()
@@ -109,7 +107,7 @@ async def test_webrtc_signaling_server_starts(
                 timeout=aiohttp.ClientTimeout(total=1.0),
             ) as resp:
                 assert resp.status in (200, 408, 504)
-        except (asyncio.TimeoutError, aiohttp.ServerTimeoutError, aiohttp.ClientError):
+        except (TimeoutError, aiohttp.ServerTimeoutError, aiohttp.ClientError):
             pass  # no pending offer — expected
 
 

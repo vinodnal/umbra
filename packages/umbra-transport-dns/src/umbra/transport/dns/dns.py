@@ -28,14 +28,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import os
-from typing import Any
 
 import dns.exception  # type: ignore[import-untyped]
 import dns.flags  # type: ignore[import-untyped]
 import dns.message  # type: ignore[import-untyped]
 import dns.query  # type: ignore[import-untyped]
 import dns.rdatatype  # type: ignore[import-untyped]
-
 from umbra.common.errors import ProtocolError, TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId

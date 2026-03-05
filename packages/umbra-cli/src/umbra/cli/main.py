@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
-from typing import Optional
 
-import typer
+from rich import print as rprint
 from rich.console import Console
 from rich.table import Table
-from rich import print as rprint
+import typer
 
 app = typer.Typer(
     name="umbra",
@@ -73,8 +71,9 @@ def start(
     daemon: bool = typer.Option(False, "--daemon", "-d", help="Run in background (daemon mode)."),
 ) -> None:
     """Start the Umbra tunnel (client or server based on config)."""
-    from umbra.common.config import UmbraConfig, load_config_or_default
     import anyio
+
+    from umbra.common.config import load_config_or_default
 
     cfg = load_config_or_default(config)
     actual_mode = mode or cfg.general.mode
@@ -145,9 +144,10 @@ def config_validate(
     config: str = typer.Argument("umbra.toml"),
 ) -> None:
     """Validate a config file against the Umbra schema."""
+    from pydantic import ValidationError
+
     from umbra.common.config import UmbraConfig
     from umbra.common.errors import ConfigNotFoundError
-    from pydantic import ValidationError
 
     try:
         cfg = UmbraConfig.from_toml(config)
@@ -175,8 +175,9 @@ def keys_generate(
     output: str = typer.Option("keys/umbra.key", "--output", "-o", help="Output path."),
 ) -> None:
     """Generate a new Umbra key pair and save the private key."""
-    from umbra.core.crypto import KeyPair
     import base64
+
+    from umbra.core.crypto import KeyPair
 
     kp = KeyPair.generate_and_save(output)
     console.print(f"[green]Private key saved to {output!r}[/green]")
@@ -189,8 +190,9 @@ def keys_show(
     key_file: str = typer.Argument("keys/umbra.key"),
 ) -> None:
     """Show the public key and fingerprint for a private key file."""
-    from umbra.core.crypto import KeyPair
     import base64
+
+    from umbra.core.crypto import KeyPair
 
     try:
         kp = KeyPair.load(key_file)
@@ -232,9 +234,10 @@ def bridge_line(
     transport: str = typer.Option("raw-tcp", "--transport", "-t", help="Transport name."),
 ) -> None:
     """Print a Tor PT bridge line for use in torrc / Tor Browser."""
+    import base64
+
     from umbra.common.config import load_config_or_default
     from umbra.core.crypto import KeyPair
-    import base64
 
     cfg = load_config_or_default(config)
     key_file = cfg.server.key_file if hasattr(cfg.server, "key_file") else "keys/umbra.key"
@@ -257,7 +260,8 @@ def bridge_line(
 @app.command()
 def version() -> None:
     """Show Umbra version information."""
-    from importlib.metadata import version as pkg_version, PackageNotFoundError
+    from importlib.metadata import PackageNotFoundError
+    from importlib.metadata import version as pkg_version
 
     packages = [
         "umbra-common", "umbra-core", "umbra-client",

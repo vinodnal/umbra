@@ -59,7 +59,7 @@ class Socks5Server:
     def __init__(
         self,
         listen_addr: str,
-        connect_fn: "Callable[[str], Awaitable[Any]]",  # noqa: F821
+        connect_fn: Callable[[str], Awaitable[Any]],  # noqa: F821
     ) -> None:
         self._listen_addr = listen_addr
         self._connect_fn = connect_fn
@@ -111,7 +111,7 @@ class Socks5Server:
             tunnel_stream = await self._connect_fn(destination)
         except Exception as exc:
             await stream.send(_socks5_reply(_REP_CONN_REFUSED))
-            raise TransportError(f"SOCKS5: failed to open tunnel to {destination!r}: {exc}") from exc  # noqa: F821
+            raise TransportError(f"SOCKS5: failed to open tunnel to {destination!r}: {exc}") from exc
 
         await stream.send(_socks5_reply(_REP_OK))
         log.info("socks5.relaying", destination=destination)

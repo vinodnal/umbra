@@ -7,8 +7,6 @@ Can be imported directly by the DNS transport or the authoritative server::
 
 from __future__ import annotations
 
-from pydantic import Field
-
 from umbra.common.config import BaseTransportConfig
 
 

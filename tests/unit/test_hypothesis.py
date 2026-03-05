@@ -8,10 +8,8 @@ from __future__ import annotations
 
 import struct
 
-import pytest
-from hypothesis import assume, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
-
 
 # ─── Framing round-trip properties ─────────────────────────────────────────────
 
@@ -21,7 +19,7 @@ class TestFramingProperties:
     @given(data=st.binary(min_size=0, max_size=4096))
     @settings(max_examples=200)
     def test_any_bytes_payload_roundtrip(self, data: bytes) -> None:
-        from umbra.core.framing import FrameEncoder, FrameDecoder
+        from umbra.core.framing import FrameDecoder, FrameEncoder
 
         enc = FrameEncoder()
         dec = FrameDecoder()
@@ -40,7 +38,7 @@ class TestFramingProperties:
         ),
     )
     def test_multiple_frames_ordering(self, n: int, items: list[dict]) -> None:
-        from umbra.core.framing import FrameEncoder, FrameDecoder
+        from umbra.core.framing import FrameDecoder, FrameEncoder
 
         enc = FrameEncoder()
         dec = FrameDecoder()
@@ -56,7 +54,7 @@ class TestFramingProperties:
         split=st.integers(min_value=0, max_value=100),
     )
     def test_partial_feed_reassembly(self, data: bytes, split: int) -> None:
-        from umbra.core.framing import FrameEncoder, FrameDecoder
+        from umbra.core.framing import FrameDecoder, FrameEncoder
 
         enc = FrameEncoder()
         dec = FrameDecoder()
@@ -89,7 +87,7 @@ class TestCryptoProperties:
     @given(plaintext=st.binary(min_size=0, max_size=8192))
     @settings(max_examples=100)
     def test_encrypt_decrypt_identity(self, plaintext: bytes) -> None:
-        from umbra.core.crypto import KeyPair, HandshakeState
+        from umbra.core.crypto import HandshakeState, KeyPair
 
         init_kp = KeyPair.generate()
         resp_kp = KeyPair.generate()
@@ -114,7 +112,7 @@ class TestCryptoProperties:
     @settings(max_examples=50)
     def test_nonce_increments_correctly(self, msgs: list[bytes]) -> None:
         """Encrypting multiple messages with the same session succeeds."""
-        from umbra.core.crypto import KeyPair, HandshakeState
+        from umbra.core.crypto import HandshakeState, KeyPair
 
         init_kp = KeyPair.generate()
         resp_kp = KeyPair.generate()

@@ -12,7 +12,6 @@ Optional kwargs to connect():
 from __future__ import annotations
 
 import ssl
-from pathlib import Path
 
 import anyio
 import anyio.abc
@@ -21,6 +20,7 @@ from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
 from umbra.core.transport import BaseTransport
+
 from .tcp import _parse_address
 
 log = get_logger(__name__)

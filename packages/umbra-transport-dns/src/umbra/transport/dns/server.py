@@ -23,12 +23,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import os
-import socket
-import struct
-import time
-from collections import defaultdict
 from dataclasses import dataclass, field
+import os
+import time
 from typing import Any
 
 import dns.exception  # type: ignore[import-untyped]
@@ -40,7 +37,6 @@ import dns.rdataclass  # type: ignore[import-untyped]
 import dns.rdataset  # type: ignore[import-untyped]
 import dns.rdatatype  # type: ignore[import-untyped]
 import dns.rrset  # type: ignore[import-untyped]
-
 from umbra.common.logging import get_logger
 
 log = get_logger(__name__)

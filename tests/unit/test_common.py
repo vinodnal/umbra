@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-
 # ─── errors ────────────────────────────────────────────────────────────────────
 
 class TestErrors:
@@ -45,9 +44,9 @@ class TestErrors:
 
     def test_hierarchy(self) -> None:
         from umbra.common.errors import (
-            UmbraError,
             TransportError,
             TransportNotFoundError,
+            UmbraError,
         )
         e = TransportNotFoundError("tcp")
         assert isinstance(e, TransportError)
@@ -74,7 +73,8 @@ class TestTypes:
 
     def test_transport_stats_uptime(self) -> None:
         import time
-        from umbra.common.types import TransportStats, TransportId
+
+        from umbra.common.types import TransportId, TransportStats
         t = time.time() - 10
         stats = TransportStats(
             transport_id=TransportId("tcp-1"),
@@ -117,6 +117,7 @@ max_sessions = 50
 
     def test_invalid_mode(self) -> None:
         from pydantic import ValidationError
+
         from umbra.common.config import GeneralConfig
         with pytest.raises(ValidationError):
             GeneralConfig(mode="invalid")

@@ -17,7 +17,7 @@ from pathlib import Path
 import anyio
 
 from umbra.common.config import UmbraConfig
-from umbra.common.errors import AuthError, HandshakeError, TransportError
+from umbra.common.errors import HandshakeError, TransportError
 from umbra.common.logging import configure_logging, get_logger
 from umbra.common.types import KeyFingerprint, TransportId, TunnelState, TunnelStats
 from umbra.common.utils import key_fingerprint
@@ -56,7 +56,7 @@ class ServerDaemon:
         self._tunnel_server = TunnelServer(local_key, allowed_keys)
 
     @classmethod
-    def from_config(cls, config: UmbraConfig) -> "ServerDaemon":
+    def from_config(cls, config: UmbraConfig) -> ServerDaemon:
         """Build a ServerDaemon from an UmbraConfig."""
         key_path = config.general.private_key
         try:
@@ -178,13 +178,13 @@ def _load_allowed_keys(keys_dir: str) -> set[bytes]:
     for pub_file in path.glob("*.pub"):
         try:
             data = pub_file.read_bytes()
-            if len(data) == 32:  # noqa: PLR2004
+            if len(data) == 32:
                 keys.add(data)
             else:
                 # Try base64 decode
                 import base64 as _b64
                 decoded = _b64.b64decode(data.strip())
-                if len(decoded) == 32:  # noqa: PLR2004
+                if len(decoded) == 32:
                     keys.add(decoded)
         except Exception as exc:
             log.warning("server.bad_key_file", file=str(pub_file), error=str(exc))

@@ -41,7 +41,7 @@ class Transport(Protocol):
         """
         ...
 
-    async def accept(self, **kwargs: object) -> "Transport":
+    async def accept(self, **kwargs: object) -> Transport:
         """Wait for and accept an inbound connection.
 
         Returns a *new* Transport instance representing the accepted connection.
@@ -150,7 +150,7 @@ class BaseTransport(abc.ABC):
     @abc.abstractmethod
     async def recv(self, max_bytes: int = 65535) -> bytes: ...
 
-    async def accept(self, **kwargs: object) -> "BaseTransport":
+    async def accept(self, **kwargs: object) -> BaseTransport:
         raise NotImplementedError(f"{type(self).__name__} does not support accept()")
 
     async def close(self) -> None:

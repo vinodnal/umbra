@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-
 # ─── encoding ──────────────────────────────────────────────────────────────────
 
 class TestEncoding:
@@ -77,7 +76,7 @@ class TestEncoding:
 
 class TestFraming:
     def test_encode_decode_roundtrip(self) -> None:
-        from umbra.core.framing import FrameEncoder, FrameDecoder
+        from umbra.core.framing import FrameDecoder, FrameEncoder
         enc = FrameEncoder()
         dec = FrameDecoder()
         msg = {"type": "data", "stream_id": 1, "data": b"hello"}
@@ -88,7 +87,7 @@ class TestFraming:
         assert decoded["data"] == b"hello"
 
     def test_multiple_frames(self) -> None:
-        from umbra.core.framing import FrameEncoder, FrameDecoder
+        from umbra.core.framing import FrameDecoder, FrameEncoder
         enc = FrameEncoder()
         dec = FrameDecoder()
         messages = [{"n": i} for i in range(10)]
@@ -100,7 +99,7 @@ class TestFraming:
             assert d["n"] == i
 
     def test_partial_feed(self) -> None:
-        from umbra.core.framing import FrameEncoder, FrameDecoder
+        from umbra.core.framing import FrameDecoder, FrameEncoder
         enc = FrameEncoder()
         dec = FrameDecoder()
         frame = enc.encode({"x": 42})
@@ -147,8 +146,9 @@ class TestCrypto:
         assert all(c in "0123456789abcdef" for c in fp)
 
     def test_noise_session_encrypt_decrypt(self) -> None:
-        from umbra.core.crypto import NoiseSession
         import os
+
+        from umbra.core.crypto import NoiseSession
         k = os.urandom(32)
         s = NoiseSession(send_key=k, recv_key=k)
         plaintext = b"secret message"
@@ -221,8 +221,8 @@ class TestRegistry:
         assert inst.host == "example.com"
 
     def test_not_found(self) -> None:
-        from umbra.core.registry import TransportRegistry
         from umbra.common.errors import TransportNotFoundError
+        from umbra.core.registry import TransportRegistry
 
         reg = TransportRegistry()
         with pytest.raises(TransportNotFoundError):

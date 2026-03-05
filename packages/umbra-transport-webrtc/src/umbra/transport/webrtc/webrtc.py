@@ -29,11 +29,8 @@ Requirements: aiortc >= 1.9, aiohttp >= 3.9
 from __future__ import annotations
 
 import asyncio
-import json
-import uuid
 from typing import Any
-
-import anyio
+import uuid
 
 from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
@@ -52,8 +49,8 @@ def _imports() -> tuple[Any, Any]:
     global _aiortc, _aiohttp
     if _aiortc is None:
         try:
-            import aiortc  # type: ignore[import-untyped]
             import aiohttp  # type: ignore[import-untyped]
+            import aiortc  # type: ignore[import-untyped]
             _aiortc = aiortc
             _aiohttp = aiohttp
         except ImportError as exc:

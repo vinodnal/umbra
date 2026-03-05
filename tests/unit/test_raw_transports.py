@@ -10,11 +10,10 @@ import anyio
 import anyio.abc
 import pytest
 
-from umbra.common.errors import TransportError, TransportDisconnectedError
+from umbra.common.errors import TransportError
 from umbra.transport.raw.tcp import TcpTransport, _parse_address
 from umbra.transport.raw.tls import TlsTransport
 from umbra.transport.raw.websocket import WebSocketTransport
-
 
 # ──────────────────────────────────────────────────────────────────────────────
 # _parse_address helper

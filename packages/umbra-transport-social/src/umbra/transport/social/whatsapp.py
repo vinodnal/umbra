@@ -25,15 +25,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
 import anyio
 
-from umbra.common.errors import TransportError, TransportDisconnectedError, RateLimitError
+from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
 from umbra.common.utils import TokenBucket

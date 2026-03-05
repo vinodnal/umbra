@@ -29,7 +29,6 @@ import msgpack  # type: ignore[import-untyped]
 
 from umbra.common.errors import FramingError
 
-
 _LENGTH_HEADER = 4             # bytes for the frame-length prefix
 _PADDING_BUCKETS = [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]
 _MAX_FRAME = 65536 + _LENGTH_HEADER
@@ -91,7 +90,7 @@ class FrameDecoder:
         """Feed received bytes into the internal buffer."""
         self._buffer.extend(data)
 
-    def __iter__(self) -> "FrameDecoder":
+    def __iter__(self) -> FrameDecoder:
         return self
 
     def __next__(self) -> dict[str, Any]:

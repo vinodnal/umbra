@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import pytest
 
+from umbra.common.errors import TransportError
 from umbra.transport.webrtc.config import IceServer, WebRTCConfig, WebRTCSignalingConfig
 from umbra.transport.webrtc.webrtc import WebRTCTransport
-from umbra.common.errors import TransportError
-
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Config models

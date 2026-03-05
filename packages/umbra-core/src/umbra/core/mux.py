@@ -26,10 +26,9 @@ Flags:
 
 from __future__ import annotations
 
-import struct
-from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import IntEnum
+import struct
 
 import anyio
 import anyio.abc
@@ -37,7 +36,6 @@ from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStre
 
 from umbra.common.errors import MultiplexerError, ProtocolError
 from umbra.common.types import StreamId
-
 
 # ─── Constants ─────────────────────────────────────────────────────────────────
 
@@ -73,7 +71,7 @@ class MuxFrame:
     data: bytes = b""
 
     @property
-    def has_flag(self) -> "FlagChecker":
+    def has_flag(self) -> FlagChecker:
         return FlagChecker(self.flags)
 
     def to_bytes(self) -> bytes:
@@ -87,7 +85,7 @@ class MuxFrame:
         return header + self.data
 
     @classmethod
-    def from_header(cls, header: bytes) -> "tuple[MuxFrame, int]":
+    def from_header(cls, header: bytes) -> tuple[MuxFrame, int]:
         if len(header) < _MUX_HEADER_LEN:
             raise ProtocolError(f"MuxFrame needs at least {_MUX_HEADER_LEN} bytes")
         version, ftype, flags, stream_id = struct.unpack_from(">BBHI", header)
@@ -119,7 +117,7 @@ class MuxStream:
     def __init__(
         self,
         stream_id: StreamId,
-        send_fn: "Callable[[MuxFrame], Awaitable[None]]",  # noqa: F821
+        send_fn: Callable[[MuxFrame], Awaitable[None]],  # noqa: F821
         recv_window: int = _INITIAL_WINDOW,
     ) -> None:
         self.stream_id = stream_id

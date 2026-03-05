@@ -16,15 +16,14 @@ should be admitted based on:
 
 from __future__ import annotations
 
-import hashlib
-import time
 from dataclasses import dataclass, field
+import hashlib
 from pathlib import Path
+import time
 from typing import Any
 
 from umbra.common.errors import AuthError
 from umbra.common.logging import get_logger
-from umbra.common.types import KeyFingerprint
 from umbra.common.utils import TokenBucket
 
 log = get_logger(__name__)

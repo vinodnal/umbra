@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, field
+import time
 
 from umbra.common.types import KeyFingerprint, SessionId, TransportId
 

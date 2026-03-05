@@ -19,7 +19,6 @@ from typing import Any
 
 from umbra.common.errors import TransportNotFoundError
 
-
 _ENTRY_POINT_GROUP = "umbra.transports"
 
 

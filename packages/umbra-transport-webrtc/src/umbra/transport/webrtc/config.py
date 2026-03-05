@@ -65,4 +65,4 @@ class WebRTCSignalingConfig(BaseTransportConfig):
     """Long-poll timeout for answerers waiting for an offer."""
 
 
-__all__ = ["WebRTCConfig", "WebRTCSignalingConfig", "IceServer"]
+__all__ = ["IceServer", "WebRTCConfig", "WebRTCSignalingConfig"]

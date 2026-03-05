@@ -6,12 +6,11 @@ starting a real server. Tests run synchronously — no anyio needed.
 
 from __future__ import annotations
 
-import pytest
 from fastapi.testclient import TestClient
+import pytest
 
 from umbra.api.app import create_app
 from umbra.common.config import UmbraConfig
-
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Fixtures

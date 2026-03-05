@@ -5,7 +5,7 @@ from __future__ import annotations
 import anyio
 import anyio.abc
 
-from umbra.common.errors import ProtocolError, TransportError
+from umbra.common.errors import ProtocolError
 from umbra.common.logging import get_logger
 from umbra.core.mux import MuxStream
 
@@ -20,7 +20,7 @@ def _parse_host_port(destination: str) -> tuple[str, int]:
         port = int(destination[bracket + 2:])
     else:
         parts = destination.rsplit(":", 1)
-        if len(parts) != 2:  # noqa: PLR2004
+        if len(parts) != 2:
             raise ProtocolError(f"Invalid destination: {destination!r}")
         host, port_str = parts
         port = int(port_str)

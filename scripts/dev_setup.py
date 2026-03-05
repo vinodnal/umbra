@@ -12,9 +12,8 @@ Usage:
 from __future__ import annotations
 
 import base64
-import shutil
-import sys
 from pathlib import Path
+import sys
 
 # ── ensure repo root is on sys.path ──────────────────────────────────────────
 ROOT = Path(__file__).parent.parent
@@ -73,7 +72,7 @@ def main() -> None:
             client_cfg_path.write_text(patched, encoding="utf-8")
             print(f"[dev-client]  updated server_public_key in {client_cfg_path.relative_to(ROOT)}")
         else:
-            print(f"[dev-client]  server_public_key already current")
+            print("[dev-client]  server_public_key already current")
     else:
         print(f"[dev-client]  {client_cfg_path} not found — skip patch")
 
