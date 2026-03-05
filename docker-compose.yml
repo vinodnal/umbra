@@ -1,0 +1,82 @@
+services:
+
+  # ── Umbra server (tunnel endpoint) ─────────────────────────────────────────
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    image: umbra-server:latest
+    restart: unless-stopped
+    ports:
+      - "9000:9000"        # tunnel transport
+      - "9100:9100"        # Prometheus metrics
+    volumes:
+      - ./keys:/app/keys:ro
+      - ./umbra.toml:/app/umbra.toml:ro
+      - umbra-state:/app/state
+    environment:
+      - UMBRA_GENERAL_MODE=server
+      - UMBRA_GENERAL_LOG__FORMAT=json
+    networks:
+      - umbra
+
+  # ── Umbra REST API ──────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    image: umbra-api:latest
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./umbra.toml:/app/umbra.toml:ro
+      - ./keys:/app/keys:ro
+    environment:
+      - UMBRA_API_API_KEY=${UMBRA_API_KEY:-changeme}
+    depends_on:
+      - server
+    networks:
+      - umbra
+
+  # ── Prometheus ─────────────────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    networks:
+      - umbra
+
+  # ── Grafana ────────────────────────────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:10.4.0
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    depends_on:
+      - prometheus
+    networks:
+      - umbra
+
+volumes:
+  umbra-state:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  umbra:
+    driver: bridge

@@ -1,0 +1,26 @@
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = [
+    "E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "ANN", "S", "TCH",
+]
+ignore = [
+    "ANN101", "ANN102",
+    "S101",    # assert in tests
+    "S105",    # hardcoded password (false positives in tests)
+    "S106",
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["ANN", "S"]
+"**/bridge/**" = ["ANN", "S"]
+
+[lint.isort]
+known-first-party = ["umbra"]
+force-sort-within-sections = true
+
+[format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"

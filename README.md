@@ -1,0 +1,190 @@
+# Umbra
+
+> *"Shadow" — Latin*
+
+**Umbra** is a modular tunneling system that routes TCP/UDP traffic through unconventional transport layers to bypass internet censorship. It supports social media platforms (WhatsApp, Facebook Messenger, Instagram), WebRTC data channels, DNS tunneling, and classic TCP/TLS as pluggable transports.
+
+[![CI](https://github.com/umbra-project/umbra/actions/workflows/ci.yml/badge.svg)](https://github.com/umbra-project/umbra/actions/workflows/ci.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+
+---
+
+## Overview
+
+```
+[User App] → [SOCKS5 Proxy] → [Umbra Client]
+    → Noise IK encrypt → yamux multiplex → encode →
+    [Transport: WhatsApp / WebRTC / DNS / TCP/TLS]
+    → [Umbra Server/Relay] → [Destination Internet]
+```
+
+Umbra implements the **Tor Pluggable Transport 2.1 specification**, making every transport automatically usable with Tor.
+
+### Transport Comparison
+
+| Transport | Latency | Bandwidth | Detectability |
+|-----------|---------|-----------|---------------|
+| Raw TCP/TLS | <10ms | 100+ Mbps | High (blocked by DPI) |
+| WebSocket (CDN) | <10ms | 50+ Mbps | Medium |
+| WebRTC Data Channel | 50–200ms | 250K–1 Mbps | Low (looks like a call) |
+| WhatsApp (file attachment) | 1–5s | 100–500 kbps | Very Low |
+| WhatsApp (text/base65536) | 500ms–2s | 10–100 kbps | Very Low |
+| DNS Tunnel | 200ms–1s | ~50 kbps | Low (DNS is essential) |
+
+---
+
+## Quickstart
+
+### Server (free-network side)
+
+```bash
+# Install
+pip install umbra-server umbra-transport-raw
+
+# Generate keys
+umbra keygen --output keys/
+
+# Configure
+cp umbra.toml.example umbra.toml
+# Edit umbra.toml: set [general] mode = "server"
+
+# Run
+umbra server start
+```
+
+### Client (censored-network side)
+
+```bash
+# Install
+pip install umbra-client umbra-transport-raw umbra-transport-social
+
+# Configure
+cp umbra.toml.example umbra.toml
+# Edit umbra.toml: set server_public_key and transport
+
+# Run
+umbra client start
+# → SOCKS5 proxy at 127.0.0.1:1080
+# → HTTP proxy at 127.0.0.1:8080
+```
+
+### Docker Compose (full stack)
+
+```bash
+git clone https://github.com/umbra-project/umbra
+cd umbra
+docker compose up
+# Server: :9000 | API: :8081 | Dashboard: :3000 | Metrics: :9090
+```
+
+---
+
+## Architecture
+
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design document.
+
+### Monorepo Structure
+
+```
+packages/
+  umbra-common/          # Shared types, config (Pydantic), logging, errors
+  umbra-core/            # Transport ABC, Noise IK, yamux, framing, PT adapter
+  umbra-client/          # Client daemon: SOCKS5/HTTP proxy → tunnel
+  umbra-server/          # Server daemon: tunnel → destination relay
+  umbra-transport-raw/   # TCP, TLS, WebSocket transports
+  umbra-transport-social/# WhatsApp, Messenger, Instagram transports
+  umbra-transport-webrtc/# WebRTC data channel transport
+  umbra-transport-dns/   # DNS tunneling transport
+  umbra-cli/             # typer + rich CLI
+  umbra-api/             # FastAPI REST API + WebSocket events
+  umbra-web/             # Next.js 14+ web dashboard
+```
+
+### Security
+
+- **Noise IK** (same foundation as WireGuard) for end-to-end encryption — independent of transport encryption
+- **Forward secrecy** via ephemeral X25519 key pairs per session
+- **Mutual authentication** — both client and server prove identity
+- Platform encryption *plus* Noise encryption for double-layer protection
+
+---
+
+## Configuration (`umbra.toml`)
+
+```toml
+[general]
+mode = "client"  # or "server"
+private_key = "keys/umbra.key"
+log_level = "info"
+
+[client]
+server_public_key = "base64:MCow..."
+socks_listen = "127.0.0.1:1080"
+strategy = "failover"
+
+[transport.raw-tls]
+enabled = true
+address = "relay.example.com:443"
+sni = "cdn.example.com"
+
+[transport.whatsapp]
+enabled = true
+phone = "+1234567890"
+session_dir = "state/whatsapp/"
+encoding = "base65536"
+```
+
+---
+
+## Tor Pluggable Transport
+
+Every Umbra transport is a Tor PT. Add to your `torrc`:
+
+```
+UseBridges 1
+Bridge whatsapp <server-ip> <fingerprint>
+ClientTransportPlugin whatsapp exec umbra pt-client
+```
+
+---
+
+## Development
+
+```bash
+# Setup
+uv sync
+
+# Lint + format
+uv run ruff check . && uv run ruff format .
+
+# Type check
+uv run mypy --strict packages/
+
+# Tests
+uv run pytest tests/unit/            # Unit tests (fast)
+uv run pytest tests/integration/     # Integration (slower)
+
+# Install git hooks
+uv run pre-commit install
+```
+
+See [`docs/development.md`](docs/development.md) for the full developer guide.
+
+---
+
+## Legal
+
+Umbra is intended for **anti-censorship use** — helping people in censored regions access the open internet.
+
+- Using social media transports violates platform Terms of Service. Account bans are expected.
+- Legality varies by jurisdiction. Using circumvention tools may be restricted in some countries.
+- Umbra does **not** provide anonymity by itself. For anonymity, use Umbra as a Tor pluggable transport.
+
+---
+
+## License
+
+[GNU General Public License v3.0](LICENSE)
+
+Copyright © 2026 Umbra Contributors

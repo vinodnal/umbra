@@ -1,0 +1,151 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "umbra"
+version = "0.1.0"
+description = "Modular tunneling system routing traffic through unconventional transports"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "Umbra Contributors" }]
+keywords = ["censorship", "circumvention", "tunnel", "proxy", "tor"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Internet :: Proxy Servers",
+    "Topic :: Security :: Cryptography",
+]
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+umbra-api              = { workspace = true }
+umbra-cli              = { workspace = true }
+umbra-client           = { workspace = true }
+umbra-common           = { workspace = true }
+umbra-core             = { workspace = true }
+umbra-server           = { workspace = true }
+umbra-transport-dns    = { workspace = true }
+umbra-transport-raw    = { workspace = true }
+umbra-transport-social = { workspace = true }
+umbra-transport-webrtc = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.25",
+    "pytest-cov>=6.0",
+    "hypothesis>=6.0",
+    "mypy>=1.14",
+    "ruff>=0.9",
+    "pre-commit>=4.0",
+    "testcontainers>=4.8",
+    # Workspace packages — editable installs for development
+    "umbra-api",
+    "umbra-cli",
+    "umbra-client",
+    "umbra-common",
+    "umbra-core",
+    "umbra-server",
+    "umbra-transport-dns",
+    "umbra-transport-raw",
+    "umbra-transport-social",
+    "umbra-transport-webrtc",
+]
+
+# ─── Ruff ──────────────────────────────────────────────────────
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # flake8-bugbear
+    "C4",   # flake8-comprehensions
+    "UP",   # pyupgrade
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff-specific
+    "ANN",  # flake8-annotations
+    "S",    # flake8-bandit (security)
+    "TCH",  # flake8-type-checking
+]
+ignore = [
+    "ANN101",  # Missing type annotation for self
+    "ANN102",  # Missing type annotation for cls
+    "S101",    # Use of assert (needed in tests)
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["umbra"]
+force-sort-within-sections = true
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+# ─── Mypy ──────────────────────────────────────────────────────
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+show_error_codes = true
+namespace_packages = true
+explicit_package_bases = true
+mypy_path = [
+    "packages/umbra-common/src",
+    "packages/umbra-core/src",
+    "packages/umbra-client/src",
+    "packages/umbra-server/src",
+    "packages/umbra-transport-raw/src",
+    "packages/umbra-transport-social/src",
+    "packages/umbra-transport-webrtc/src",
+    "packages/umbra-transport-dns/src",
+    "packages/umbra-cli/src",
+    "packages/umbra-api/src",
+]
+
+# ─── Pytest ────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = [
+    "--tb=short",
+    "--strict-markers",
+    "-q",
+]
+markers = [
+    "unit: Pure unit tests with no external deps",
+    "integration: Tests that require network or Docker",
+    "e2e: End-to-end tests (slow)",
+    "social: Tests requiring real social media accounts",
+]
+
+# ─── Coverage ──────────────────────────────────────────────────
+[tool.coverage.run]
+source = ["packages"]
+omit = ["*/tests/*", "*/bridge/*", "*/__main__.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 80

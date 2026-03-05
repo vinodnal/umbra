@@ -1,0 +1,329 @@
+"""Yamux-style stream multiplexer for Umbra tunnels.
+
+Multiple logical byte streams share a single transport connection.
+This is critical for social-media transports which can only maintain
+one "conversation" at a time.
+
+Frame format (12 bytes):
+    ┌──────────────────────────────────────────────────────────────────┐
+    │ Version (1 byte) │ Type (1 byte) │ Flags (2 bytes, big-endian)  │
+    │ Stream ID (4 bytes, big-endian)                                  │
+    │ Length (4 bytes, big-endian)  — length of following data payload │
+    └──────────────────────────────────────────────────────────────────┘
+
+Types:
+    0x00 DATA       — stream payload
+    0x01 WINDOW_UPD — increase recv window
+    0x02 PING       — keepalive
+    0x03 GO_AWAY    — session termination
+
+Flags:
+    0x0001 SYN  — start a new stream
+    0x0002 ACK  — acknowledge SYN
+    0x0004 FIN  — half-close (no more data from sender)
+    0x0008 RST  — reset / abruptly close stream
+"""
+
+from __future__ import annotations
+
+import struct
+from collections import defaultdict
+from dataclasses import dataclass, field
+from enum import IntEnum
+
+import anyio
+import anyio.abc
+from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
+
+from umbra.common.errors import MultiplexerError, ProtocolError
+from umbra.common.types import StreamId
+
+
+# ─── Constants ─────────────────────────────────────────────────────────────────
+
+_MUX_HEADER_LEN = 12
+_PROTO_VERSION = 0
+
+_INITIAL_WINDOW = 256 * 1024   # 256 KB receive window per stream
+_MAX_STREAM_ID = 0x7FFF_FFFF   # highest valid stream ID
+
+
+class FrameType(IntEnum):
+    DATA = 0x00
+    WINDOW_UPDATE = 0x01
+    PING = 0x02
+    GO_AWAY = 0x03
+
+
+class FrameFlag(IntEnum):
+    SYN = 0x0001
+    ACK = 0x0002
+    FIN = 0x0004
+    RST = 0x0008
+
+
+# ─── Frame ─────────────────────────────────────────────────────────────────────
+
+@dataclass
+class MuxFrame:
+    version: int
+    frame_type: FrameType
+    flags: int
+    stream_id: int
+    data: bytes = b""
+
+    @property
+    def has_flag(self) -> "FlagChecker":
+        return FlagChecker(self.flags)
+
+    def to_bytes(self) -> bytes:
+        header = struct.pack(
+            ">BBHI",
+            self.version,
+            int(self.frame_type),
+            self.flags,
+            self.stream_id,
+        ) + struct.pack(">I", len(self.data))
+        return header + self.data
+
+    @classmethod
+    def from_header(cls, header: bytes) -> "MuxFrame":
+        if len(header) != _MUX_HEADER_LEN:
+            raise ProtocolError(f"MuxFrame header must be {_MUX_HEADER_LEN} bytes")
+        version, ftype, flags, stream_id = struct.unpack_from(">BBHI", header)
+        data_len = struct.unpack_from(">I", header, 8)[0]
+        if version != _PROTO_VERSION:
+            raise ProtocolError(f"Unsupported mux protocol version: {version}")
+        return cls(
+            version=version,
+            frame_type=FrameType(ftype),
+            flags=flags,
+            stream_id=stream_id,
+            data=b"",  # caller must read data separately
+        ), data_len  # type: ignore[return-value]
+
+
+class FlagChecker:
+    def __init__(self, flags: int) -> None:
+        self._flags = flags
+
+    def __call__(self, flag: FrameFlag) -> bool:
+        return bool(self._flags & int(flag))
+
+
+# ─── Stream ────────────────────────────────────────────────────────────────────
+
+class MuxStream:
+    """One logical byte stream within a Multiplexer session."""
+
+    def __init__(
+        self,
+        stream_id: StreamId,
+        send_fn: "Callable[[MuxFrame], Awaitable[None]]",  # noqa: F821
+        recv_window: int = _INITIAL_WINDOW,
+    ) -> None:
+        self.stream_id = stream_id
+        self._send_fn = send_fn
+        self._recv_window = recv_window
+        self._send_window = recv_window  # remote's advertised window
+        self._closed_local = False
+        self._closed_remote = False
+
+        # Internal buffer: upstream writes here, recv() reads from here
+        self._send_ch: MemoryObjectSendStream[bytes]
+        self._recv_ch: MemoryObjectReceiveStream[bytes]
+        self._send_ch, self._recv_ch = anyio.create_memory_object_stream(
+            max_buffer_size=_INITIAL_WINDOW
+        )
+
+    @property
+    def is_open(self) -> bool:
+        return not (self._closed_local and self._closed_remote)
+
+    async def send(self, data: bytes) -> None:
+        """Send data to the remote end of this stream."""
+        if self._closed_local:
+            raise MultiplexerError(f"Stream {self.stream_id} is half-closed (local)")
+        frame = MuxFrame(
+            version=_PROTO_VERSION,
+            frame_type=FrameType.DATA,
+            flags=0,
+            stream_id=int(self.stream_id),
+            data=data,
+        )
+        await self._send_fn(frame)
+
+    async def recv(self) -> bytes:
+        """Receive data from the remote end. Empty bytes means EOF."""
+        try:
+            return await self._recv_ch.receive()
+        except anyio.EndOfStream:
+            return b""
+
+    async def close(self) -> None:
+        """Half-close: signal FIN to the remote end."""
+        if not self._closed_local:
+            self._closed_local = True
+            frame = MuxFrame(
+                version=_PROTO_VERSION,
+                frame_type=FrameType.DATA,
+                flags=int(FrameFlag.FIN),
+                stream_id=int(self.stream_id),
+            )
+            await self._send_fn(frame)
+            await self._send_ch.aclose()
+
+    async def _deliver(self, data: bytes) -> None:
+        """Called by Multiplexer to push received data into the buffer."""
+        await self._send_ch.send(data)
+
+    def _remote_closed(self) -> None:
+        self._closed_remote = True
+        self._recv_ch.close()
+
+
+# ─── Multiplexer ───────────────────────────────────────────────────────────────
+
+class Multiplexer:
+    """Yamux stream multiplexer over a single transport connection.
+
+    Usage (client side)::
+
+        mux = Multiplexer(transport, is_client=True)
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(mux.run)          # drive the mux read loop
+            stream = await mux.open_stream()
+            await stream.send(b"hello")
+
+    Usage (server side)::
+
+        mux = Multiplexer(transport, is_client=False)
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(mux.run)
+            stream = await mux.accept_stream()
+    """
+
+    def __init__(self, transport: object, is_client: bool) -> None:
+        from umbra.core.transport import Transport
+        self._transport: Transport = transport  # type: ignore[assignment]
+        self._is_client = is_client
+
+        # Client uses odd stream IDs, server uses even stream IDs
+        self._next_stream_id = 1 if is_client else 2
+
+        self._streams: dict[int, MuxStream] = {}
+        self._accept_ch_send: MemoryObjectSendStream[MuxStream]
+        self._accept_ch_recv: MemoryObjectReceiveStream[MuxStream]
+        self._accept_ch_send, self._accept_ch_recv = anyio.create_memory_object_stream(128)
+
+        self._ping_seq = 0
+        self._closed = False
+        self._send_lock = anyio.Lock()
+
+    async def open_stream(self) -> MuxStream:
+        """Open a new logical stream to the remote peer."""
+        sid = StreamId(self._next_stream_id)
+        self._next_stream_id += 2   # keep parity (client=odd, server=even)
+        stream = MuxStream(sid, self._send_frame)
+        self._streams[int(sid)] = stream
+
+        # Send SYN
+        frame = MuxFrame(
+            version=_PROTO_VERSION,
+            frame_type=FrameType.DATA,
+            flags=int(FrameFlag.SYN),
+            stream_id=int(sid),
+        )
+        await self._send_frame(frame)
+        return stream
+
+    async def accept_stream(self) -> MuxStream:
+        """Await the next inbound stream opened by the remote peer."""
+        return await self._accept_ch_recv.receive()
+
+    async def ping(self) -> None:
+        """Send a PING keepalive frame."""
+        frame = MuxFrame(
+            version=_PROTO_VERSION,
+            frame_type=FrameType.PING,
+            flags=int(FrameFlag.SYN),
+            stream_id=0,
+            data=struct.pack(">I", self._ping_seq),
+        )
+        self._ping_seq += 1
+        await self._send_frame(frame)
+
+    async def close(self) -> None:
+        """Send a GO_AWAY frame and close all streams."""
+        self._closed = True
+        frame = MuxFrame(
+            version=_PROTO_VERSION,
+            frame_type=FrameType.GO_AWAY,
+            flags=0,
+            stream_id=0,
+        )
+        await self._send_frame(frame)
+
+    async def run(self) -> None:
+        """Drive the mux read loop. Run this in a background task."""
+        while not self._closed:
+            try:
+                raw_header = await self._transport.recv(max_bytes=_MUX_HEADER_LEN)  # type: ignore[attr-defined]
+            except Exception:
+                break
+
+            if len(raw_header) < _MUX_HEADER_LEN:
+                break
+
+            frame, data_len = MuxFrame.from_header(raw_header)  # type: ignore[misc]
+
+            if data_len > 0:
+                data = await self._transport.recv(max_bytes=data_len)  # type: ignore[attr-defined]
+                frame.data = data
+
+            await self._handle_frame(frame)
+
+    async def _handle_frame(self, frame: MuxFrame) -> None:
+        if frame.frame_type == FrameType.GO_AWAY:
+            self._closed = True
+            return
+
+        if frame.frame_type == FrameType.PING:
+            if frame.has_flag(FrameFlag.SYN):
+                pong = MuxFrame(
+                    version=_PROTO_VERSION,
+                    frame_type=FrameType.PING,
+                    flags=int(FrameFlag.ACK),
+                    stream_id=0,
+                    data=frame.data,
+                )
+                await self._send_frame(pong)
+            return
+
+        sid = frame.stream_id
+
+        if frame.has_flag(FrameFlag.SYN) and sid not in self._streams:
+            # New inbound stream
+            new_stream = MuxStream(StreamId(sid), self._send_frame)
+            self._streams[sid] = new_stream
+            await self._accept_ch_send.send(new_stream)
+            return
+
+        stream = self._streams.get(sid)
+        if stream is None:
+            return   # Unknown stream — ignore (already closed)
+
+        if frame.has_flag(FrameFlag.RST):
+            stream._remote_closed()
+            del self._streams[sid]
+            return
+
+        if frame.data:
+            await stream._deliver(frame.data)
+
+        if frame.has_flag(FrameFlag.FIN):
+            stream._remote_closed()
+
+    async def _send_frame(self, frame: MuxFrame) -> None:
+        async with self._send_lock:
+            await self._transport.send(frame.to_bytes())  # type: ignore[attr-defined]

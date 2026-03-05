@@ -1,0 +1,51 @@
+services:
+
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+      target: builder        # Use the builder layer (has all dev deps + hot-reload)
+    image: umbra-server:dev
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+      - "9100:9100"
+    volumes:
+      - ./packages:/app/packages   # live mount for hot-reload
+      - ./umbra.toml:/app/umbra.toml
+      - ./keys:/app/keys
+      - umbra-state:/app/state
+    environment:
+      - UMBRA_GENERAL_MODE=server
+      - UMBRA_GENERAL_LOG__FORMAT=console
+    command: ["uv", "run", "umbra-server"]
+    networks:
+      - umbra
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: builder
+    image: umbra-api:dev
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./packages:/app/packages
+      - ./umbra.toml:/app/umbra.toml
+      - ./keys:/app/keys
+    environment:
+      - UMBRA_API_API_KEY=dev-key
+    command: ["uv", "run", "umbra-api", "--reload"]
+    depends_on:
+      - server
+    networks:
+      - umbra
+
+volumes:
+  umbra-state:
+
+networks:
+  umbra:
+    driver: bridge

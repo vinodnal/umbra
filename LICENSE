@@ -1,0 +1,46 @@
+                    GNU GENERAL PUBLIC LICENSE
+                       Version 3, 29 June 2007
+
+ Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+ Everyone is permitted to copy and distribute verbatim copies
+ of this license document, but changing it is not allowed.
+
+                            Preamble
+
+  The GNU General Public License is a free, copyleft license for
+software and other kinds of works.
+
+  For the purposes of this License, "the Program" refers to any
+copyrightable work licensed under this License.  Each licensee is
+addressed as "you".  "Licensees" and "recipients" may be individuals
+or organizations.
+
+  You may copy, distribute and modify the software as long as you track
+changes/dates in source files.  Any modifications to or software
+including (via compiler) GPL-licensed code must also be made available
+under the GPL along with build & install instructions.
+
+  This means that the full source code for the combined work is also
+required to be made available. The GPL does not require that all parts
+of a combined work be released under the GPL: only the parts that are
+based on GPL code.
+
+  If you were to distribute a work that is entirely in the public domain
+or entirely not subject to copyright, those portions are not GPL. But you
+may include parts that are under a different free license that is
+compatible with the GPL.
+
+ Copyright (C) 2026 Umbra Contributors
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.

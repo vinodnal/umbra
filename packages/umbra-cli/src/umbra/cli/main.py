@@ -1,0 +1,232 @@
+"""Umbra CLI — typer + rich command line interface."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+from typing import Optional
+
+import typer
+from rich.console import Console
+from rich.table import Table
+from rich import print as rprint
+
+app = typer.Typer(
+    name="umbra",
+    help="Umbra tunneling system — bypass censorship via social media transports.",
+    no_args_is_help=True,
+)
+
+console = Console()
+err_console = Console(stderr=True, style="bold red")
+
+
+# ─── Status ────────────────────────────────────────────────────────────────────
+
+@app.command()
+def status(
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+    api_url: str = typer.Option("http://127.0.0.1:8081", "--api", help="API URL."),
+) -> None:
+    """Show current tunnel status."""
+    import httpx
+    try:
+        r = httpx.get(f"{api_url}/api/v1/status", timeout=5)
+        data = r.json()
+        _print_status(data)
+    except httpx.ConnectError:
+        err_console.print(f"Cannot connect to API at {api_url}. Is Umbra running?")
+        raise typer.Exit(1)
+
+
+def _print_status(data: dict) -> None:
+    rprint(f"[bold]State:[/bold]  {data.get('state', 'unknown')}")
+    rprint(f"[bold]Uptime:[/bold] {data.get('uptime', '—')}")
+    rprint(f"[bold]Active sessions:[/bold] {data.get('active_sessions', 0)}")
+    rprint(f"[bold]Active streams:[/bold] {data.get('active_streams', 0)}")
+
+    transports = data.get("transports", [])
+    if transports:
+        table = Table(title="Transports")
+        table.add_column("Name", style="cyan")
+        table.add_column("Status")
+        table.add_column("Sent")
+        table.add_column("Received")
+        table.add_column("Latency")
+        for t in transports:
+            table.add_row(
+                t.get("name", "?"),
+                t.get("status", "?"),
+                t.get("bytes_sent", "0"),
+                t.get("bytes_received", "0"),
+                t.get("latency_ms", "—"),
+            )
+        console.print(table)
+
+
+# ─── Start ─────────────────────────────────────────────────────────────────────
+
+@app.command()
+def start(
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+    mode: str = typer.Option("", "--mode", "-m", help="Override mode (client/server)."),
+    daemon: bool = typer.Option(False, "--daemon", "-d", help="Run in background (daemon mode)."),
+) -> None:
+    """Start the Umbra tunnel (client or server based on config)."""
+    from umbra.common.config import UmbraConfig, load_config_or_default
+    import anyio
+
+    cfg = load_config_or_default(config)
+    actual_mode = mode or cfg.general.mode
+
+    console.print(f"[green]Starting Umbra in {actual_mode!r} mode...[/green]")
+
+    if actual_mode == "client":
+        from umbra.client.daemon import ClientDaemon
+        d = ClientDaemon.from_config(cfg)
+        anyio.run(d.run)
+    elif actual_mode == "server":
+        from umbra.server.daemon import ServerDaemon
+        d = ServerDaemon.from_config(cfg)
+        anyio.run(d.run)
+    else:
+        err_console.print(f"Unknown mode: {actual_mode!r}")
+        raise typer.Exit(1)
+
+
+# ─── Stop ──────────────────────────────────────────────────────────────────────
+
+@app.command()
+def stop(
+    api_url: str = typer.Option("http://127.0.0.1:8081", "--api", help="API URL."),
+) -> None:
+    """Stop the running Umbra daemon."""
+    import httpx
+    try:
+        r = httpx.post(f"{api_url}/api/v1/stop", timeout=5)
+        if r.status_code == 200:
+            console.print("[green]Umbra stopped.[/green]")
+        else:
+            err_console.print(f"Error: {r.text}")
+            raise typer.Exit(1)
+    except httpx.ConnectError:
+        err_console.print(f"Cannot connect to API at {api_url}.")
+        raise typer.Exit(1)
+
+
+# ─── Config subcommands ────────────────────────────────────────────────────────
+
+config_app = typer.Typer(help="Configuration management.")
+app.add_typer(config_app, name="config")
+
+
+@config_app.command("init")
+def config_init(
+    output: str = typer.Option("umbra.toml", "--output", "-o", help="Output file path."),
+    overwrite: bool = typer.Option(False, "--overwrite", help="Overwrite existing file."),
+) -> None:
+    """Generate a sample umbra.toml config file."""
+    from umbra.common.config import generate_sample_toml
+
+    path = Path(output)
+    if path.exists() and not overwrite:
+        err_console.print(
+            f"[yellow]{output!r} already exists. Use --overwrite to replace it.[/yellow]"
+        )
+        raise typer.Exit(1)
+
+    path.write_text(generate_sample_toml(), encoding="utf-8")
+    console.print(f"[green]Config written to {output!r}[/green]")
+    console.print("Edit the file to configure your transport and keys.")
+
+
+@config_app.command("validate")
+def config_validate(
+    config: str = typer.Argument("umbra.toml"),
+) -> None:
+    """Validate a config file against the Umbra schema."""
+    from umbra.common.config import UmbraConfig
+    from umbra.common.errors import ConfigNotFoundError
+    from pydantic import ValidationError
+
+    try:
+        cfg = UmbraConfig.from_toml(config)
+        console.print(f"[green]✓ Config {config!r} is valid[/green]")
+        console.print(f"  Mode:   {cfg.general.mode}")
+        console.print(f"  Transports: {list(cfg.transport.keys()) or '(none)'}")
+    except ConfigNotFoundError:
+        err_console.print(f"File not found: {config!r}")
+        raise typer.Exit(1)
+    except ValidationError as exc:
+        err_console.print(f"Validation errors in {config!r}:")
+        for error in exc.errors():
+            err_console.print(f"  {' → '.join(str(x) for x in error['loc'])}: {error['msg']}")
+        raise typer.Exit(1)
+
+
+# ─── Keys subcommands ──────────────────────────────────────────────────────────
+
+keys_app = typer.Typer(help="Key management.")
+app.add_typer(keys_app, name="keys")
+
+
+@keys_app.command("generate")
+def keys_generate(
+    output: str = typer.Option("keys/umbra.key", "--output", "-o", help="Output path."),
+) -> None:
+    """Generate a new Umbra key pair and save the private key."""
+    from umbra.core.crypto import KeyPair
+    import base64
+
+    kp = KeyPair.generate_and_save(output)
+    console.print(f"[green]Private key saved to {output!r}[/green]")
+    console.print(f"Public key (base64): base64:{base64.b64encode(kp.public).decode()}")
+    console.print(f"Fingerprint: {kp.fingerprint}")
+
+
+@keys_app.command("show")
+def keys_show(
+    key_file: str = typer.Argument("keys/umbra.key"),
+) -> None:
+    """Show the public key and fingerprint for a private key file."""
+    from umbra.core.crypto import KeyPair
+    import base64
+
+    try:
+        kp = KeyPair.load(key_file)
+    except FileNotFoundError:
+        err_console.print(f"Key file not found: {key_file!r}")
+        raise typer.Exit(1)
+
+    console.print(f"Public key: base64:{base64.b64encode(kp.public).decode()}")
+    console.print(f"Fingerprint: {kp.fingerprint}")
+
+
+# ─── Transports subcommands ────────────────────────────────────────────────────
+
+@app.command("transports")
+def list_transports() -> None:
+    """List all installed transport plugins."""
+    from umbra.core.registry import get_registry
+
+    reg = get_registry()
+    available = reg.available()
+
+    if not available:
+        console.print("[yellow]No transports installed.[/yellow]")
+        console.print("Install packages like umbra-transport-raw to add transports.")
+        return
+
+    table = Table(title="Installed Transports")
+    table.add_column("Name", style="cyan")
+    for name in available:
+        table.add_row(name)
+    console.print(table)
+
+
+def main() -> None:
+    app()
+
+
+if __name__ == "__main__":
+    main()

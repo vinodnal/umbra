@@ -1,0 +1,27 @@
+{
+  "name": "umbra-whatsapp-bridge",
+  "version": "1.0.0",
+  "description": "Baileys-based WhatsApp bridge for Umbra tunneling system",
+  "private": true,
+  "main": "dist/bridge.js",
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "start": "node dist/bridge.js",
+    "dev": "ts-node src/bridge.ts",
+    "clean": "rm -rf dist/"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.8",
+    "pino": "^9.5.0",
+    "qrcode-terminal": "^0.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

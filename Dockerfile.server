@@ -1,0 +1,36 @@
+# ─── Build stage ───────────────────────────────────────────────────────────────
+FROM python:3.12-slim AS builder
+
+# Install uv
+COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /uvx /usr/local/bin/
+
+WORKDIR /app
+
+# Copy workspace definition first (for layer caching)
+COPY pyproject.toml .python-version ./
+COPY packages/ packages/
+
+# Install workspace without dev dependencies
+RUN uv sync --no-dev --frozen
+
+# ─── Runtime stage ─────────────────────────────────────────────────────────────
+FROM python:3.12-slim AS runtime
+
+# Non-root user for security
+RUN useradd --create-home --shell /bin/bash umbra
+
+COPY --from=builder /app/.venv /app/.venv
+COPY --from=builder /app/packages /app/packages
+
+# Put venv on PATH
+ENV PATH="/app/.venv/bin:$PATH"
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+WORKDIR /app
+USER umbra
+
+# State and key directories
+RUN mkdir -p keys/ state/
+
+ENTRYPOINT ["umbra-server"]
