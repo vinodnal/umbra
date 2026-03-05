@@ -35,6 +35,37 @@ class SessionModel(BaseModel):
     uptime: float = 0.0
 
 
+class StatsResponse(BaseModel):
+    state: str
+    uptime_seconds: float = 0.0
+    total_sessions: int = 0
+    active_sessions: int = 0
+    active_streams: int = 0
+    bytes_sent: int = 0
+    bytes_received: int = 0
+    bytes_sent_human: str = "0 B"
+    bytes_received_human: str = "0 B"
+
+
+class TransportInfoModel(BaseModel):
+    name: str
+    description: str = ""
+    installed: bool = True
+
+
+class LogEntry(BaseModel):
+    timestamp: str = ""
+    level: str = "info"
+    message: str
+    event: str = ""
+    extra: dict[str, object] = {}
+
+
+class LogsResponse(BaseModel):
+    logs: list[LogEntry] = []
+    total: int = 0
+
+
 class ErrorResponse(BaseModel):
     error: str
     message: str

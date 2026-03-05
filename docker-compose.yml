@@ -39,6 +39,22 @@ services:
     networks:
       - umbra
 
+  # ── Umbra Web Dashboard ────────────────────────────────────────────────────
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    image: umbra-web:latest
+    restart: unless-stopped
+    ports:
+      - "3001:3000"        # web dashboard (avoid conflict with Grafana on 3000)
+    environment:
+      - NEXT_PUBLIC_UMBRA_API_URL=http://api:8081
+    depends_on:
+      - api
+    networks:
+      - umbra
+
   # ── Prometheus ─────────────────────────────────────────────────────────────
   prometheus:
     image: prom/prometheus:v2.51.0

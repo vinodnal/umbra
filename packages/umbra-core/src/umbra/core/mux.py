@@ -87,9 +87,9 @@ class MuxFrame:
         return header + self.data
 
     @classmethod
-    def from_header(cls, header: bytes) -> "MuxFrame":
-        if len(header) != _MUX_HEADER_LEN:
-            raise ProtocolError(f"MuxFrame header must be {_MUX_HEADER_LEN} bytes")
+    def from_header(cls, header: bytes) -> "tuple[MuxFrame, int]":
+        if len(header) < _MUX_HEADER_LEN:
+            raise ProtocolError(f"MuxFrame needs at least {_MUX_HEADER_LEN} bytes")
         version, ftype, flags, stream_id = struct.unpack_from(">BBHI", header)
         data_len = struct.unpack_from(">I", header, 8)[0]
         if version != _PROTO_VERSION:
@@ -265,21 +265,25 @@ class Multiplexer:
         await self._send_frame(frame)
 
     async def run(self) -> None:
-        """Drive the mux read loop. Run this in a background task."""
+        """Drive the mux read loop. Run this in a background task.
+
+        Each ``recv()`` call on the underlying (encrypted) transport returns
+        exactly one decrypted frame (header + payload). We parse both header
+        and data from the single chunk.
+        """
         while not self._closed:
             try:
-                raw_header = await self._transport.recv(max_bytes=_MUX_HEADER_LEN)  # type: ignore[attr-defined]
+                raw = await self._transport.recv(max_bytes=65535)  # type: ignore[attr-defined]
             except Exception:
                 break
 
-            if len(raw_header) < _MUX_HEADER_LEN:
+            if len(raw) < _MUX_HEADER_LEN:
                 break
 
-            frame, data_len = MuxFrame.from_header(raw_header)  # type: ignore[misc]
+            frame, data_len = MuxFrame.from_header(raw)  # type: ignore[misc]
 
             if data_len > 0:
-                data = await self._transport.recv(max_bytes=data_len)  # type: ignore[attr-defined]
-                frame.data = data
+                frame.data = raw[_MUX_HEADER_LEN : _MUX_HEADER_LEN + data_len]
 
             await self._handle_frame(frame)
 

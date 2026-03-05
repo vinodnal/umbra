@@ -29,8 +29,12 @@ from .models import (
     ConfigResponse,
     ErrorResponse,
     KeyInfoResponse,
+    LogEntry,
+    LogsResponse,
     OkResponse,
     SessionModel,
+    StatsResponse,
+    TransportInfoModel,
     TunnelStatusResponse,
     TransportStatusModel,
 )
@@ -196,6 +200,81 @@ def create_app(
         if daemon and hasattr(daemon, "close"):
             anyio.from_thread.run_sync(lambda: None)  # trigger cancellation
         return OkResponse(message="Shutdown initiated")
+
+    # ── Stats ──────────────────────────────────────────────────────────────────
+
+    @app.get(
+        "/api/v1/stats",
+        response_model=StatsResponse,
+        tags=["tunnel"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def get_stats() -> StatsResponse:
+        if daemon is None:
+            return StatsResponse(state="stopped")
+
+        stats = daemon.stats
+        return StatsResponse(
+            state=stats.state.value,
+            uptime_seconds=stats.uptime_seconds or 0.0,
+            active_sessions=stats.active_sessions,
+            active_streams=stats.active_streams,
+            bytes_sent=stats.bytes_sent,
+            bytes_received=stats.bytes_received,
+            bytes_sent_human=format_bytes(stats.bytes_sent),
+            bytes_received_human=format_bytes(stats.bytes_received),
+        )
+
+    # ── Transports ─────────────────────────────────────────────────────────────
+
+    @app.get(
+        "/api/v1/transports",
+        response_model=list[TransportInfoModel],
+        tags=["transports"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def get_transports() -> list[TransportInfoModel]:
+        from umbra.core.registry import get_registry
+        reg = get_registry()
+        return [
+            TransportInfoModel(name=name, installed=True)
+            for name in reg.available()
+        ]
+
+    # ── Logs ──────────────────────────────────────────────────────────────────
+
+    # In-memory ring buffer for recent log entries (max 1000)
+    _log_buffer: list[dict[str, object]] = []
+
+    @app.get(
+        "/api/v1/logs",
+        response_model=LogsResponse,
+        tags=["monitoring"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def get_logs(
+        n: int = 50,
+        level: str = "info",
+    ) -> LogsResponse:
+        level_order = {"debug": 0, "info": 1, "warning": 2, "error": 3, "critical": 4}
+        min_level = level_order.get(level.lower(), 1)
+        filtered = [
+            e for e in _log_buffer
+            if level_order.get(str(e.get("level", "info")).lower(), 1) >= min_level
+        ]
+        recent = filtered[-n:]
+        return LogsResponse(
+            logs=[
+                LogEntry(
+                    timestamp=str(e.get("timestamp", "")),
+                    level=str(e.get("level", "info")),
+                    message=str(e.get("event", e.get("message", ""))),
+                    event=str(e.get("event", "")),
+                )
+                for e in recent
+            ],
+            total=len(filtered),
+        )
 
     # ── Metrics ───────────────────────────────────────────────────────────────
 

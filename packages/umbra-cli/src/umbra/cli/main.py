@@ -224,6 +224,88 @@ def list_transports() -> None:
     console.print(table)
 
 
+# ─── Bridge line ──────────────────────────────────────────────────────────────
+
+@app.command("bridge-line")
+def bridge_line(
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+    transport: str = typer.Option("raw-tcp", "--transport", "-t", help="Transport name."),
+) -> None:
+    """Print a Tor PT bridge line for use in torrc / Tor Browser."""
+    from umbra.common.config import load_config_or_default
+    from umbra.core.crypto import KeyPair
+    import base64
+
+    cfg = load_config_or_default(config)
+    key_file = cfg.server.key_file if hasattr(cfg.server, "key_file") else "keys/umbra.key"
+
+    try:
+        kp = KeyPair.load(key_file)
+    except FileNotFoundError:
+        err_console.print(f"Key file not found: {key_file!r}. Run 'umbra keys generate' first.")
+        raise typer.Exit(1)
+
+    server_addr = cfg.server.listen
+    pub_b64 = base64.b64encode(kp.public).decode()
+    line = f"Bridge {transport} {server_addr} server_public_key=base64:{pub_b64}"
+    console.print(line)
+    console.print("\n[dim]Add this line to your torrc under the [Bridge] section.[/dim]")
+
+
+# ─── Version ──────────────────────────────────────────────────────────────────
+
+@app.command()
+def version() -> None:
+    """Show Umbra version information."""
+    from importlib.metadata import version as pkg_version, PackageNotFoundError
+
+    packages = [
+        "umbra-common", "umbra-core", "umbra-client",
+        "umbra-server", "umbra-transport-raw", "umbra-cli",
+    ]
+    table = Table(title="Umbra Package Versions")
+    table.add_column("Package", style="cyan")
+    table.add_column("Version")
+
+    for pkg in packages:
+        try:
+            v = pkg_version(pkg)
+        except PackageNotFoundError:
+            v = "[dim]not installed[/dim]"
+        table.add_row(pkg, v)
+
+    console.print(table)
+
+
+# ─── Logs ─────────────────────────────────────────────────────────────────────
+
+@app.command()
+def logs(
+    api_url: str = typer.Option("http://127.0.0.1:8081", "--api", help="API URL."),
+    lines: int = typer.Option(50, "--lines", "-n", help="Number of recent log lines."),
+    level: str = typer.Option("info", "--level", "-l", help="Minimum log level."),
+) -> None:
+    """Show recent logs from the running Umbra daemon."""
+    import httpx
+
+    try:
+        r = httpx.get(f"{api_url}/api/v1/logs", params={"n": lines, "level": level}, timeout=5)
+        if r.status_code == 200:
+            data = r.json()
+            for entry in data.get("logs", []):
+                ts = entry.get("timestamp", "")
+                lvl = entry.get("level", "info").upper()
+                msg = entry.get("message", "")
+                color = {"DEBUG": "dim", "INFO": "blue", "WARNING": "yellow", "ERROR": "red"}.get(lvl, "white")
+                console.print(f"[dim]{ts}[/dim] [{color}]{lvl:7s}[/{color}] {msg}")
+        else:
+            err_console.print(f"API error: {r.status_code} {r.text}")
+            raise typer.Exit(1)
+    except httpx.ConnectError:
+        err_console.print(f"Cannot connect to API at {api_url}. Is Umbra running?")
+        raise typer.Exit(1)
+
+
 def main() -> None:
     app()
 

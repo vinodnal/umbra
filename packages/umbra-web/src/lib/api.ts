@@ -1,0 +1,121 @@
+/**
+ * Umbra API client for the web dashboard.
+ * Communicates with the Umbra REST API (proxied via /api/umbra/*).
+ */
+
+const API_BASE = '/api/umbra/v1';
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  });
+
+  if (!res.ok) {
+    const msg = await res.text().catch(() => res.statusText);
+    throw new Error(`API ${res.status}: ${msg}`);
+  }
+
+  return res.json() as Promise<T>;
+}
+
+// ── Types ────────────────────────────────────────────────────────────────────
+
+export interface TransportStatus {
+  name: string;
+  status: string;
+  bytes_sent: number;
+  bytes_received: number;
+  latency_ms: number | null;
+  connected_at: number | null;
+}
+
+export interface TunnelStatus {
+  state: string;
+  uptime: string | null;
+  active_sessions: number;
+  active_streams: number;
+  bytes_sent: number;
+  bytes_received: number;
+  transports: TransportStatus[];
+}
+
+export interface Session {
+  session_id: string;
+  client_fingerprint: string;
+  transport: string;
+  remote_addr: string;
+  active_streams: number;
+  bytes_sent: number;
+  bytes_received: number;
+  uptime: number;
+}
+
+export interface Transport {
+  name: string;
+  description: string;
+  installed: boolean;
+}
+
+export interface LogEntry {
+  timestamp: string;
+  level: string;
+  message: string;
+  event: string;
+  extra: Record<string, unknown>;
+}
+
+export interface LogsResponse {
+  logs: LogEntry[];
+  total: number;
+}
+
+export interface Stats {
+  state: string;
+  uptime_seconds: number;
+  total_sessions: number;
+  active_sessions: number;
+  active_streams: number;
+  bytes_sent: number;
+  bytes_received: number;
+  bytes_sent_human: string;
+  bytes_received_human: string;
+}
+
+// ── API methods ──────────────────────────────────────────────────────────────
+
+export const api = {
+  status: () => apiFetch<TunnelStatus>('/status'),
+  stats: () => apiFetch<Stats>('/stats'),
+  sessions: () => apiFetch<Session[]>('/sessions'),
+  transports: () => apiFetch<Transport[]>('/transports'),
+  logs: (n = 100, level = 'info') =>
+    apiFetch<LogsResponse>(`/logs?n=${n}&level=${level}`),
+  stop: () => apiFetch<{ ok: boolean; message: string }>('/stop', { method: 'POST' }),
+  health: () => fetch('/api/umbra/../health').then(r => r.json()),
+};
+
+// ── WebSocket event stream ────────────────────────────────────────────────────
+
+export function connectEventStream(
+  onEvent: (event: Record<string, unknown>) => void,
+  onClose?: () => void,
+): () => void {
+  const wsUrl = (window.location.protocol === 'https:' ? 'wss://' : 'ws://')
+    + window.location.host
+    + '/api/umbra/../ws/events';
+
+  const ws = new WebSocket(wsUrl);
+
+  ws.addEventListener('message', (e) => {
+    try {
+      onEvent(JSON.parse(e.data as string));
+    } catch {
+      // ignore non-JSON
+    }
+  });
+
+  ws.addEventListener('close', () => onClose?.());
+
+  return () => ws.close();
+}

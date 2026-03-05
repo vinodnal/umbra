@@ -85,7 +85,7 @@ class TunnelClient:
         msg1 = hs.write_message()
         await transport.send(_frame_handshake(msg1))
 
-        raw2 = await transport.recv()
+        raw2 = await _recv_handshake(transport)
         msg2 = _unframe_handshake(raw2)
         hs.read_message(msg2)
 
@@ -107,6 +107,20 @@ class TunnelClient:
         if not ack.startswith(b"OK"):
             raise ProtocolError(f"Server rejected connect to {destination!r}: {ack!r}")
         return TunnelStream(mux_stream, destination)
+
+    async def run(self) -> None:
+        """Drive the mux receive loop.  Must run concurrently with send/recv operations.
+
+        Start this in a background task after calling ``connect()``::
+
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(client.run)
+                stream = await client.open_stream("host:port")
+                ...
+        """
+        if self._mux is None:
+            raise ProtocolError("Not connected — call connect() first")
+        await self._mux.run()
 
     async def ping(self) -> None:
         """Send a mux-level PING keepalive."""
@@ -139,7 +153,7 @@ class TunnelServer:
         """
         hs = HandshakeState.responder(self._local_key)
 
-        raw1 = await transport.recv()
+        raw1 = await _recv_handshake(transport)
         msg1 = _unframe_handshake(raw1)
         hs.read_message(msg1)
 
@@ -227,8 +241,38 @@ def _parse_connect(req: bytes) -> str:
     raise ProtocolError(f"Expected CONNECT request, got: {text!r}")
 
 
+async def _recv_exactly(transport: Transport, n: int) -> bytes:
+    """Read exactly *n* bytes from *transport*, handling TCP fragmentation."""
+    buf = bytearray()
+    while len(buf) < n:
+        needed = n - len(buf)
+        chunk = await transport.recv(max_bytes=needed)
+        if not chunk:
+            raise ProtocolError(f"Transport closed after {len(buf)}/{n} bytes")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+async def _recv_handshake(transport: Transport) -> bytes:
+    """Read one length-prefixed handshake message from *transport*."""
+    import struct
+    header = await _recv_exactly(transport, _HANDSHAKE_LENGTH_BYTES)
+    length = struct.unpack_from(">I", header)[0]
+    payload = await _recv_exactly(transport, length)
+    return header + payload
+
+
 class _EncryptedTransport:
-    """Wraps a Transport + NoiseSession to present an encrypted Transport interface."""
+    """Wraps a Transport + NoiseSession to present an encrypted Transport interface.
+
+    Frame format (on the wire):
+        4-byte big-endian length  ‖  ChaCha20-Poly1305 ciphertext
+
+    Each logical ``send()`` produces exactly one such frame; each ``recv()``
+    consumes exactly one such frame.  This gives the Multiplexer a perfectly
+    aligned, frame-delimited channel — each ``recv()`` returns exactly one
+    decrypted mux frame (header + payload).
+    """
 
     def __init__(self, inner: Transport, session: NoiseSession) -> None:
         self._inner = inner
@@ -240,15 +284,17 @@ class _EncryptedTransport:
         framed = struct.pack(">I", len(ct)) + ct
         await self._inner.send(framed)
 
-    async def recv(self, max_bytes: int = 65535) -> bytes:
+    async def recv(self, max_bytes: int = 65535) -> bytes:  # noqa: ARG002
+        """Read and decrypt exactly one encrypted frame.
+
+        *max_bytes* is ignored here — the encrypted frame boundary determines
+        how much data is returned.  The caller (Multiplexer) receives an
+        already-complete mux frame.
+        """
         import struct
-        header = await self._inner.recv(max_bytes=4)
-        if len(header) < 4:
-            return b""
+        header = await _recv_exactly(self._inner, 4)
         length = struct.unpack_from(">I", header)[0]
-        ct = await self._inner.recv(max_bytes=length)
-        if len(ct) < length:
-            return b""
+        ct = await _recv_exactly(self._inner, length)
         return self._session.decrypt(ct)
 
     async def close(self) -> None:
