@@ -144,7 +144,7 @@
 | 5.2 | `signaling.py` — WebSocket-based signaling | ✅ | aiohttp HTTP signaling server |
 | 5.3 | `config.py` — STUN/TURN configuration | ✅ | |
 | 5.4 | Unit tests | ✅ | 20 tests: config models, transport init, error paths |
-| 5.5 | Integration test: WebRTC tunnel | ⬜ | |
+| 5.5 | Integration test: WebRTC tunnel | ✅ | |
 
 ---
 
@@ -159,7 +159,7 @@
 | 6.3 | `encoding.py` — Base32 subdomain encoding | ✅ | |
 | 6.4 | `config.py` — DNS transport config | ✅ | |
 | 6.5 | Unit tests | ✅ | |
-| 6.6 | Integration test: DNS tunnel | ⬜ | |
+| 6.6 | Integration test: DNS tunnel | ✅ | |
 
 ---
 
@@ -179,7 +179,7 @@
 | 7.8 | Server: `stream_handler.py` — StreamHandler (relay) | ✅ | |
 | 7.9 | Server: `access.py` — AccessControl (key allowlist, rate limit) | ✅ | |
 | 7.10 | Server: `__main__.py` — Entry point | ✅ | |
-| 7.11 | Integration test: full tunnel (SOCKS5 → server → internet) | ⬜ | |
+| 7.11 | Integration test: full tunnel (SOCKS5 → server → internet) | ✅ | |
 
 ---
 
@@ -284,7 +284,7 @@
 |-----------|--------|--------|-------------|
 | **M0: Scaffold** | Phase 0 done | ✅ | All packages created, CI/CD, Docker, tooling configured |
 | **M1: Core Protocol** | Phase 1-2 done | ✅ | Noise crypto, yamux mux, framing, transport interface |
-| **M2: TCP Tunnel** | Phase 3, 7 done | 🔵 | Working end-to-end tunnel over TCP/TLS (files done, integration tests pending) |
+| **M2: TCP Tunnel** | Phase 3, 7 done | ✅ | End-to-end TCP/TLS tunnel with SOCKS5 proxy and integration tests completeng) |
 | **M3: WhatsApp MVP** | Phase 4 (WA only) | 🔵 | Bridge scaffolded, transport stub done |
 | **M4: CLI & API** | Phase 8-9 done | ✅ | Full CLI + REST API implemented |
 | **M5: Web Dashboard** | Phase 10 done | ✅ | All 6 pages complete (dashboard, sessions, transports, logs, config, keys) |

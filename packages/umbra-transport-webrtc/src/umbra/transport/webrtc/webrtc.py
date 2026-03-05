@@ -90,7 +90,7 @@ class WebRTCTransport(BaseTransport):
     ) -> None:
         super().__init__(_TRANSPORT_ID)
         self._signaling_url = signaling_url
-        self._stun = stun_servers or ["stun:stun.l.google.com:19302"]
+        self._stun = stun_servers if stun_servers is not None else ["stun:stun.l.google.com:19302"]
         self._turn = turn_servers or []
         self._channel_name = channel_name
         self._connect_timeout = connect_timeout

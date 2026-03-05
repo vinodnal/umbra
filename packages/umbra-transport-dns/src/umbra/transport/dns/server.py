@@ -190,7 +190,8 @@ class DnsTunnelServer:
     ) -> None:
         if not labels:
             return
-        cmd = labels[-1]
+        # labels[0] is the command; labels[1] is the argument (nonce or session)
+        cmd = labels[0]
 
         if cmd == "helo" and len(labels) >= 2:
             # helo.<nonce>.ctrl.<domain>
@@ -203,7 +204,7 @@ class DnsTunnelServer:
 
         elif cmd == "fin" and len(labels) >= 2:
             # fin.<session>.ctrl.<domain>
-            token = labels[-2]
+            token = labels[1]
             self._sessions.pop(token, None)
             rrset = _txt_rrset(qname, "ok")
             response.answer.append(rrset)
@@ -212,10 +213,10 @@ class DnsTunnelServer:
     def _handle_upstream(
         self, labels: list[str], qname: str, response: dns.message.Message  # type: ignore[name-defined]
     ) -> None:
-        # <b32data>.<frag_idx>.<msg_seq>.<session>.up.<domain>
+        # <b32data>.<idx>-<total>.<msg_seq>.<session>.up.<domain>
         if len(labels) < 4:
             return
-        b32data, frag_idx_s, msg_seq_s, session_token = (
+        b32data, idx_total_s, msg_seq_s, session_token = (
             labels[0], labels[1], labels[2], labels[3]
         )
         sess = self._sessions.get(session_token)
@@ -223,9 +224,16 @@ class DnsTunnelServer:
             return
         sess.touch()
 
+        # Parse idx and optional total: "idx-total" or legacy "idx"
+        if "-" in idx_total_s:
+            idx_s, total_s = idx_total_s.split("-", 1)
+        else:
+            idx_s, total_s = idx_total_s, ""
+
         try:
-            frag_idx = int(frag_idx_s)
+            frag_idx = int(idx_s)
             msg_seq = int(msg_seq_s)
+            frag_total = int(total_s) if total_s else None
         except ValueError:
             return
 
@@ -234,12 +242,19 @@ class DnsTunnelServer:
             sess.upstream_buf[msg_seq] = {}
         sess.upstream_buf[msg_seq][frag_idx] = b32data
 
-        # Check if we have a "terminal" fragment (no gaps starting from 0)
+        # Reassemble when all expected fragments present
         frags = sess.upstream_buf[msg_seq]
-        expected = list(range(max(frags.keys()) + 1))
-        if all(i in frags for i in expected):
-            # Reassemble
-            payload_parts = [_b32dec(frags[i]) for i in expected]
+        if frag_total is not None:
+            # Protocol v2: reassemble when we have exactly frag_total fragments
+            ready = len(frags) == frag_total and all(i in frags for i in range(frag_total))
+        else:
+            # Legacy: reassemble when contiguous from 0 (single-fragment only)
+            ready = len(frags) == 1 and 0 in frags
+
+        if ready:
+            # Reassemble in fragment-index order
+            indices = range(frag_total) if frag_total is not None else sorted(frags.keys())
+            payload_parts = [_b32dec(frags[i]) for i in indices]
             payload = b"".join(payload_parts)
             del sess.upstream_buf[msg_seq]
 

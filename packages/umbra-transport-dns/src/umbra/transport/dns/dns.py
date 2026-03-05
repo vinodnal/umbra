@@ -145,10 +145,12 @@ class DnsTransport(BaseTransport):
         self._upstream_seq += 1
         seq = self._upstream_seq
         labels = _fragment(data)
+        total = len(labels)
 
         for idx, label in enumerate(labels):
-            last = idx == len(labels) - 1
-            qname = f"{label}.{idx}.{seq}.{self._session}.up.{self._domain}"
+            last = idx == total - 1
+            # query: {b32}.{idx}-{total}.{seq}.{session}.up.{domain}
+            qname = f"{label}.{idx}-{total}.{seq}.{self._session}.up.{self._domain}"
             try:
                 resp = await asyncio.wait_for(
                     self._query(qname, dns.rdatatype.TXT), timeout=self._max_wait

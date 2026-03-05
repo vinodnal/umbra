@@ -80,7 +80,7 @@ class WebRTCSignalingServer:
 
         self._runner = web.AppRunner(app)
         await self._runner.setup()
-        site = web.TCPSite(self._runner, self._host, self._port)
+        site = web.TCPSite(self._runner, self._host, self._port, reuse_address=True)
         await site.start()
         log.info("signaling.started", bind=f"{self._host}:{self._port}")
 
