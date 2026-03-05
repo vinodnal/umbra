@@ -1,0 +1,32 @@
+# Umbra Dev — Server config
+# Usage: uv run umbra start --config config/dev-server.toml
+
+[general]
+mode = "server"
+log_level = "debug"
+log_format = "console"
+
+[server]
+listen = "0.0.0.0:9000"
+allowed_keys_dir = "keys/allowed/"
+max_sessions = 50
+
+[api]
+enabled = true
+listen = "127.0.0.1:8081"
+api_key = ""              # no auth in local dev
+
+[metrics]
+enabled = true
+listen = "127.0.0.1:9100"
+
+# ── Transports available to the server ────────────────────────────────────────
+
+[transport.raw-tcp]
+enabled = true
+
+[transport.raw-tls]
+enabled = false
+
+[transport.dns]
+enabled = false

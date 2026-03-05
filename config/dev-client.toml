@@ -1,0 +1,27 @@
+# Umbra Dev — Client config
+# Usage: uv run umbra start --config config/dev-client.toml
+#
+# Run `uv run python scripts/dev_setup.py` once to generate keys and fill in
+# server_public_key automatically.
+
+[general]
+mode = "client"
+log_level = "debug"
+log_format = "console"
+
+[client]
+# Base64-encoded server public key — filled in by scripts/dev_setup.py
+server_public_key = "base64:9GA4WIybmHZTvYyy2o6EQ355fRLbMOUVxqA6GvBUzV4="
+socks_listen = "127.0.0.1:1080"
+http_listen = "127.0.0.1:8080"
+
+[api]
+enabled = true
+listen = "127.0.0.1:8082"   # different port so server and client APIs don't clash
+api_key = ""
+
+# ── Transports ────────────────────────────────────────────────────────────────
+
+[transport.raw-tcp]
+enabled = true
+address = "127.0.0.1:9000"
