@@ -35,7 +35,6 @@ def configure_logging(level: str = "info", fmt: str = "console") -> None:
 
     shared_processors: list[Any] = [
         structlog.contextvars.merge_contextvars,
-        structlog.stdlib.add_logger_name,
         structlog.stdlib.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
@@ -70,7 +69,7 @@ def configure_logging(level: str = "info", fmt: str = "console") -> None:
 
 def get_logger(name: str) -> structlog.stdlib.BoundLogger:
     """Get a structlog logger for the given name (usually __name__)."""
-    return structlog.get_logger(name)  # type: ignore[return-value]
+    return structlog.get_logger().bind(logger=name)  # type: ignore[return-value]
 
 
 def _parse_level(level: str) -> int:

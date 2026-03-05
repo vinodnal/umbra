@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.entry-points."umbra.transports"]
-dns = "umbra.transport.dns.transport:DnsTransport"
+dns = "umbra.transport.dns.dns:DnsTransport"
 
 [tool.uv.sources]
 umbra-core = { workspace = true }

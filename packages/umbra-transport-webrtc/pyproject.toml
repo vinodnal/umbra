@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.entry-points."umbra.transports"]
-webrtc = "umbra.transport.webrtc.transport:WebRTCTransport"
+webrtc = "umbra.transport.webrtc.webrtc:WebRTCTransport"
 
 [tool.uv.sources]
 umbra-core = { workspace = true }

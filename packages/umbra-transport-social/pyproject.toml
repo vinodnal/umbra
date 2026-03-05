@@ -20,9 +20,9 @@ dependencies = [
 instagram = ["instagrapi>=2.0"]
 
 [project.entry-points."umbra.transports"]
-whatsapp  = "umbra.transport.social.whatsapp.transport:WhatsAppTransport"
-messenger = "umbra.transport.social.messenger.transport:MessengerTransport"
-instagram = "umbra.transport.social.instagram.transport:InstagramTransport"
+whatsapp  = "umbra.transport.social.whatsapp:WhatsAppTransport"
+messenger = "umbra.transport.social.messenger:MessengerTransport"
+instagram = "umbra.transport.social.instagram:InstagramTransport"
 
 [tool.uv.sources]
 umbra-core = { workspace = true }
