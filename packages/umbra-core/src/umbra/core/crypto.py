@@ -265,7 +265,7 @@ class HandshakeState:
         self._mix_key(shared_es)
 
         # s (static public key, encrypted with current key)
-        s_ct = _encrypt(self._temp_k, 0, self._h, self._local_static.public)  # type: ignore[attr-defined]
+        s_ct = _encrypt(self._temp_k, 0, self._h, self._local_static.public)
         out += s_ct
         self._mix_hash(s_ct)
 
@@ -274,7 +274,7 @@ class HandshakeState:
         self._mix_key(shared_ss)
 
         # payload
-        payload_ct = _encrypt(self._temp_k, 0, self._h, payload)  # type: ignore[attr-defined]
+        payload_ct = _encrypt(self._temp_k, 0, self._h, payload)
         out += payload_ct
         self._mix_hash(payload_ct)
 
@@ -298,7 +298,7 @@ class HandshakeState:
         s_ct_len = 32 + _TAG_LEN
         s_ct = data[offset : offset + s_ct_len]
         offset += s_ct_len
-        rs_pub = _decrypt(self._temp_k, 0, self._h, s_ct)  # type: ignore[attr-defined]
+        rs_pub = _decrypt(self._temp_k, 0, self._h, s_ct)
         self._remote_static_public_received = rs_pub
         self._mix_hash(s_ct)
 
@@ -308,7 +308,7 @@ class HandshakeState:
 
         # payload
         payload_ct = data[offset:]
-        payload = _decrypt(self._temp_k, 0, self._h, payload_ct)  # type: ignore[attr-defined]
+        payload = _decrypt(self._temp_k, 0, self._h, payload_ct)
         self._mix_hash(payload_ct)
 
         return payload
@@ -333,7 +333,7 @@ class HandshakeState:
         self._mix_key(shared_se)
 
         # payload
-        payload_ct = _encrypt(self._temp_k, 0, self._h, payload)  # type: ignore[attr-defined]
+        payload_ct = _encrypt(self._temp_k, 0, self._h, payload)
         out += payload_ct
         self._mix_hash(payload_ct)
 
@@ -359,7 +359,7 @@ class HandshakeState:
 
         # payload
         payload_ct = data[offset:]
-        payload = _decrypt(self._temp_k, 0, self._h, payload_ct)  # type: ignore[attr-defined]
+        payload = _decrypt(self._temp_k, 0, self._h, payload_ct)
         self._mix_hash(payload_ct)
 
         return payload

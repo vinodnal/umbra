@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from umbra.common.config import BaseTransportConfig
 
@@ -15,7 +15,7 @@ from umbra.common.config import BaseTransportConfig
 class IceServer(BaseTransportConfig):
     """A single ICE server (STUN or TURN) definition."""
 
-    model_config: ClassVar[dict[str, str]] = {"extra": "forbid"}
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     urls: str | list[str] = ""
     username: str = ""

@@ -30,11 +30,11 @@ import base64
 import contextlib
 import os
 
-import dns.exception  # type: ignore[import-untyped]
-import dns.flags  # type: ignore[import-untyped]
-import dns.message  # type: ignore[import-untyped]
-import dns.query  # type: ignore[import-untyped]
-import dns.rdatatype  # type: ignore[import-untyped]
+import dns.exception
+import dns.flags
+import dns.message
+import dns.query
+import dns.rdatatype
 from umbra.common.errors import ProtocolError, TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId

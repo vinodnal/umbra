@@ -14,6 +14,8 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import struct
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 import anyio
 import anyio.abc
@@ -60,7 +62,7 @@ class Socks5Server:
     def __init__(
         self,
         listen_addr: str,
-        connect_fn: Callable[[str], Awaitable[Any]],  # noqa: F821
+        connect_fn: Callable[[str], Awaitable[Any]],
     ) -> None:
         self._listen_addr = listen_addr
         self._connect_fn = connect_fn
@@ -128,15 +130,15 @@ async def _relay_socks_to_tunnel(src: anyio.abc.ByteStream, dst: object) -> None
             data = await src.receive(max_bytes=65535)
             if not data:
                 break
-            await dst.send(data)  # type: ignore[union-attr]
+            await dst.send(data)  # type: ignore[attr-defined]
     with contextlib.suppress(Exception):
-        await dst.close()  # type: ignore[union-attr]
+        await dst.close()  # type: ignore[attr-defined]
 
 
 async def _relay_tunnel_to_socks(src: object, dst: anyio.abc.ByteStream) -> None:
     with contextlib.suppress(Exception):
         while True:
-            data = await src.recv()  # type: ignore[union-attr]
+            data = await src.recv()  # type: ignore[attr-defined]
             if not data:
                 break
             await dst.send(data)

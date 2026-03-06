@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from rich import print as rprint
 from rich.console import Console
@@ -64,7 +65,7 @@ def status(
 def _fmt_bytes(n: object) -> str:
     """Format a byte count into a human-readable string."""
     try:
-        v = int(n)  # type: ignore[arg-type]
+        v = int(n)  # type: ignore[call-overload]
     except (TypeError, ValueError):
         return "—"
     for unit in ("B", "KB", "MB", "GB"):
@@ -78,12 +79,12 @@ def _fmt_latency(ms: object) -> str:
     if ms is None or ms == "None":
         return "—"
     try:
-        return f"{float(ms):.1f} ms"
+        return f"{float(ms):.1f} ms"  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return "—"
 
 
-def _print_status(data: dict, api_url: str = "") -> None:
+def _print_status(data: dict[str, Any], api_url: str = "") -> None:
     mode = data.get("mode", "server")
     mode_color = "blue" if mode == "server" else "green"
     rprint(f"[bold]Mode:[/bold]   [{mode_color}]{mode}[/{mode_color}]")
@@ -151,7 +152,7 @@ def start(
     elif actual_mode == "server":
         from umbra.server.daemon import ServerDaemon
 
-        d = ServerDaemon.from_config(cfg)
+        d = ServerDaemon.from_config(cfg)  # type: ignore[assignment]
         anyio.run(d.run)
     else:
         err_console.print(f"Unknown mode: {actual_mode!r}")

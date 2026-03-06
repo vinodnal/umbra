@@ -9,6 +9,7 @@ Address format:  "host:port"  (e.g., "127.0.0.1:9000")
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Awaitable, Callable
 
 import anyio
 import anyio.abc
@@ -33,7 +34,7 @@ class TcpTransport(BaseTransport):
     def __init__(self) -> None:
         super().__init__(_TRANSPORT_ID)
         self._stream: anyio.abc.ByteStream | None = None
-        self._listener: anyio.abc.Listener | None = None
+        self._listener: anyio.abc.Listener[anyio.abc.ByteStream] | None = None
 
     # ── Transport protocol ─────────────────────────────────────────────────────
 
@@ -107,7 +108,7 @@ class _TcpListenerTransport:
 
     transport_id = TransportId("raw-tcp-listener")
 
-    def __init__(self, listener: anyio.abc.Listener) -> None:
+    def __init__(self, listener: anyio.abc.Listener[anyio.abc.ByteStream]) -> None:
         self._listener = listener
 
     async def __aenter__(self) -> _TcpListenerTransport:
@@ -120,12 +121,12 @@ class _TcpListenerTransport:
         """Accept one inbound connection."""
         t = TcpTransport()
         async with self._listener:
-            stream = await self._listener.accept()
+            stream: anyio.abc.ByteStream = await self._listener.accept()
         t._stream = stream
         t._on_connected()
         return t
 
-    async def serve(self, handler: Callable[[TcpTransport], Awaitable[None]]) -> None:  # noqa: F821
+    async def serve(self, handler: Callable[[TcpTransport], Awaitable[None]]) -> None:
         """Serve connections, calling ``handler(TcpTransport)`` for each."""
 
         async def _handle(stream: anyio.abc.ByteStream) -> None:

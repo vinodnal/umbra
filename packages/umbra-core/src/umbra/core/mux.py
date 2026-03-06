@@ -27,6 +27,7 @@ Flags:
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import IntEnum
 import struct
@@ -105,7 +106,7 @@ class MuxFrame:
             flags=flags,
             stream_id=stream_id,
             data=b"",  # caller must read data separately
-        ), data_len  # type: ignore[return-value]
+        ), data_len
 
 
 class FlagChecker:
@@ -284,14 +285,14 @@ class Multiplexer:
         """
         while not self._closed:
             try:
-                raw = await self._transport.recv(max_bytes=65535)  # type: ignore[attr-defined]
+                raw = await self._transport.recv(max_bytes=65535)
             except Exception:
                 break
 
             if len(raw) < _MUX_HEADER_LEN:
                 break
 
-            frame, data_len = MuxFrame.from_header(raw)  # type: ignore[misc]
+            frame, data_len = MuxFrame.from_header(raw)
 
             if data_len > 0:
                 frame.data = raw[_MUX_HEADER_LEN : _MUX_HEADER_LEN + data_len]
@@ -349,4 +350,4 @@ class Multiplexer:
 
     async def _send_frame(self, frame: MuxFrame) -> None:
         async with self._send_lock:
-            await self._transport.send(frame.to_bytes())  # type: ignore[attr-defined]
+            await self._transport.send(frame.to_bytes())

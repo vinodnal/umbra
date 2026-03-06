@@ -73,7 +73,7 @@ class WhatsAppTransport(BaseTransport):
         self._rate_limiter = TokenBucket.from_rate_string(rate_limit)
         self._bridge_node = bridge_node_path
         self._bridge_script = bridge_script
-        self._bridge: asyncio.subprocess.Process | None = None  # type: ignore[type-arg]
+        self._bridge: asyncio.subprocess.Process | None = None
         self._recv_buf: list[bytes] = []
         self._pending_calls: dict[str, asyncio.Future[Any]] = {}
         self._call_counter = 0
@@ -124,7 +124,7 @@ class WhatsAppTransport(BaseTransport):
         """Wait for the bridge to emit a 'ready' event."""
         assert self._bridge and self._bridge.stdout
         try:
-            async with anyio.fail_after(timeout):
+            with anyio.fail_after(timeout):
                 while True:
                     line = await self._bridge.stdout.readline()
                     if not line:

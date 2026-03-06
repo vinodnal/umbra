@@ -28,15 +28,15 @@ import os
 import time
 from typing import Any
 
-import dns.exception  # type: ignore[import-untyped]
-import dns.flags  # type: ignore[import-untyped]
-import dns.message  # type: ignore[import-untyped]
-import dns.name  # type: ignore[import-untyped]
-import dns.rdata  # type: ignore[import-untyped]
-import dns.rdataclass  # type: ignore[import-untyped]
-import dns.rdataset  # type: ignore[import-untyped]
-import dns.rdatatype  # type: ignore[import-untyped]
-import dns.rrset  # type: ignore[import-untyped]
+import dns.exception
+import dns.flags
+import dns.message
+import dns.name
+import dns.rdata
+import dns.rdataclass
+import dns.rdataset
+import dns.rdatatype
+import dns.rrset
 from umbra.common.logging import get_logger
 
 log = get_logger(__name__)
@@ -54,7 +54,7 @@ def _b32dec(s: str) -> bytes:
     return base64.b32hexdecode(s + "=" * pad)
 
 
-def _txt_rrset(name: str, *strings: str) -> dns.rrset.RRset:  # type: ignore[name-defined]
+def _txt_rrset(name: str, *strings: str) -> dns.rrset.RRset:
     """Build a TXT RRset with the given strings."""
     rname = dns.name.from_text(name)
     rrset = dns.rrset.RRset(rname, dns.rdataclass.IN, dns.rdatatype.TXT)
@@ -158,7 +158,7 @@ class DnsTunnelServer:
 
         return response.to_wire()
 
-    def _route(self, qname: str, response: dns.message.Message) -> None:  # type: ignore[name-defined]
+    def _route(self, qname: str, response: dns.message.Message) -> None:
         """Route a query name to the appropriate tunnel protocol handler."""
         suffix = "." + self._domain.rstrip(".")
         if not qname.endswith(suffix) and qname != self._domain.rstrip("."):
@@ -185,7 +185,7 @@ class DnsTunnelServer:
         self,
         labels: list[str],
         qname: str,
-        response: dns.message.Message,  # type: ignore[name-defined]
+        response: dns.message.Message,
     ) -> None:
         if not labels:
             return
@@ -213,7 +213,7 @@ class DnsTunnelServer:
         self,
         labels: list[str],
         qname: str,
-        response: dns.message.Message,  # type: ignore[name-defined]
+        response: dns.message.Message,
     ) -> None:
         # <b32data>.<idx>-<total>.<msg_seq>.<session>.up.<domain>
         if len(labels) < 4:
@@ -274,7 +274,7 @@ class DnsTunnelServer:
         self,
         labels: list[str],
         qname: str,
-        response: dns.message.Message,  # type: ignore[name-defined]
+        response: dns.message.Message,
     ) -> None:
         # poll.<dn_seq>.<session>.dn.<domain>
         if len(labels) < 3:

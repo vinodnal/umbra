@@ -221,8 +221,14 @@ class FileAttachmentEncoder:
 # ─── Registry ──────────────────────────────────────────────────────────────────
 
 _ENCODERS: dict[str, Encoder] = {
-    enc.name: enc  # type: ignore[dict-item]
-    for enc in [Base64Encoder(), Base65536Encoder(), Base2048Encoder(), FileAttachmentEncoder()]
+    enc.name: enc
+    for enc in [
+        Base64Encoder(),
+        Base65536Encoder(),
+        Base2048Encoder(),
+        FileAttachmentEncoder(),
+    ]
+    if isinstance(enc, Encoder)
 }
 
 

@@ -23,9 +23,9 @@ from __future__ import annotations
 
 import os
 import struct
-from typing import Any
+from typing import Any, cast
 
-import msgpack  # type: ignore[import-untyped]
+import msgpack
 
 from umbra.common.errors import FramingError
 
@@ -115,7 +115,7 @@ class FrameDecoder:
             # follow the msgpack object inside the bucket-padded frame.
             _up = msgpack.Unpacker(raw=False, max_buffer_size=len(frame_bytes))
             _up.feed(frame_bytes)
-            msg: dict[str, Any] = _up.unpack()
+            msg: dict[str, Any] = cast(dict[str, Any], _up.unpack())
         except Exception as exc:
             raise FramingError(f"msgpack decode error: {exc}") from exc
 

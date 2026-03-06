@@ -67,7 +67,7 @@ class WebRTCSignalingServer:
 
     async def start(self) -> None:
         try:
-            from aiohttp import web  # type: ignore[import-untyped]
+            from aiohttp import web
         except ImportError as exc:
             raise RuntimeError(
                 "WebRTC signaling server requires aiohttp: pip install aiohttp"
@@ -93,7 +93,7 @@ class WebRTCSignalingServer:
     # ────────────────────────────────────────── HTTP handlers ────────────────
 
     async def _handle_offer(self, request: Any) -> Any:  # noqa: ANN401
-        from aiohttp import web  # type: ignore[import-untyped]
+        from aiohttp import web
 
         body = await request.json()
         peer_id: str = body.get("peer_id") or str(uuid.uuid4())[:8]
@@ -117,7 +117,7 @@ class WebRTCSignalingServer:
         return web.json_response(pending.answer)
 
     async def _handle_answer(self, request: Any) -> Any:  # noqa: ANN401
-        from aiohttp import web  # type: ignore[import-untyped]
+        from aiohttp import web
 
         peer_id = request.match_info["peer_id"]
         body = await request.json()
@@ -133,7 +133,7 @@ class WebRTCSignalingServer:
 
     async def _handle_wait(self, request: Any) -> Any:  # noqa: ANN401
         """Long-poll: returns the first available offer."""
-        from aiohttp import web  # type: ignore[import-untyped]
+        from aiohttp import web
 
         deadline = asyncio.get_event_loop().time() + 30.0
         while asyncio.get_event_loop().time() < deadline:

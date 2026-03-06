@@ -352,8 +352,8 @@ class ClientDaemon:
         Falls back to ``server.listen`` from the general config.
         """
         tcfg = self._config.transport.get(transport_name)
-        if tcfg and hasattr(tcfg, "address") and getattr(tcfg, "address", ""):
-            return tcfg.address  # type: ignore[union-attr]
+        if tcfg and hasattr(tcfg, "address") and getattr(tcfg, "address", None):
+            return str(tcfg.address)  # type: ignore[union-attr]
         return self._config.server.listen
 
 

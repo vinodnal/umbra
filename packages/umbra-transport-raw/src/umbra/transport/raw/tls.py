@@ -40,7 +40,7 @@ class TlsTransport(BaseTransport):
         super().__init__(_TRANSPORT_ID)
         self._stream: anyio.abc.ByteStream | None = None
 
-    async def connect(
+    async def connect(  # type: ignore[override]
         self,
         address: str,
         *,
