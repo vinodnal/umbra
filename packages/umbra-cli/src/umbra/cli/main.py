@@ -9,11 +9,14 @@ from rich.console import Console
 from rich.table import Table
 import typer
 
+from umbra.cli.dev import dev_app
+
 app = typer.Typer(
     name="umbra",
     help="Umbra tunneling system — bypass censorship via social media transports.",
     no_args_is_help=True,
 )
+app.add_typer(dev_app, name="dev")
 
 console = Console()
 err_console = Console(stderr=True, style="bold red")

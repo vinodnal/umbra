@@ -2242,6 +2242,7 @@ dependencies = [
     { name = "rich" },
     { name = "typer" },
     { name = "umbra-common" },
+    { name = "umbra-core" },
 ]
 
 [package.metadata]
@@ -2250,6 +2251,7 @@ requires-dist = [
     { name = "rich", specifier = ">=13.0" },
     { name = "typer", specifier = ">=0.15" },
     { name = "umbra-common", editable = "packages/umbra-common" },
+    { name = "umbra-core", editable = "packages/umbra-core" },
 ]
 
 [[package]]

@@ -1,0 +1,634 @@
+"""Umbra dev subcommands — manage the full development stack from one CLI."""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import signal
+import subprocess
+import time
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+console = Console()
+err_console = Console(stderr=True, style="bold red")
+
+dev_app = typer.Typer(
+    name="dev",
+    help="Development environment management (setup, run, test, lint, build).",
+    no_args_is_help=True,
+)
+
+# ── Constants ─────────────────────────────────────────────────────────────────
+
+_COMPONENTS = {
+    "server": {
+        "cmd": ["uv", "run", "umbra", "start", "--config", "config/dev-server.toml"],
+        "desc": "Tunnel server",
+        "port": 9000,
+    },
+    "client": {
+        "cmd": ["uv", "run", "umbra", "start", "--config", "config/dev-client.toml"],
+        "desc": "Tunnel client (SOCKS5 :1080 / HTTP :8080)",
+        "port": 1080,
+    },
+    "api": {
+        "cmd": [
+            "uv", "run", "uvicorn", "umbra.api.app:app",
+            "--reload", "--port", "8081", "--reload-dir", "packages",
+        ],
+        "desc": "REST API",
+        "port": 8081,
+    },
+    "web": {
+        "cmd": ["pnpm", "--filter", "umbra-web", "dev"],
+        "desc": "Next.js dashboard",
+        "port": 3000,
+    },
+}
+
+_DEV_STATE_FILE = ".umbra-dev.json"
+_DEV_LOG_DIR = ".umbra-dev-logs"
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+def _find_root() -> Path:
+    """Walk up from CWD to find the workspace root (has pyproject.toml with uv.workspace)."""
+    candidate = Path.cwd()
+    for _ in range(10):
+        toml = candidate / "pyproject.toml"
+        if toml.exists() and "[tool.uv.workspace]" in toml.read_text(encoding="utf-8"):
+            return candidate
+        parent = candidate.parent
+        if parent == candidate:
+            break
+        candidate = parent
+    # Fallback: directory where this file lives (packages/umbra-cli/src/umbra/cli)
+    return Path(__file__).parents[5]
+
+
+def _load_state(root: Path) -> dict:
+    state_file = root / _DEV_STATE_FILE
+    if state_file.exists():
+        try:
+            return json.loads(state_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return {}
+    return {}
+
+
+def _save_state(root: Path, state: dict) -> None:
+    (root / _DEV_STATE_FILE).write_text(json.dumps(state, indent=2), encoding="utf-8")
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except (ProcessLookupError, PermissionError, OSError):
+        return False
+
+
+def _kill_pid(pid: int) -> None:
+    try:
+        if platform.system() == "Windows":
+            subprocess.call(["taskkill", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            os.kill(pid, signal.SIGTERM)
+            time.sleep(0.5)
+            if _pid_alive(pid):
+                os.kill(pid, signal.SIGKILL)
+    except (ProcessLookupError, OSError):
+        pass
+
+
+def _run(cmd: list[str], cwd: Path, check: bool = True) -> int:
+    """Run a command in-process (streaming output to terminal).
+
+    Uses shell=True on Windows so .cmd/.bat wrappers (pnpm, node, etc.) resolve.
+    """
+    use_shell = platform.system() == "Windows"
+    result = subprocess.run(cmd, cwd=cwd, shell=use_shell)
+    if check and result.returncode != 0:
+        raise typer.Exit(result.returncode)
+    return result.returncode
+
+
+# ── setup ─────────────────────────────────────────────────────────────────────
+
+@dev_app.command("setup")
+def dev_setup(
+    force: Annotated[bool, typer.Option("--force", "-f", help="Regenerate keys even if they exist.")] = False,
+) -> None:
+    """Generate dev key pairs, register allowed keys, and patch dev configs.
+
+    Equivalent to running scripts/dev_setup.py.  Also patches Twitter/X
+    transport credentials when the UMBRA_DEV_TWITTER_* env vars are set.
+    """
+    import base64
+    import re
+
+    root = _find_root()
+
+    from umbra.core.crypto import KeyPair  # type: ignore[import]
+
+    keys_dir = root / "keys"
+    allowed_dir = keys_dir / "allowed"
+    allowed_dir.mkdir(parents=True, exist_ok=True)
+
+    # ── Server key ────────────────────────────────────────────────────────────
+    server_key_path = keys_dir / "server.key"
+    if server_key_path.exists() and not force:
+        server_kp = KeyPair.load(server_key_path)
+        console.print(f"[dim]server key  exists   → {server_key_path.relative_to(root)}[/dim]")
+    else:
+        server_kp = KeyPair.generate_and_save(server_key_path)
+        console.print(f"[green]server key  created  → {server_key_path.relative_to(root)}[/green]")
+    console.print(f"             fingerprint: [cyan]{server_kp.fingerprint}[/cyan]")
+
+    # ── Client key ────────────────────────────────────────────────────────────
+    client_key_path = keys_dir / "client.key"
+    if client_key_path.exists() and not force:
+        client_kp = KeyPair.load(client_key_path)
+        console.print(f"[dim]client key  exists   → {client_key_path.relative_to(root)}[/dim]")
+    else:
+        client_kp = KeyPair.generate_and_save(client_key_path)
+        console.print(f"[green]client key  created  → {client_key_path.relative_to(root)}[/green]")
+    console.print(f"             fingerprint: [cyan]{client_kp.fingerprint}[/cyan]")
+
+    # ── Register client public key ────────────────────────────────────────────
+    client_pub_path = allowed_dir / "client.pub"
+    client_pub_b64 = base64.b64encode(client_kp.public).decode()
+    client_pub_path.write_text(f"base64:{client_pub_b64}\n", encoding="utf-8")
+    console.print(f"[green]allowed key written  → {client_pub_path.relative_to(root)}[/green]")
+
+    # ── Patch server_public_key in dev-client.toml ────────────────────────────
+    server_pub_b64 = base64.b64encode(server_kp.public).decode()
+    client_cfg_path = root / "config" / "dev-client.toml"
+    if client_cfg_path.exists():
+        original = client_cfg_path.read_text(encoding="utf-8")
+        patched = re.sub(
+            r'^server_public_key\s*=\s*"[^"]*"',
+            f'server_public_key = "base64:{server_pub_b64}"',
+            original,
+            flags=re.MULTILINE,
+        )
+        if patched != original:
+            client_cfg_path.write_text(patched, encoding="utf-8")
+            console.print("[green]dev-client.toml  updated server_public_key[/green]")
+        else:
+            console.print("[dim]dev-client.toml  server_public_key already current[/dim]")
+
+    # ── Twitter/X credentials ─────────────────────────────────────────────────
+    _setup_twitter_credentials(root)
+
+    console.print()
+    console.print("[bold green]Setup complete.[/bold green] Start the dev stack:")
+    console.print("  [cyan]umbra dev up[/cyan]")
+
+
+def _set_toml_field(text: str, key: str, value: str | bool) -> str:
+    import re
+    if isinstance(value, bool):
+        replacement = f"{key} = {'true' if value else 'false'}"
+        pattern = rf"(?m)^({re.escape(key)}\s*=\s*)(?:true|false)"
+    else:
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        replacement = f'{key} = "{escaped}"'
+        pattern = rf'(?m)^({re.escape(key)}\s*=\s*)"[^"]*"'
+    return re.sub(pattern, replacement, text)
+
+
+def _patch_toml(cfg_path: Path, fields: dict[str, str | bool]) -> bool:
+    if not cfg_path.exists():
+        return False
+    original = cfg_path.read_text(encoding="utf-8")
+    text = original
+    for key, value in fields.items():
+        text = _set_toml_field(text, key, value)
+    if text != original:
+        cfg_path.write_text(text, encoding="utf-8")
+        return True
+    return False
+
+
+def _setup_twitter_credentials(root: Path) -> None:
+    c_user    = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_USERNAME", "")
+    c_email   = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_EMAIL", "")
+    c_pass    = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_PASSWORD", "")
+    c_peer_id = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_PEER_ID", "")
+    s_user    = os.environ.get("UMBRA_DEV_TWITTER_SERVER_USERNAME", "")
+    s_email   = os.environ.get("UMBRA_DEV_TWITTER_SERVER_EMAIL", "")
+    s_pass    = os.environ.get("UMBRA_DEV_TWITTER_SERVER_PASSWORD", "")
+
+    client_cfg = root / "config" / "dev-client.toml"
+    server_cfg = root / "config" / "dev-server.toml"
+
+    console.print()
+    # Client twitter
+    if c_user and c_pass and c_peer_id:
+        fields: dict[str, str | bool] = {
+            "enabled": True, "username": c_user, "password": c_pass, "address": c_peer_id,
+        }
+        if c_email:
+            fields["email"] = c_email
+        changed = _patch_toml(client_cfg, fields)
+        console.print(f"[green]twitter client  {'updated' if changed else 'already current'} (user: @{c_user})[/green]")
+    else:
+        missing = [
+            v for v, val in [
+                ("UMBRA_DEV_TWITTER_CLIENT_USERNAME", c_user),
+                ("UMBRA_DEV_TWITTER_CLIENT_PASSWORD", c_pass),
+                ("UMBRA_DEV_TWITTER_CLIENT_PEER_ID", c_peer_id),
+            ] if not val
+        ]
+        console.print(f"[dim]twitter client  disabled — set {', '.join(missing)} to enable[/dim]")
+
+    # Server twitter
+    if s_user and s_pass:
+        s_fields: dict[str, str | bool] = {
+            "enabled": True, "username": s_user, "password": s_pass,
+        }
+        if s_email:
+            s_fields["email"] = s_email
+        changed = _patch_toml(server_cfg, s_fields)
+        console.print(f"[green]twitter server  {'updated' if changed else 'already current'} (user: @{s_user})[/green]")
+    else:
+        missing_s = [
+            v for v, val in [
+                ("UMBRA_DEV_TWITTER_SERVER_USERNAME", s_user),
+                ("UMBRA_DEV_TWITTER_SERVER_PASSWORD", s_pass),
+            ] if not val
+        ]
+        console.print(f"[dim]twitter server  disabled — set {', '.join(missing_s)} to enable[/dim]")
+
+
+# ── up ────────────────────────────────────────────────────────────────────────
+
+@dev_app.command("up")
+def dev_up(
+    component: Annotated[
+        str,
+        typer.Option("--component", "-c", help="Component(s) to start: server|client|api|web|all"),
+    ] = "all",
+    setup: Annotated[bool, typer.Option("--setup", "-s", help="Run 'dev setup' first if keys are missing.")] = True,
+) -> None:
+    """Start dev stack components as background processes.
+
+    Logs are written to .umbra-dev-logs/<component>.log.
+    Use 'umbra dev logs <component>' to follow output.
+    Use 'umbra dev down' to stop everything.
+    """
+    root = _find_root()
+    log_dir = root / _DEV_LOG_DIR
+    log_dir.mkdir(exist_ok=True)
+
+    # Auto-setup if keys are missing
+    if setup and not (root / "keys" / "server.key").exists():
+        console.print("[yellow]Keys not found — running setup first...[/yellow]")
+        dev_setup()
+        console.print()
+
+    state = _load_state(root)
+
+    components_to_start = (
+        list(_COMPONENTS.keys()) if component == "all"
+        else [c.strip() for c in component.split(",")]
+    )
+
+    for name in components_to_start:
+        if name not in _COMPONENTS:
+            err_console.print(f"Unknown component: {name!r}. Choose from: {', '.join(_COMPONENTS)}")
+            raise typer.Exit(1)
+
+        # Check if already running
+        existing = state.get(name, {})
+        if existing and _pid_alive(existing.get("pid", -1)):
+            console.print(f"[yellow]{name:8s}[/yellow]  already running (PID {existing['pid']})")
+            continue
+
+        cfg = _COMPONENTS[name]
+        log_file = log_dir / f"{name}.log"
+
+        with open(log_file, "a", encoding="utf-8") as lf:
+            lf.write(f"\n{'='*60}\nStarted at {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'='*60}\n")
+            proc = subprocess.Popen(
+                cfg["cmd"],
+                cwd=root,
+                stdout=lf,
+                stderr=lf,
+                # Detach on Windows so it survives the parent shell
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if platform.system() == "Windows" else 0,
+            )
+
+        state[name] = {"pid": proc.pid, "log": str(log_file.relative_to(root))}
+        _save_state(root, state)
+
+        console.print(
+            f"[green]{name:8s}[/green]  started (PID {proc.pid}) "
+            f"→ [dim]{cfg['desc']}[/dim]  log: [cyan].umbra-dev-logs/{name}.log[/cyan]"
+        )
+
+    console.print()
+    console.print("[bold]Dev stack endpoints:[/bold]")
+    console.print("  Tunnel server   :9000")
+    console.print("  SOCKS5 proxy    127.0.0.1:1080")
+    console.print("  HTTP proxy      127.0.0.1:8080")
+    console.print("  REST API        http://127.0.0.1:8081/docs")
+    console.print("  Web dashboard   http://localhost:3000")
+    console.print()
+    console.print("Follow logs:   [cyan]umbra dev logs <component>[/cyan]")
+    console.print("Stop:          [cyan]umbra dev down[/cyan]")
+
+
+# ── down ──────────────────────────────────────────────────────────────────────
+
+@dev_app.command("down")
+def dev_down(
+    component: Annotated[
+        str,
+        typer.Option("--component", "-c", help="Component(s) to stop — default: all"),
+    ] = "all",
+) -> None:
+    """Stop running dev stack processes."""
+    root = _find_root()
+    state = _load_state(root)
+
+    if not state:
+        console.print("[yellow]No dev processes tracked. Nothing to stop.[/yellow]")
+        return
+
+    targets = list(state.keys()) if component == "all" else [c.strip() for c in component.split(",")]
+
+    for name in targets:
+        info = state.get(name)
+        if not info:
+            console.print(f"[dim]{name:8s}  not tracked[/dim]")
+            continue
+        pid = info.get("pid", -1)
+        if _pid_alive(pid):
+            _kill_pid(pid)
+            console.print(f"[red]{name:8s}[/red]  stopped (PID {pid})")
+        else:
+            console.print(f"[dim]{name:8s}  was not running (PID {pid})[/dim]")
+        del state[name]
+
+    _save_state(root, state)
+
+
+# ── ps ────────────────────────────────────────────────────────────────────────
+
+@dev_app.command("ps")
+def dev_ps() -> None:
+    """Show status of all tracked dev processes."""
+    root = _find_root()
+    state = _load_state(root)
+
+    if not state:
+        console.print("[dim]No dev processes tracked. Run 'umbra dev up' to start.[/dim]")
+        return
+
+    table = Table(title="Dev Processes")
+    table.add_column("Component", style="cyan")
+    table.add_column("PID", justify="right")
+    table.add_column("Status")
+    table.add_column("Port", justify="right")
+    table.add_column("Log")
+
+    all_names = list(_COMPONENTS.keys())
+    shown = set()
+
+    for name in all_names:
+        info = state.get(name)
+        if info:
+            pid = info.get("pid", -1)
+            alive = _pid_alive(pid)
+            status = "[green]running[/green]" if alive else "[red]dead[/red]"
+            port = str(_COMPONENTS[name]["port"])
+            table.add_row(name, str(pid), status, port, info.get("log", "—"))
+            shown.add(name)
+
+    # Components not tracked at all
+    for name in all_names:
+        if name not in shown:
+            table.add_row(name, "—", "[dim]not started[/dim]", str(_COMPONENTS[name]["port"]), "—")
+
+    console.print(table)
+
+
+# ── logs ──────────────────────────────────────────────────────────────────────
+
+@dev_app.command("logs")
+def dev_logs(
+    component: Annotated[str, typer.Argument(help="Component to tail: server|client|api|web")],
+    follow: Annotated[bool, typer.Option("--follow", "-f", help="Follow (tail -f) the log.")] = True,
+    lines: Annotated[int, typer.Option("--lines", "-n", help="Number of lines to show initially.")] = 50,
+) -> None:
+    """Tail the log file of a dev component."""
+    root = _find_root()
+    log_file = root / _DEV_LOG_DIR / f"{component}.log"
+
+    if not log_file.exists():
+        err_console.print(f"No log file for {component!r}. Has it been started with 'umbra dev up'?")
+        raise typer.Exit(1)
+
+    if follow:
+        # Cross-platform tail -f using Python
+        with open(log_file, encoding="utf-8", errors="replace") as f:
+            # Seek to show last `lines` lines
+            content = f.read().splitlines()
+            for line in content[-lines:]:
+                console.print(line)
+            console.print(f"[dim]--- following {component}.log (Ctrl+C to stop) ---[/dim]")
+            try:
+                while True:
+                    line = f.readline()
+                    if line:
+                        console.print(line, end="")
+                    else:
+                        time.sleep(0.2)
+            except KeyboardInterrupt:
+                pass
+    else:
+        content = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+        for line in content[-lines:]:
+            console.print(line)
+
+
+# ── test ──────────────────────────────────────────────────────────────────────
+
+@dev_app.command("test")
+def dev_test(
+    unit: Annotated[bool, typer.Option("--unit", "-u", help="Run only unit tests.")] = False,
+    integration: Annotated[bool, typer.Option("--integration", "-i", help="Run only integration tests.")] = False,
+    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Verbose output.")] = False,
+    extra: Annotated[list[str] | None, typer.Argument(help="Extra args passed to pytest.")] = None,
+) -> None:
+    """Run the test suite via pytest.
+
+    Examples:
+      umbra dev test                   # all tests
+      umbra dev test --unit            # unit tests only
+      umbra dev test --integration     # integration tests only
+      umbra dev test -v -- -k tcp      # verbose, filter by name
+    """
+    root = _find_root()
+    cmd = ["uv", "run", "pytest"]
+
+    if unit and not integration:
+        cmd.append("tests/unit/")
+    elif integration and not unit:
+        cmd.append("tests/integration/")
+    else:
+        cmd.append("tests/")
+
+    cmd.extend(["-q"] if not verbose else ["-v"])
+    if extra:
+        cmd.extend(extra)
+
+    console.print(f"[cyan]Running:[/cyan] {' '.join(cmd)}")
+    _run(cmd, cwd=root, check=False)
+
+
+# ── lint ──────────────────────────────────────────────────────────────────────
+
+@dev_app.command("lint")
+def dev_lint(
+    fix: Annotated[bool, typer.Option("--fix", help="Auto-fix issues where possible.")] = False,
+) -> None:
+    """Run ruff linter and formatter check."""
+    root = _find_root()
+    errors = 0
+
+    check_cmd = ["uv", "run", "ruff", "check"] + (["--fix"] if fix else []) + ["."]
+    console.print(f"[cyan]ruff check[/cyan] {'(fixing)' if fix else ''}")
+    errors += _run(check_cmd, cwd=root, check=False)
+
+    fmt_cmd = ["uv", "run", "ruff", "format"] + ([] if fix else ["--check"]) + ["."]
+    console.print(f"[cyan]ruff format[/cyan] {'(fixing)' if fix else '(check)'}")
+    errors += _run(fmt_cmd, cwd=root, check=False)
+
+    if errors:
+        raise typer.Exit(1)
+    console.print("[green]✓ No lint issues[/green]")
+
+
+# ── typecheck ─────────────────────────────────────────────────────────────────
+
+@dev_app.command("typecheck")
+def dev_typecheck(
+    python_only: Annotated[bool, typer.Option("--python", help="Only run mypy.")] = False,
+    ts_only: Annotated[bool, typer.Option("--ts", help="Only run tsc.")] = False,
+) -> None:
+    """Run mypy (Python) and tsc (TypeScript) type checks."""
+    root = _find_root()
+    errors = 0
+
+    if not ts_only:
+        console.print("[cyan]mypy --strict packages/[/cyan]")
+        errors += _run(["uv", "run", "mypy", "--strict", "packages/"], cwd=root, check=False)
+
+    if not python_only:
+        web_dir = root / "packages" / "umbra-web"
+        if web_dir.exists():
+            console.print("[cyan]tsc --noEmit (umbra-web)[/cyan]")
+            errors += _run(["pnpm", "--filter", "umbra-web", "type-check"], cwd=root, check=False)
+
+    if errors:
+        raise typer.Exit(1)
+    console.print("[green]✓ Type checks passed[/green]")
+
+
+# ── build ─────────────────────────────────────────────────────────────────────
+
+@dev_app.command("build")
+def dev_build(
+    python_only: Annotated[bool, typer.Option("--python", help="Only sync Python packages.")] = False,
+    web_only: Annotated[bool, typer.Option("--web", help="Only build the web dashboard.")] = False,
+    production: Annotated[bool, typer.Option("--prod", help="Build web in production mode.")] = False,
+) -> None:
+    """Install/sync all dependencies and (optionally) build the web dashboard.
+
+    In production mode (--prod) Next.js is built with 'next build'.
+    """
+    root = _find_root()
+    errors = 0
+
+    if not web_only:
+        console.print("[cyan]uv sync[/cyan]  (sync all Python workspace packages)")
+        rc = _run(["uv", "sync"], cwd=root, check=False)
+        if rc != 0:
+            console.print(
+                "[yellow]uv sync exited with an error (exit {rc}). "
+                "If umbra.exe is locked because this CLI is running, "
+                "re-run from a plain terminal: [cyan]uv sync[/cyan][/yellow]".format(rc=rc)
+            )
+        errors += rc
+
+    if not python_only:
+        web_dir = root / "packages" / "umbra-web"
+        if web_dir.exists():
+            console.print("[cyan]pnpm install[/cyan]")
+            errors += _run(["pnpm", "install"], cwd=root, check=False)
+            if production:
+                console.print("[cyan]pnpm --filter umbra-web build[/cyan]")
+                errors += _run(["pnpm", "--filter", "umbra-web", "build"], cwd=root, check=False)
+        else:
+            console.print("[dim]web package not found — skipping pnpm[/dim]")
+
+    if errors:
+        raise typer.Exit(1)
+    console.print("[green]✓ Build complete[/green]")
+
+
+# ── doctor ────────────────────────────────────────────────────────────────────
+
+@dev_app.command("doctor")
+def dev_doctor() -> None:
+    """Check that all required tools and dependencies are available."""
+    import shutil
+
+    checks: list[tuple[str, str | None]] = [
+        ("uv",        shutil.which("uv")),
+        ("python",    shutil.which("python") or shutil.which("python3")),
+        ("pnpm",      shutil.which("pnpm")),
+        ("node",      shutil.which("node")),
+        ("docker",    shutil.which("docker")),
+    ]
+
+    root = _find_root()
+    key_checks: list[tuple[str, bool]] = [
+        ("keys/server.key",         (root / "keys" / "server.key").exists()),
+        ("keys/client.key",         (root / "keys" / "client.key").exists()),
+        ("keys/allowed/client.pub", (root / "keys" / "allowed" / "client.pub").exists()),
+        ("config/dev-server.toml",  (root / "config" / "dev-server.toml").exists()),
+        ("config/dev-client.toml",  (root / "config" / "dev-client.toml").exists()),
+    ]
+
+    table = Table(title="Umbra Dev Doctor")
+    table.add_column("Check", style="cyan")
+    table.add_column("Result")
+
+    all_ok = True
+    for name, path in checks:
+        ok = path is not None
+        all_ok = all_ok and ok
+        table.add_row(f"tool: {name}", "[green]✓ found[/green]" if ok else "[red]✗ not found[/red]")
+
+    for name, present in key_checks:
+        all_ok = all_ok and present
+        table.add_row(f"file: {name}", "[green]✓ exists[/green]" if present else "[yellow]⚠ missing[/yellow]")
+
+    console.print(table)
+
+    if not all_ok:
+        console.print()
+        console.print("[yellow]Some checks failed. Run [cyan]umbra dev setup[/cyan] to generate missing keys.[/yellow]")
+    else:
+        console.print("[green]All checks passed.[/green]")

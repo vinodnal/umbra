@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 license = { text = "GPL-3.0-or-later" }
 dependencies = [
     "umbra-common",
+    "umbra-core",
     "typer>=0.15",
     "rich>=13.0",
     "httpx>=0.28",
@@ -20,6 +21,7 @@ umbra = "umbra.cli.main:app"
 
 [tool.uv.sources]
 umbra-common = { workspace = true }
+umbra-core = { workspace = true }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/umbra"]
