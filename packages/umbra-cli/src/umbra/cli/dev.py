@@ -100,8 +100,8 @@ def _pid_alive(pid: int) -> bool:
 def _kill_pid(pid: int) -> None:
     try:
         if platform.system() == "Windows":
-            subprocess.call(
-                ["taskkill", "/F", "/PID", str(pid)],
+            subprocess.call(  # noqa: S603
+                ["taskkill", "/F", "/PID", str(pid)],  # noqa: S607
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
@@ -120,7 +120,7 @@ def _run(cmd: list[str], cwd: Path, check: bool = True) -> int:
     Uses shell=True on Windows so .cmd/.bat wrappers (pnpm, node, etc.) resolve.
     """
     use_shell = platform.system() == "Windows"
-    result = subprocess.run(cmd, cwd=cwd, shell=use_shell)
+    result = subprocess.run(cmd, cwd=cwd, shell=use_shell)  # noqa: S603
     if check and result.returncode != 0:
         raise typer.Exit(result.returncode)
     return result.returncode
@@ -252,9 +252,8 @@ def _setup_twitter_credentials(root: Path) -> None:
         if c_email:
             fields["email"] = c_email
         changed = _patch_toml(client_cfg, fields)
-        console.print(
-            f"[green]twitter client  {'updated' if changed else 'already current'} (user: @{c_user})[/green]"
-        )
+        _status = "updated" if changed else "already current"
+        console.print(f"[green]twitter client  {_status} (user: @{c_user})[/green]")
     else:
         missing = [
             v
@@ -277,9 +276,8 @@ def _setup_twitter_credentials(root: Path) -> None:
         if s_email:
             s_fields["email"] = s_email
         changed = _patch_toml(server_cfg, s_fields)
-        console.print(
-            f"[green]twitter server  {'updated' if changed else 'already current'} (user: @{s_user})[/green]"
-        )
+        _status_s = "updated" if changed else "already current"
+        console.print(f"[green]twitter server  {_status_s} (user: @{s_user})[/green]")
     else:
         missing_s = [
             v
@@ -351,7 +349,7 @@ def dev_up(
             cmd_arg: list[str] | str = (
                 subprocess.list2cmdline(cfg["cmd"]) if is_windows else cfg["cmd"]
             )
-            proc = subprocess.Popen(
+            proc = subprocess.Popen(  # noqa: S603
                 cmd_arg,
                 cwd=root,
                 stdout=lf,
@@ -379,10 +377,14 @@ def dev_up(
     console.print("  Web dashboard    [cyan]http://localhost:3000[/cyan]")
     console.print()
     console.print("[dim]  Dashboard defaults to the server view (:8081).[/dim]")
-    console.print("[dim]  Use the endpoint switcher in the sidebar to switch to :8082 (client view).[/dim]")
+    console.print(
+        "[dim]  Use the endpoint switcher in the sidebar to switch to :8082 (client view).[/dim]"
+    )
     console.print()
     console.print("Follow logs:   [cyan]umbra dev logs <component>[/cyan]")
-    console.print("Status:        [cyan]umbra status[/cyan]  or  [cyan]umbra status --role client[/cyan]")
+    console.print(
+        "Status:        [cyan]umbra status[/cyan]  or  [cyan]umbra status --role client[/cyan]"
+    )
     console.print("Stop:          [cyan]umbra dev down[/cyan]")
 
 
@@ -455,15 +457,21 @@ def dev_ps() -> None:
             alive = _pid_alive(pid)
             status = "[green]running[/green]" if alive else "[red]dead[/red]"
             port = str(_COMPONENTS[name]["port"])
-            api_port = str(_COMPONENTS[name]["api_port"]) if _COMPONENTS[name].get("api_port") else "—"
+            api_port = (
+                str(_COMPONENTS[name]["api_port"]) if _COMPONENTS[name].get("api_port") else "—"
+            )
             table.add_row(name, str(pid), status, port, api_port, info.get("log", "—"))
             shown.add(name)
 
     # Components not tracked at all
     for name in all_names:
         if name not in shown:
-            api_port = str(_COMPONENTS[name]["api_port"]) if _COMPONENTS[name].get("api_port") else "—"
-            table.add_row(name, "—", "[dim]not started[/dim]", str(_COMPONENTS[name]["port"]), api_port, "—")
+            api_port = (
+                str(_COMPONENTS[name]["api_port"]) if _COMPONENTS[name].get("api_port") else "—"
+            )
+            table.add_row(
+                name, "—", "[dim]not started[/dim]", str(_COMPONENTS[name]["port"]), api_port, "—"
+            )
 
     console.print(table)
 
@@ -696,7 +704,8 @@ def dev_doctor() -> None:
     if not all_ok:
         console.print()
         console.print(
-            "[yellow]Some checks failed. Run [cyan]umbra dev setup[/cyan] to generate missing keys.[/yellow]"
+            "[yellow]Some checks failed. Run [cyan]umbra dev setup[/cyan] "
+            "to generate missing keys.[/yellow]"
         )
     else:
         console.print("[green]All checks passed.[/green]")

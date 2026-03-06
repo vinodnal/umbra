@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pytest
 
 # ─── encoding ──────────────────────────────────────────────────────────────────
 
 
 class TestEncoding:
-    PAYLOADS = [
+    PAYLOADS: ClassVar[list[bytes]] = [
         b"",
         b"\x00",
         b"hello world",

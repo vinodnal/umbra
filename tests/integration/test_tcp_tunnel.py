@@ -6,6 +6,8 @@ Tests exercise the complete pipeline without external network access:
 
 from __future__ import annotations
 
+import contextlib
+
 import anyio
 import anyio.abc
 import pytest
@@ -201,11 +203,8 @@ async def test_unauthorized_client_rejected() -> None:
 
         # connect() will block until server closes or sends a reply
         # Server rejects & closes transport so this will complete quickly
-        with anyio.move_on_after(3.0):
-            try:
-                await client.connect(transport)
-            except Exception:
-                pass  # expected — server rejects unknown key
+        with anyio.move_on_after(3.0), contextlib.suppress(Exception):
+            await client.connect(transport)  # expected — server rejects unknown key
         await client.close()
 
         with anyio.move_on_after(2.0):

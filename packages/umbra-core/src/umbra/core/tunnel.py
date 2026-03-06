@@ -24,12 +24,17 @@ Wire format for each tunnel data message (after Noise decryption):
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from umbra.common.errors import HandshakeError, ProtocolError
-from umbra.common.types import StreamId
 
 from .crypto import HandshakeState, KeyPair, NoiseSession
 from .mux import Multiplexer, MuxStream
-from .transport import Transport
+
+if TYPE_CHECKING:
+    from umbra.common.types import StreamId
+
+    from .transport import Transport
 
 
 class TunnelStream:

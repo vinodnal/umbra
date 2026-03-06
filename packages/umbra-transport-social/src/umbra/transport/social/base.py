@@ -14,14 +14,17 @@ from __future__ import annotations
 
 from abc import abstractmethod
 import asyncio
-from typing import Any
+import contextlib
+from typing import TYPE_CHECKING, Any
 
 from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
-from umbra.common.types import TransportId
 from umbra.common.utils import TokenBucket
 from umbra.core.encoding import get_encoder
 from umbra.core.transport import BaseTransport
+
+if TYPE_CHECKING:
+    from umbra.common.types import TransportId
 
 log = get_logger(__name__)
 
@@ -64,7 +67,7 @@ class SocialTransport(BaseTransport):
 
     # ────────────────────────────────────── Transport protocol ────────────────
 
-    async def connect(self, address: str, **kwargs: Any) -> None:
+    async def connect(self, address: str, **kwargs: Any) -> None:  # noqa: ANN401
         """Authenticate with the platform and open a channel to *address*.
 
         Args:
@@ -77,7 +80,7 @@ class SocialTransport(BaseTransport):
         self._connected = True
         log.info("social.connected", transport=str(self.transport_id), address=address)
 
-    async def accept(self, **kwargs: Any) -> SocialTransport:
+    async def accept(self, **kwargs: Any) -> SocialTransport:  # noqa: ANN401
         raise TransportError(
             f"{self.transport_id} does not support server-side accept(); "
             "use a dedicated relay account and call connect()."
@@ -108,17 +111,15 @@ class SocialTransport(BaseTransport):
         except TimeoutError:
             raise TransportDisconnectedError(
                 f"{self.transport_id}: recv timed out after {self._recv_timeout}s"
-            )
+            ) from None
         return data[:max_bytes]
 
     async def close(self) -> None:
         """Close the platform session."""
         if self._connected:
             self._connected = False
-            try:
+            with contextlib.suppress(Exception):
                 await self._platform_close()
-            except Exception:
-                pass
             log.info("social.closed", transport=str(self.transport_id))
 
     # ──────────────────────────────────────── Internal helpers ────────────────
@@ -151,7 +152,7 @@ class SocialTransport(BaseTransport):
     # ──────────────────────────────────────── Abstract hooks ──────────────────
 
     @abstractmethod
-    async def _platform_setup(self, address: str, **kwargs: Any) -> None:
+    async def _platform_setup(self, address: str, **kwargs: Any) -> None:  # noqa: ANN401
         """Platform-specific authentication and channel setup."""
 
     @abstractmethod

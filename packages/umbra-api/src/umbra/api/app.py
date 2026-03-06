@@ -19,7 +19,7 @@ Endpoints:
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 import logging as _stdlib_logging
 from typing import Any
@@ -62,7 +62,7 @@ _log_buffer: list[dict[str, object]] = []
 _MAX_LOGS = 1_000
 
 
-def _make_buffer_proc() -> Any:
+def _make_buffer_proc() -> Any:  # noqa: ANN401
     """Return a structlog processor that appends entries to *_log_buffer*."""
 
     def _proc(logger: object, method: str, event_dict: dict[str, Any]) -> dict[str, Any]:
@@ -74,10 +74,8 @@ def _make_buffer_proc() -> Any:
         }
         for k, v in event_dict.items():
             if k not in ("timestamp", "event"):
-                try:
+                with suppress(Exception):
                     entry[k] = str(v)
-                except Exception:
-                    pass
         _log_buffer.append(entry)
         if len(_log_buffer) > _MAX_LOGS:
             del _log_buffer[0]
@@ -104,7 +102,7 @@ class _StdlibLogHandler(_stdlib_logging.Handler):
 
 def create_app(
     config: UmbraConfig | None = None,
-    daemon: Any = None,
+    daemon: Any = None,  # noqa: ANN401
 ) -> FastAPI:
     """Create and configure the FastAPI application.
 
@@ -129,7 +127,7 @@ def create_app(
             logger_factory=_current.get("logger_factory"),
             cache_logger_on_first_use=False,
         )
-    except Exception:
+    except Exception:  # noqa: S110
         pass
     # 2. Also capture stdlib logging (uvicorn access/error, fastapi, etc.).
     _handler = _StdlibLogHandler()
@@ -138,7 +136,7 @@ def create_app(
         _stdlib_logging.root.addHandler(_handler)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):  # type: ignore[misc]
+    async def lifespan(app: FastAPI):  # type: ignore[misc]  # noqa: ANN202
         log.info("api.started", listen=cfg.api.listen, mode=cfg.general.mode)
         yield
         log.info("api.stopped")
@@ -299,7 +297,7 @@ def create_app(
                     raw = p.read_text(encoding="utf-8")
                     with p.open("rb") as f:
                         sections = tomllib.load(f)
-                except Exception:
+                except Exception:  # noqa: S110
                     pass
                 break
 

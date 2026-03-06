@@ -41,8 +41,12 @@ def _resolve_api_url(api_url: str, role: str) -> str:
 @app.command()
 def status(
     config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
-    api_url: str = typer.Option(_DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."),
-    role: str = typer.Option("", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."),
+    api_url: str = typer.Option(
+        _DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."
+    ),
+    role: str = typer.Option(
+        "", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."
+    ),
 ) -> None:
     """Show current tunnel status."""
     import httpx
@@ -54,7 +58,7 @@ def status(
         _print_status(data, url)
     except httpx.ConnectError:
         err_console.print(f"Cannot connect to API at {url}. Is Umbra running?")
-        raise typer.Exit(1)
+        raise typer.Exit(1)  # noqa: B904
 
 
 def _fmt_bytes(n: object) -> str:
@@ -159,8 +163,12 @@ def start(
 
 @app.command()
 def stop(
-    api_url: str = typer.Option(_DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."),
-    role: str = typer.Option("", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."),
+    api_url: str = typer.Option(
+        _DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."
+    ),
+    role: str = typer.Option(
+        "", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."
+    ),
 ) -> None:
     """Stop the running Umbra daemon."""
     import httpx
@@ -175,7 +183,7 @@ def stop(
             raise typer.Exit(1)
     except httpx.ConnectError:
         err_console.print(f"Cannot connect to API at {url}.")
-        raise typer.Exit(1)
+        raise typer.Exit(1)  # noqa: B904
 
 
 # ─── Config subcommands ────────────────────────────────────────────────────────
@@ -221,12 +229,12 @@ def config_validate(
         console.print(f"  Transports: {list(cfg.transport.keys()) or '(none)'}")
     except ConfigNotFoundError:
         err_console.print(f"File not found: {config!r}")
-        raise typer.Exit(1)
+        raise typer.Exit(1)  # noqa: B904
     except ValidationError as exc:
         err_console.print(f"Validation errors in {config!r}:")
         for error in exc.errors():
             err_console.print(f"  {' → '.join(str(x) for x in error['loc'])}: {error['msg']}")
-        raise typer.Exit(1)
+        raise typer.Exit(1)  # noqa: B904
 
 
 # ─── Keys subcommands ──────────────────────────────────────────────────────────
@@ -263,7 +271,7 @@ def keys_show(
         kp = KeyPair.load(key_file)
     except FileNotFoundError:
         err_console.print(f"Key file not found: {key_file!r}")
-        raise typer.Exit(1)
+        raise typer.Exit(1)  # noqa: B904
 
     console.print(f"Public key: base64:{base64.b64encode(kp.public).decode()}")
     console.print(f"Fingerprint: {kp.fingerprint}")
@@ -313,7 +321,7 @@ def bridge_line(
         kp = KeyPair.load(key_file)
     except FileNotFoundError:
         err_console.print(f"Key file not found: {key_file!r}. Run 'umbra keys generate' first.")
-        raise typer.Exit(1)
+        raise typer.Exit(1)  # noqa: B904
 
     server_addr = cfg.server.listen
     pub_b64 = base64.b64encode(kp.public).decode()
@@ -358,8 +366,12 @@ def version() -> None:
 
 @app.command()
 def logs(
-    api_url: str = typer.Option(_DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."),
-    role: str = typer.Option("", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."),
+    api_url: str = typer.Option(
+        _DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."
+    ),
+    role: str = typer.Option(
+        "", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."
+    ),
     lines: int = typer.Option(50, "--lines", "-n", help="Number of recent log lines."),
     level: str = typer.Option("info", "--level", "-l", help="Minimum log level."),
 ) -> None:
@@ -384,7 +396,7 @@ def logs(
             raise typer.Exit(1)
     except httpx.ConnectError:
         err_console.print(f"Cannot connect to API at {url}. Is Umbra running?")
-        raise typer.Exit(1)
+        raise typer.Exit(1)  # noqa: B904
 
 
 def main() -> None:

@@ -163,7 +163,7 @@ class TestTcpTransport:
         received_all: list[bytes] = []
 
         async def handle(stream: anyio.abc.ByteStream) -> None:
-            for chunk in chunks:
+            for _chunk in chunks:
                 data = await stream.receive()
                 received_all.append(data)
                 await stream.send(b"ok")

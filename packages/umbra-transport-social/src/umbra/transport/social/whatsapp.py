@@ -170,7 +170,7 @@ class WhatsAppTransport(BaseTransport):
                 self._record_received(len(decoded))
                 return decoded
 
-    async def _bridge_call(self, method: str, params: dict[str, Any]) -> Any:
+    async def _bridge_call(self, method: str, params: dict[str, Any]) -> Any:  # noqa: ANN401
         self._call_counter += 1
         call_id = str(self._call_counter)
         req = json.dumps({"id": call_id, "method": method, "params": params})
@@ -187,7 +187,7 @@ class WhatsAppTransport(BaseTransport):
                     self._bridge.stdin.close()
                 self._bridge.terminate()
                 await asyncio.wait_for(self._bridge.wait(), timeout=5)
-            except Exception:
+            except Exception:  # noqa: S110
                 pass
             self._bridge = None
         await super().close()

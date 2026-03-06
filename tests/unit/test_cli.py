@@ -6,11 +6,16 @@ Tests that require file I/O use tmp_path fixtures.
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from typer.testing import CliRunner
 
 from umbra.cli.main import app
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from click.testing import Result
 
 runner = CliRunner()
 

@@ -5,7 +5,7 @@ Re-exports and extends the common WebRTCConfig with richer field docs.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic import Field
 
@@ -15,7 +15,7 @@ from umbra.common.config import BaseTransportConfig
 class IceServer(BaseTransportConfig):
     """A single ICE server (STUN or TURN) definition."""
 
-    model_config = {"extra": "forbid"}
+    model_config: ClassVar[dict[str, str]] = {"extra": "forbid"}
 
     urls: str | list[str] = ""
     username: str = ""

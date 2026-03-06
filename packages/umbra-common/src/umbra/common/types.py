@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 import time
 from typing import NewType
 
@@ -18,7 +18,7 @@ KeyFingerprint = NewType("KeyFingerprint", str)
 # ─── Enums ─────────────────────────────────────────────────────────────────────
 
 
-class TransportStatus(str, Enum):
+class TransportStatus(StrEnum):
     """Lifecycle state of a transport connection."""
 
     IDLE = "idle"
@@ -29,7 +29,7 @@ class TransportStatus(str, Enum):
     BANNED = "banned"  # Social media account banned
 
 
-class TunnelState(str, Enum):
+class TunnelState(StrEnum):
     """Overall state of the tunnel."""
 
     STOPPED = "stopped"
@@ -39,7 +39,7 @@ class TunnelState(str, Enum):
     FAILED = "failed"
 
 
-class TransportStrategy(str, Enum):
+class TransportStrategy(StrEnum):
     """Strategy for selecting among multiple configured transports."""
 
     FAILOVER = "failover"  # Use primary; fall back on failure
@@ -47,7 +47,7 @@ class TransportStrategy(str, Enum):
     LOWEST_LATENCY = "lowest-latency"  # Always use the fastest transport
 
 
-class LogLevel(str, Enum):
+class LogLevel(StrEnum):
     TRACE = "trace"
     DEBUG = "debug"
     INFO = "info"

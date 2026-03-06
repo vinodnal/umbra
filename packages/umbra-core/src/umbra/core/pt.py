@@ -123,7 +123,7 @@ class PTClientAdapter:
         await adapter.run()
     """
 
-    def __init__(self, umbra_client: Any) -> None:
+    def __init__(self, umbra_client: Any) -> None:  # noqa: ANN401
         self._client = umbra_client
         self._env = PTEnvironment()
 
@@ -159,7 +159,7 @@ class PTServerAdapter:
         await adapter.run()
     """
 
-    def __init__(self, umbra_server: Any) -> None:
+    def __init__(self, umbra_server: Any) -> None:  # noqa: ANN401
         self._server = umbra_server
         self._env = PTEnvironment()
 

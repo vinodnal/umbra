@@ -47,7 +47,7 @@ class TestFramingProperties:
         dec.feed(buf)
         decoded = list(dec)
         assert len(decoded) == len(items)
-        for orig, got in zip(items, decoded):
+        for orig, got in zip(items, decoded, strict=False):
             assert got["v"] == orig["v"]
 
     @given(

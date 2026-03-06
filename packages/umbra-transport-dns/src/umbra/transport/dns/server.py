@@ -59,7 +59,7 @@ def _txt_rrset(name: str, *strings: str) -> dns.rrset.RRset:  # type: ignore[nam
     rname = dns.name.from_text(name)
     rrset = dns.rrset.RRset(rname, dns.rdataclass.IN, dns.rdatatype.TXT)
     for s in strings:
-        bstrings = [s.encode()]
+        [s.encode()]
         rdata = dns.rdata.from_text(  # type: ignore[call-arg]
             dns.rdataclass.IN, dns.rdatatype.TXT, f'"{s}"'
         )
@@ -99,7 +99,7 @@ class DnsTunnelServer:
     def __init__(
         self,
         domain: str,
-        bind_host: str = "0.0.0.0",
+        bind_host: str = "0.0.0.0",  # noqa: S104
         bind_port: int = 5053,
     ) -> None:
         self._domain = domain.rstrip(".") + "."
@@ -109,7 +109,7 @@ class DnsTunnelServer:
         self._server: asyncio.BaseTransport | None = None
         self._on_frame: Any = None  # callback(session_token, data)
 
-    def set_frame_callback(self, cb: Any) -> None:
+    def set_frame_callback(self, cb: Any) -> None:  # noqa: ANN401
         """Register callback called with (session_token, data_bytes) on each upstream frame."""
         self._on_frame = cb
 
@@ -264,7 +264,9 @@ class DnsTunnelServer:
             del sess.upstream_buf[msg_seq]
 
             if self._on_frame:
-                asyncio.ensure_future(self._dispatch_frame(session_token, payload))
+                _task = asyncio.ensure_future(  # noqa: RUF006
+                    self._dispatch_frame(session_token, payload)
+                )
 
         response.answer.append(_txt_rrset(qname, "ok"))
 

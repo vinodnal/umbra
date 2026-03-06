@@ -29,6 +29,7 @@ Requirements: aiortc >= 1.9, aiohttp >= 3.9
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from typing import Any
 import uuid
 
@@ -217,15 +218,11 @@ class WebRTCTransport(BaseTransport):
 
     async def close(self) -> None:
         if self._channel:
-            try:
+            with contextlib.suppress(Exception):
                 self._channel.close()
-            except Exception:
-                pass
         if self._pc:
-            try:
+            with contextlib.suppress(Exception):
                 await self._pc.close()
-            except Exception:
-                pass
         self._channel = None
         self._pc = None
         await super().close()

@@ -82,7 +82,7 @@ class TransportRegistry:
         self._loaded[name] = cls
         return cls
 
-    def create(self, name: str, **kwargs: Any) -> Any:
+    def create(self, name: str, **kwargs: Any) -> Any:  # noqa: ANN401
         """Instantiate a transport by name, passing ``kwargs`` to its constructor."""
         cls = self.get(name)
         return cls(**kwargs)

@@ -43,6 +43,7 @@ password exchange entirely.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from pathlib import Path
 from typing import Any
 
@@ -198,16 +199,14 @@ class TwitterTransport(BaseTransport):
         except TimeoutError:
             raise TransportDisconnectedError(
                 f"{self._transport_id}: recv timed out after {self._recv_timeout}s"
-            )
+            ) from None
         return data[:max_bytes]
 
     async def close(self) -> None:
         if self._poll_task is not None:
             self._poll_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._poll_task
-            except asyncio.CancelledError:
-                pass
             self._poll_task = None
         await super().close()
         log.info("twitter.closed")

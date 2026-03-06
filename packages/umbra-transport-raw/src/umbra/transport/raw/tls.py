@@ -11,6 +11,7 @@ Optional kwargs to connect():
 
 from __future__ import annotations
 
+import contextlib
 import ssl
 
 import anyio
@@ -111,10 +112,8 @@ class TlsTransport(BaseTransport):
 
     async def close(self) -> None:
         if self._stream is not None:
-            try:
+            with contextlib.suppress(Exception):
                 await self._stream.aclose()
-            except Exception:
-                pass
             self._stream = None
         await super().close()
         log.debug("tls.closed")

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import os
 
 import dns.exception  # type: ignore[import-untyped]
@@ -174,17 +175,15 @@ class DnsTransport(BaseTransport):
     async def close(self) -> None:
         if self._poll_task and not self._poll_task.done():
             self._poll_task.cancel()
-            try:
+            with contextlib.suppress(asyncio.CancelledError):
                 await self._poll_task
-            except asyncio.CancelledError:
-                pass
         self._poll_task = None
 
         if self.is_connected and self._session:
             try:
                 qname = f"fin.{self._session}.ctrl.{self._domain}"
                 await asyncio.wait_for(self._query(qname, dns.rdatatype.TXT), timeout=2.0)
-            except Exception:
+            except Exception:  # noqa: S110
                 pass
 
         await super().close()
@@ -202,7 +201,8 @@ class DnsTransport(BaseTransport):
             )
         except TimeoutError as exc:
             raise TransportError(
-                f"DNS HELO timed out — is the server at {self._resolver_ip}:{self._resolver_port} reachable "
+                f"DNS HELO timed out — is the server at "
+                f"{self._resolver_ip}:{self._resolver_port} reachable "
                 f"and authoritative for {self._domain}?"
             ) from exc
         except dns.exception.DNSException as exc:

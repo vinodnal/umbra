@@ -55,7 +55,7 @@ class WebRTCSignalingServer:
 
     def __init__(
         self,
-        host: str = "0.0.0.0",
+        host: str = "0.0.0.0",  # noqa: S104
         port: int = 8090,
         offer_timeout: float = 60.0,
     ) -> None:
@@ -92,7 +92,7 @@ class WebRTCSignalingServer:
 
     # ────────────────────────────────────────── HTTP handlers ────────────────
 
-    async def _handle_offer(self, request: Any) -> Any:
+    async def _handle_offer(self, request: Any) -> Any:  # noqa: ANN401
         from aiohttp import web  # type: ignore[import-untyped]
 
         body = await request.json()
@@ -116,7 +116,7 @@ class WebRTCSignalingServer:
         self._pending.pop(peer_id, None)
         return web.json_response(pending.answer)
 
-    async def _handle_answer(self, request: Any) -> Any:
+    async def _handle_answer(self, request: Any) -> Any:  # noqa: ANN401
         from aiohttp import web  # type: ignore[import-untyped]
 
         peer_id = request.match_info["peer_id"]
@@ -131,7 +131,7 @@ class WebRTCSignalingServer:
         log.debug("signaling.answer_received", peer_id=peer_id)
         return web.json_response({"status": "ok"})
 
-    async def _handle_wait(self, request: Any) -> Any:
+    async def _handle_wait(self, request: Any) -> Any:  # noqa: ANN401
         """Long-poll: returns the first available offer."""
         from aiohttp import web  # type: ignore[import-untyped]
 

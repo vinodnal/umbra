@@ -8,6 +8,8 @@ Address format:  "host:port"  (e.g., "127.0.0.1:9000")
 
 from __future__ import annotations
 
+import contextlib
+
 import anyio
 import anyio.abc
 
@@ -93,10 +95,8 @@ class TcpTransport(BaseTransport):
 
     async def close(self) -> None:
         if self._stream is not None:
-            try:
+            with contextlib.suppress(Exception):
                 await self._stream.aclose()
-            except Exception:
-                pass
             self._stream = None
         await super().close()
         log.debug("tcp.closed", transport_id=self._transport_id)

@@ -12,6 +12,8 @@ Optional kwargs to connect():
 
 from __future__ import annotations
 
+import contextlib
+
 import websockets.asyncio.client as ws_client
 import websockets.exceptions
 
@@ -98,10 +100,7 @@ class WebSocketTransport(BaseTransport):
             self._on_disconnected()
             return b""
 
-        if isinstance(msg, str):
-            data = msg.encode("utf-8")
-        else:
-            data = msg
+        data = msg.encode("utf-8") if isinstance(msg, str) else msg
 
         self._record_received(len(data))
 
@@ -114,10 +113,8 @@ class WebSocketTransport(BaseTransport):
 
     async def close(self) -> None:
         if self._ws is not None:
-            try:
+            with contextlib.suppress(Exception):
                 await self._ws.close()
-            except Exception:
-                pass
             self._ws = None
         await super().close()
         log.debug("ws.closed")

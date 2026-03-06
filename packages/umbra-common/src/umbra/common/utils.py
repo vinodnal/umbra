@@ -98,14 +98,14 @@ class TokenBucket:
 
 async def retry_async(
     fn: Callable[..., Any],
-    *args: Any,
+    *args: Any,  # noqa: ANN401
     max_attempts: int = 5,
     base_delay: float = 1.0,
     max_delay: float = 60.0,
     backoff_factor: float = 2.0,
     exceptions: tuple[type[Exception], ...] = (Exception,),
-    **kwargs: Any,
-) -> Any:
+    **kwargs: Any,  # noqa: ANN401
+) -> Any:  # noqa: ANN401
     """Retry an async function with exponential backoff.
 
     Args:

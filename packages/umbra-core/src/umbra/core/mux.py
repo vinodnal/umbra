@@ -26,16 +26,22 @@ Flags:
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass
 from enum import IntEnum
 import struct
+from typing import TYPE_CHECKING
 
 import anyio
 import anyio.abc
-from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
 
 from umbra.common.errors import MultiplexerError, ProtocolError
 from umbra.common.types import StreamId
+
+if TYPE_CHECKING:
+    from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
+
+    from umbra.core.transport import Transport
 
 # ─── Constants ─────────────────────────────────────────────────────────────────
 
@@ -175,13 +181,11 @@ class MuxStream:
 
     async def _deliver(self, data: bytes) -> None:
         """Called by Multiplexer to push received data into the buffer."""
-        try:
-            await self._send_ch.send(data)
-        except (anyio.ClosedResourceError, anyio.BrokenResourceError):
+        with contextlib.suppress(anyio.ClosedResourceError, anyio.BrokenResourceError):
             # Local side already closed this stream; discard the incoming data.
             # This is a normal race condition: the remote hasn't processed our
             # FIN yet and keeps sending frames — just drop them silently.
-            pass
+            await self._send_ch.send(data)
 
     def _remote_closed(self) -> None:
         self._closed_remote = True
@@ -211,7 +215,6 @@ class Multiplexer:
     """
 
     def __init__(self, transport: object, is_client: bool) -> None:
-        from umbra.core.transport import Transport
 
         self._transport: Transport = transport  # type: ignore[assignment]
         self._is_client = is_client
@@ -300,10 +303,8 @@ class Multiplexer:
         for stream in list(self._streams.values()):
             stream._remote_closed()
         self._streams.clear()
-        try:
+        with contextlib.suppress(Exception):
             self._accept_ch_send.close()
-        except Exception:
-            pass
 
     async def _handle_frame(self, frame: MuxFrame) -> None:
         if frame.frame_type == FrameType.GO_AWAY:

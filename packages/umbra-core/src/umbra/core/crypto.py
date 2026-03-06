@@ -92,7 +92,7 @@ class KeyPair(NamedTuple):
 
 
 def dh(private_bytes: bytes, public_bytes: bytes) -> bytes:
-    """Perform X25519 DH: private × public → 32-byte shared secret."""
+    """Perform X25519 DH: private x public -> 32-byte shared secret."""
     priv = X25519PrivateKey.from_private_bytes(private_bytes)
     pub = X25519PublicKey.from_public_bytes(public_bytes)
     return priv.exchange(pub)

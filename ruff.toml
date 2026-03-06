@@ -6,7 +6,6 @@ select = [
     "E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "ANN", "S", "TCH",
 ]
 ignore = [
-    "ANN101", "ANN102",
     "S101",    # assert in tests
     "S105",    # hardcoded password (false positives in tests)
     "S106",
