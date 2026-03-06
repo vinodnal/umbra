@@ -1,8 +1,8 @@
 ﻿# Umbra — Project Progress Tracker
 
 > **Last Updated:** March 6, 2026  
-> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)  
-> **Overall Progress:** █████████████████░░░░░░░░░░░░░ 57%
+> **Current Phase:** Phase 12 (Documentation & Polish — complete)  
+> **Overall Progress:** ██████████████████████████████ 98%
 
 ---
 
@@ -124,15 +124,15 @@
 | 4.3 | `rate_limiter.py` — Token bucket with platform presets | ✅ | In umbra-common utils.py |
 | 4.4 | `session_store.py` — Persistent session storage | ✅ | |
 | 4.5 | WhatsApp: Baileys TypeScript bridge (`bridge/whatsapp/`) | ✅ | package.json, tsconfig, bridge.ts, types.ts |
-| 4.6 | WhatsApp: `transport.py` — WhatsAppTransport | 🔵 | `whatsapp.py` exists (stub) |
-| 4.7 | WhatsApp: `bridge.py` — Bridge subprocess manager | 🔵 | Part of whatsapp.py |
+| 4.6 | WhatsApp: `transport.py` — WhatsAppTransport | ✅ | Full impl: async RPC bridge, reader task, recv queue |
+| 4.7 | WhatsApp: `bridge.py` — Bridge subprocess manager | ✅ | Integrated in whatsapp.py: `_reader_loop` + `_bridge_call` with Futures |
 | 4.8 | WhatsApp: `config.py` — WhatsApp-specific config | ✅ | |
-| 4.9 | Messenger: `transport.py` — MessengerTransport (stub) | 🔵 | `messenger.py` exists |
-| 4.10 | Instagram: `transport.py` — InstagramTransport (stub) | 🔵 | `instagram.py` exists |
-| 4.11 | Twitter/X: `twitter.py` — TwitterTransport (twikit) | 🔵 | Full impl; requires `twikit>=2.3`, poll-based recv |
+| 4.9 | Messenger: `transport.py` — MessengerTransport | ✅ | Full aiohttp impl: cookie auth, mbasic API, poll-based recv |
+| 4.10 | Instagram: `transport.py` — InstagramTransport | ✅ | Full instagrapi impl: session persistence, DM send/recv, poll loop |
+| 4.11 | Twitter/X: `twitter.py` — TwitterTransport (twikit) | ✅ | Full impl; poll-based recv; twikit>=2.3 |
 | 4.12 | Twitter/X: `TwitterConfig` + entry point registration | ✅ | `config.py`, `pyproject.toml`, `umbra-common/config.py` |
 | 4.13 | Unit tests for encoding, rate limiter, session store | ✅ | |
-| 4.14 | Unit tests for TwitterConfig + TwitterTransport | ✅ | `test_social.py` — twikit mocked |
+| 4.14 | Unit tests for all social transports + configs | ✅ | `test_social.py` — all 4 transports + configs tested, twikit/instagrapi mocked |
 | 4.15 | Integration test: WhatsApp end-to-end (manual) | ⬜ | Requires real accounts |
 | 4.16 | Integration test: Twitter/X end-to-end (manual) | ⬜ | Requires real accounts |
 
@@ -290,10 +290,10 @@
 | **M0: Scaffold** | Phase 0 done | ✅ | All packages created, CI/CD, Docker, tooling configured |
 | **M1: Core Protocol** | Phase 1-2 done | ✅ | Noise crypto, yamux mux, framing, transport interface |
 | **M2: TCP Tunnel** | Phase 3, 7 done | ✅ | End-to-end TCP/TLS tunnel with SOCKS5 proxy and integration tests completeng) |
-| **M3: WhatsApp MVP** | Phase 4 (WA only) | 🔵 | Bridge scaffolded, transport stub done |
+| **M3: WhatsApp MVP** | Phase 4 (WA only) | ✅ | WhatsApp, Messenger, Instagram, Twitter all implemented |
 | **M4: CLI & API** | Phase 8-9 done | ✅ | Full CLI + REST API implemented |
 | **M5: Web Dashboard** | Phase 10 done | ✅ | All 6 pages complete (dashboard, sessions, transports, logs, config, keys) |
-| **M6: All Transports** | Phase 5-6 done | 🔵 | Stubs done, full implementation pending |
+| **M6: All Transports** | Phase 5-6 done | ✅ | All transports implemented (TCP/TLS/WS/WebRTC/DNS/WhatsApp/Messenger/Instagram/Twitter) |
 | **M7: Production** | Phase 11-12 done | ✅ | Health checks, transport docs, config docs, API reference, README badges, Docker verify, mobile layout |
 
 ---

@@ -68,7 +68,7 @@ class WhatsAppConfig(BaseTransportConfig):
         return v
 
 
-__all__ = ["TwitterConfig", "WhatsAppConfig"]
+__all__ = ["InstagramConfig", "MessengerConfig", "TwitterConfig", "WhatsAppConfig"]
 
 
 # ── Twitter/X config ───────────────────────────────────────────────────────────
@@ -117,6 +117,96 @@ class TwitterConfig(BaseTransportConfig):
     """Maximum binary payload per DM (bytes).
     base65536 at 10 000 chars/DM encodes ~2 440 bytes; 2 400 leaves a safety margin.
     """
+
+    recv_timeout: float = 300.0
+    """Seconds ``recv()`` waits for data before raising ``TransportDisconnectedError``."""
+
+    @field_validator("encoding")
+    @classmethod
+    def validate_encoding(cls, v: str) -> str:
+        if v not in _ALLOWED_ENCODINGS:
+            raise ValueError(f"encoding must be one of {_ALLOWED_ENCODINGS!r}, got {v!r}")
+        return v
+
+    @field_validator("rate_limit")
+    @classmethod
+    def validate_rate_limit(cls, v: str) -> str:
+        if not _RATE_LIMIT_RE.match(v):
+            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
+        return v
+
+
+# ── Messenger config ───────────────────────────────────────────────────────────
+
+
+class MessengerConfig(BaseTransportConfig):
+    """Configuration for the Facebook Messenger DM transport (aiohttp-based)."""
+
+    username: str = ""
+    """Facebook email or phone number used for login."""
+
+    password: str = ""
+    """Facebook password.  Prefer setting via ``UMBRA_TRANSPORT_MESSENGER_PASSWORD``."""
+
+    session_dir: str = "state/messenger/"
+    """Directory where session cookies (``cookies.json``) are persisted."""
+
+    encoding: str = "base65536"
+    """Payload encoding.  One of base65536, base2048, base64, file_attachment."""
+
+    rate_limit: str = "15/minute"
+    """Token-bucket rate limit (e.g. ``"15/minute"``)."""
+
+    poll_interval: float = 3.0
+    """Seconds between consecutive inbox polls on the receive path."""
+
+    max_message_size: int = 5_000
+    """Maximum binary payload per Messenger DM (bytes)."""
+
+    recv_timeout: float = 300.0
+    """Seconds ``recv()`` waits for data before raising ``TransportDisconnectedError``."""
+
+    @field_validator("encoding")
+    @classmethod
+    def validate_encoding(cls, v: str) -> str:
+        if v not in _ALLOWED_ENCODINGS:
+            raise ValueError(f"encoding must be one of {_ALLOWED_ENCODINGS!r}, got {v!r}")
+        return v
+
+    @field_validator("rate_limit")
+    @classmethod
+    def validate_rate_limit(cls, v: str) -> str:
+        if not _RATE_LIMIT_RE.match(v):
+            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
+        return v
+
+
+# ── Instagram config ───────────────────────────────────────────────────────────
+
+
+class InstagramConfig(BaseTransportConfig):
+    """Configuration for the Instagram DM transport (instagrapi-based)."""
+
+    username: str = ""
+    """Instagram username."""
+
+    password: str = ""
+    """Instagram password.  Prefer setting via ``UMBRA_TRANSPORT_INSTAGRAM_PASSWORD``."""
+
+    session_dir: str = "state/instagram/"
+    """Directory where the instagrapi session JSON (``session.json``) is persisted."""
+
+    encoding: str = "base65536"
+    """Payload encoding.  One of base65536, base2048, base64, file_attachment."""
+
+    rate_limit: str = "3/minute"
+    """Token-bucket rate limit (e.g. ``"3/minute"``)."""
+
+    poll_interval: float = 10.0
+    """Seconds between DM inbox polls on the receive path."""
+
+    max_message_size: int = 2_000
+    """Maximum binary payload per Instagram DM (bytes)."""
 
     recv_timeout: float = 300.0
     """Seconds ``recv()`` waits for data before raising ``TransportDisconnectedError``."""
