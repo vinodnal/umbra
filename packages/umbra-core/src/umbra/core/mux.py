@@ -27,7 +27,6 @@ Flags:
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import IntEnum
 import struct
@@ -40,6 +39,8 @@ from umbra.common.errors import MultiplexerError, ProtocolError
 from umbra.common.types import StreamId
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
 
     from umbra.core.transport import Transport
@@ -126,7 +127,7 @@ class MuxStream:
     def __init__(
         self,
         stream_id: StreamId,
-        send_fn: Callable[[MuxFrame], Awaitable[None]],  # noqa: F821
+        send_fn: Callable[[MuxFrame], Awaitable[None]],
         recv_window: int = _INITIAL_WINDOW,
     ) -> None:
         self.stream_id = stream_id

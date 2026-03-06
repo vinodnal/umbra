@@ -20,10 +20,12 @@ Endpoints:
 from __future__ import annotations
 
 from contextlib import asynccontextmanager, suppress
-from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 import logging as _stdlib_logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
 
 from fastapi import (
     BackgroundTasks,

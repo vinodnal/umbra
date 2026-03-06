@@ -9,8 +9,10 @@ Address format:  "host:port"  (e.g., "127.0.0.1:9000")
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 import anyio
 import anyio.abc
