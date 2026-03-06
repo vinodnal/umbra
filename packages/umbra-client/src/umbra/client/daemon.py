@@ -178,11 +178,23 @@ class ClientDaemon:
 
         log.info("client.connected", transport=transport_name, server=server_addr)
 
-        # Start proxy servers, mux read loop, and keepalive
+        # Start proxy servers, mux read loop, and keepalive.
+        # _run_mux cancels the scope when the tunnel drops so _serve_socks5
+        # and _keepalive are torn down immediately instead of hanging forever.
         async with anyio.create_task_group() as tg:
-            tg.start_soon(self._tunnel.run)    # drive mux receive loop
+            tg.start_soon(self._run_mux, tg.cancel_scope)
             tg.start_soon(self._serve_socks5)
             tg.start_soon(self._keepalive)
+
+    async def _run_mux(self, cancel_scope: anyio.CancelScope) -> None:
+        """Drive the mux receive loop; cancel the task group when the tunnel drops."""
+        try:
+            assert self._tunnel is not None
+            await self._tunnel.run()
+        finally:
+            log.info("client.disconnected")
+            self._stats.state = TunnelState.RECONNECTING
+            cancel_scope.cancel()
 
     async def _serve_socks5(self) -> None:
         """Run the SOCKS5 proxy until cancelled."""

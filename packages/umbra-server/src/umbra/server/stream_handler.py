@@ -53,6 +53,8 @@ class StreamHandler:
             async with anyio.create_task_group() as tg:
                 tg.start_soon(self._tunnel_to_dest, dest_stream)
                 tg.start_soon(self._dest_to_tunnel, dest_stream)
+        except Exception:
+            pass  # One relay direction closed; the ExceptionGroup wrapper is noise.
         finally:
             try:
                 await dest_stream.aclose()

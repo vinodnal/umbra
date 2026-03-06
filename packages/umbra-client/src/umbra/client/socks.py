@@ -129,10 +129,13 @@ async def _relay_socks_to_tunnel(src: anyio.abc.ByteStream, dst: object) -> None
             if not data:
                 break
             await dst.send(data)  # type: ignore[attr-defined]
-    except (anyio.ClosedResourceError, anyio.EndOfStream):
+    except Exception:
         pass
     finally:
-        await dst.close()  # type: ignore[attr-defined]
+        try:
+            await dst.close()  # type: ignore[attr-defined]
+        except Exception:
+            pass
 
 
 async def _relay_tunnel_to_socks(src: object, dst: anyio.abc.ByteStream) -> None:
@@ -142,10 +145,13 @@ async def _relay_tunnel_to_socks(src: object, dst: anyio.abc.ByteStream) -> None
             if not data:
                 break
             await dst.send(data)
-    except (anyio.ClosedResourceError, anyio.EndOfStream):
+    except Exception:
         pass
     finally:
-        await dst.aclose()
+        try:
+            await dst.aclose()
+        except Exception:
+            pass
 
 
 async def _recv_exactly(stream: anyio.abc.ByteStream, n: int) -> bytes:

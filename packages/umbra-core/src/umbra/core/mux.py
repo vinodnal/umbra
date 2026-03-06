@@ -291,6 +291,16 @@ class Multiplexer:
 
             await self._handle_frame(frame)
 
+        # Transport disconnected — unblock any tasks waiting on stream.recv()
+        # or accept_stream() so they can exit cleanly.
+        for stream in list(self._streams.values()):
+            stream._remote_closed()
+        self._streams.clear()
+        try:
+            self._accept_ch_send.close()
+        except Exception:
+            pass
+
     async def _handle_frame(self, frame: MuxFrame) -> None:
         if frame.frame_type == FrameType.GO_AWAY:
             self._closed = True

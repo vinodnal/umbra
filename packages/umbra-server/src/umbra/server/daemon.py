@@ -224,6 +224,8 @@ class ServerDaemon:
                 ) -> None:
                     try:
                         await h.run()
+                    except Exception as exc:
+                        log.debug("server.stream_error", destination=h._destination, error=str(exc))
                     finally:
                         s = self._sessions.get(sid)  # type: ignore[arg-type]
                         if s:
