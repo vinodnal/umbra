@@ -11,14 +11,17 @@ RFC 7231 §4.3.6 — CONNECT method.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import contextlib
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import anyio
 import anyio.abc
 
 from umbra.common.logging import get_logger
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 log = get_logger(__name__)
 
@@ -91,9 +94,7 @@ class HttpConnectProxy:
         """Parse one CONNECT request and set up the relay."""
         headers_raw = await self._read_headers(client)
         if headers_raw is None:
-            await client.send(
-                b"HTTP/1.1 408 Request Timeout\r\n\r\n"
-            )
+            await client.send(b"HTTP/1.1 408 Request Timeout\r\n\r\n")
             return
 
         m = _CONNECT_RE.match(headers_raw)
@@ -118,16 +119,12 @@ class HttpConnectProxy:
         log.info("http_proxy.relaying", destination=destination)
 
         # Bidirectional relay
-        try:
+        with contextlib.suppress(Exception):
             async with anyio.create_task_group() as tg:
                 tg.start_soon(_relay, client, stream, "client→tunnel")
                 tg.start_soon(_relay_back, stream, client, "tunnel→client")
-        except Exception:
-            pass
 
-    async def _read_headers(
-        self, stream: anyio.abc.ByteStream
-    ) -> bytes | None:
+    async def _read_headers(self, stream: anyio.abc.ByteStream) -> bytes | None:
         """Read until ``\\r\\n\\r\\n`` or max header size exceeded."""
         buf = b""
         while len(buf) < _MAX_HEADER_BYTES:
@@ -142,25 +139,22 @@ class HttpConnectProxy:
 
 # ─────────────────────────────────── relay helpers ────────────────────────────
 
-async def _relay(src: anyio.abc.ByteStream, dst: Any, label: str) -> None:
+
+async def _relay(src: anyio.abc.ByteStream, dst: object, label: str) -> None:
     """Copy bytes from anyio *src* stream to tunnel *dst*."""
-    try:
+    with contextlib.suppress(Exception):
         while True:
             data = await src.receive(65536)
             if not data:
                 break
-            await dst.send(data)
-    except Exception:
-        pass
+            await dst.send(data)  # type: ignore[union-attr]
 
 
-async def _relay_back(src: Any, dst: anyio.abc.ByteStream, label: str) -> None:
+async def _relay_back(src: object, dst: anyio.abc.ByteStream, label: str) -> None:
     """Copy bytes from tunnel *src* back to anyio *dst* stream."""
-    try:
+    with contextlib.suppress(Exception):
         while True:
-            data = await src.recv(65536)
+            data = await src.recv(65536)  # type: ignore[union-attr]
             if not data:
                 break
             await dst.send(data)
-    except Exception:
-        pass

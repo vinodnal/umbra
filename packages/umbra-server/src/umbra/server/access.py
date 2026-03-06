@@ -28,8 +28,8 @@ from umbra.common.utils import TokenBucket
 
 log = get_logger(__name__)
 
-_DEFAULT_RATE_LIMIT = "5/minute"   # new sessions per client per minute
-_FINGERPRINT_LEN = 16              # bytes shown in hex (32 hex chars)
+_DEFAULT_RATE_LIMIT = "5/minute"  # new sessions per client per minute
+_FINGERPRINT_LEN = 16  # bytes shown in hex (32 hex chars)
 
 
 def _fingerprint(public_key: bytes) -> str:
@@ -99,18 +99,12 @@ class AccessControl:
 
         # 2. Global session cap
         if self._max_sessions > 0 and self._total_sessions >= self._max_sessions:
-            raise AuthError(
-                f"Session cap reached ({self._max_sessions} max). "
-                "Try again later."
-            )
+            raise AuthError(f"Session cap reached ({self._max_sessions} max). Try again later.")
 
         # 3. Per-client rate limit
         state = self._get_or_create(public_key, fp)
         if not state.bucket.try_acquire():
-            raise AuthError(
-                f"Client {fp[:16]}… is creating sessions too fast. "
-                "Try again later."
-            )
+            raise AuthError(f"Client {fp[:16]}… is creating sessions too fast. Try again later.")
 
         log.info("access.admitted", fingerprint=fp[:16])
 
@@ -133,9 +127,7 @@ class AccessControl:
         """Call when a session is closed."""
         fp = _fingerprint(public_key)
         if fp in self._clients:
-            self._clients[fp].session_count = max(
-                0, self._clients[fp].session_count - 1
-            )
+            self._clients[fp].session_count = max(0, self._clients[fp].session_count - 1)
         self._total_sessions = max(0, self._total_sessions - 1)
         log.debug(
             "access.session_closed",

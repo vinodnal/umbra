@@ -1,29 +1,49 @@
 """Umbra client daemon — connects to server and exposes local SOCKS5/HTTP proxies.
 
-The daemon:
-  1. Loads configuration and keys.
-  2. Resolves which transports to use (from config + entry points).
-  3. Connects to the Umbra server via the configured transport(s).
-  4. Performs the Noise IK handshake.
-  5. Starts a local SOCKS5 proxy (and optional HTTP proxy) forwarding through the tunnel.
-  6. Handles reconnection with exponential backoff.
+The daemon lifecycle
+--------------------
+1. Load configuration and keys.
+2. Resolve which transports to use (from config + entry points).
+3. Connect to the Umbra server via the configured transport(s).
+4. Perform the Noise IK handshake.
+5. Start a local SOCKS5 proxy (and optional HTTP proxy) forwarding through the
+   tunnel.
+6. Reconnect with exponential back-off + jitter on any failure.
+
+Resilience features
+-------------------
+* **Exponential back-off with jitter** — avoids thundering-herd reconnects when
+  a server restarts and multiple clients all reconnect simultaneously.
+* **Broad exception catching** — unexpected errors trigger a reconnect instead
+  of crashing the daemon.
+* **Clean transport teardown** — the old tunnel and transport are explicitly
+  closed before starting a fresh connection attempt.
+* **Keepalive** — ping failures immediately cancel the current connection scope
+  so the outer reconnect loop wakes up promptly.
+* **HTTP CONNECT proxy** — started alongside SOCKS5 when configured.
 """
 
 from __future__ import annotations
 
+import contextlib
+import random
 import time
+from typing import TYPE_CHECKING
 
 import anyio
 
-from umbra.common.config import UmbraConfig
-from umbra.common.errors import HandshakeError, TransportError
+from umbra.common.errors import HandshakeError, ProtocolError, TransportError
 from umbra.common.logging import configure_logging, get_logger
 from umbra.common.types import TransportId, TunnelState, TunnelStats
 from umbra.core.crypto import KeyPair
 from umbra.core.registry import get_registry
 from umbra.core.tunnel import TunnelClient
 
+from .http_proxy import HttpConnectProxy
 from .socks import Socks5Server
+
+if TYPE_CHECKING:
+    from umbra.common.config import UmbraConfig
 
 log = get_logger(__name__)
 
@@ -34,7 +54,7 @@ class ClientDaemon:
     Usage::
 
         daemon = ClientDaemon.from_config(cfg)
-        await daemon.run()
+        await daemon.run()  # blocks until cancelled / close() is called
     """
 
     def __init__(
@@ -56,6 +76,7 @@ class ClientDaemon:
     def from_config(cls, config: UmbraConfig) -> ClientDaemon:
         """Build a ClientDaemon from an UmbraConfig."""
         import base64
+
         key_path = config.general.private_key
         try:
             local_key = KeyPair.load(key_path)
@@ -66,7 +87,7 @@ class ClientDaemon:
         # Decode server public key from "base64:<b64>" format
         server_pk_str = config.client.server_public_key
         if server_pk_str.startswith("base64:"):
-            server_pk = base64.b64decode(server_pk_str[len("base64:"):])
+            server_pk = base64.b64decode(server_pk_str[len("base64:") :])
         else:
             server_pk = base64.b64decode(server_pk_str) if server_pk_str else b"\x00" * 32
 
@@ -130,36 +151,56 @@ class ClientDaemon:
         await server.serve()
 
     async def _connect_loop(self) -> None:
-        """Connection loop with exponential backoff on failure."""
+        """Connection loop with exponential back-off and jitter on failure.
+
+        The loop never exits on its own — it runs until the parent task group
+        is cancelled (e.g. when ``close()`` is called).
+
+        Back-off strategy
+        -----------------
+        On each failure the delay is doubled (capped at ``reconnect_max_backoff``)
+        then multiplied by a random factor in [0.75, 1.25] to spread reconnects
+        across time when many clients restart simultaneously.
+        """
         backoff = self._config.client.reconnect_base_delay
         max_backoff = self._config.client.reconnect_max_backoff
 
         while True:
             try:
                 await self._connect_once()
-                backoff = self._config.client.reconnect_base_delay   # reset on success
-            except (TransportError, HandshakeError) as exc:
-                log.warning("client.reconnecting", error=str(exc), backoff=backoff)
+                # Successful connection terminated gracefully — reset back-off.
+                backoff = self._config.client.reconnect_base_delay
+            except (TransportError, HandshakeError, OSError) as exc:
+                log.warning("client.reconnecting", error=str(exc), backoff=round(backoff, 2))
                 self._stats.state = TunnelState.RECONNECTING
                 await anyio.sleep(backoff)
-                backoff = min(max_backoff, backoff * 2)
+                # Exponential growth with ±25 % jitter.
+                backoff = min(max_backoff, backoff * 2) * (0.75 + 0.5 * random.random())  # noqa: S311
             except Exception as exc:
-                log.error("client.fatal_error", error=str(exc))
-                self._stats.state = TunnelState.FAILED
-                raise
+                # Unexpected error — log and reconnect rather than crashing.
+                log.error("client.unexpected_error", error=str(exc), exc_info=True)
+                self._stats.state = TunnelState.RECONNECTING
+                await anyio.sleep(backoff)
+                backoff = min(max_backoff, backoff * 2) * (0.75 + 0.5 * random.random())  # noqa: S311
 
     async def _connect_once(self) -> None:
-        """Connect to server, start proxy, run until disconnected."""
-        # Pick transport — only use transports that are both installed and enabled in config
+        """Connect to server, start proxies, run until disconnected.
+
+        This method is responsible for the full lifecycle of one connection
+        attempt.  It always cleans up the transport/tunnel before returning,
+        even on error, so the reconnect loop starts fresh each time.
+        """
+        # ── Pick transport ───────────────────────────────────────────────────────────
         registry = get_registry()
         available = registry.available()
 
         if not available:
             raise TransportError("No transports installed. Install umbra-transport-raw.")
 
-        # Filter to transports that have a config entry and are enabled
+        # Filter to transports that have a config entry and are enabled.
         enabled_in_config = [
-            name for name in available
+            name
+            for name in available
             if name in self._config.transport
             and getattr(self._config.transport[name], "enabled", True)
         ]
@@ -176,30 +217,58 @@ class ClientDaemon:
         self._active_transport_id = transport_name
         self._active_transport = transport
 
-        # Connect transport
+        # ── Connect transport + Noise handshake ──────────────────────────────────
         server_addr = self._pick_server_address(transport_name)
-        await transport.connect(server_addr)
+        try:
+            await transport.connect(server_addr)
+        except Exception:
+            # Reset references before propagating so the loop doesn't hold
+            # a stale transport.
+            self._active_transport = None
+            raise
 
-        # Noise handshake + mux
-        self._tunnel = TunnelClient(self._local_key, self._server_public)
-        await self._tunnel.connect(transport)
+        tunnel = TunnelClient(self._local_key, self._server_public)
+        try:
+            await tunnel.connect(transport)
+        except Exception:
+            await _close_silent(transport)
+            self._active_transport = None
+            raise
+
+        self._tunnel = tunnel
         self._stats.state = TunnelState.RUNNING
-
         log.info("client.connected", transport=transport_name, server=server_addr)
 
-        # Start proxy servers, mux read loop, and keepalive.
-        # _run_mux cancels the scope when the tunnel drops so _serve_socks5
-        # and _keepalive are torn down immediately instead of hanging forever.
-        async with anyio.create_task_group() as tg:
-            tg.start_soon(self._run_mux, tg.cancel_scope)
-            tg.start_soon(self._serve_socks5)
-            tg.start_soon(self._keepalive)
+        # ── Run proxy servers + mux loop + keepalive ─────────────────────────────
+        # ``_run_mux`` cancels the scope when the tunnel drops, which tears
+        # down the proxy servers and keepalive promptly instead of letting them
+        # hang forever on a dead connection.
+        try:
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(self._run_mux, tg.cancel_scope)
+                tg.start_soon(self._serve_socks5)
+                if self._config.client.http_listen:
+                    tg.start_soon(self._serve_http)
+                tg.start_soon(self._keepalive, tg.cancel_scope)
+        finally:
+            self._tunnel = None
+            await _close_silent(transport)
+            self._active_transport = None
+            self._active_transport_id = ""
 
     async def _run_mux(self, cancel_scope: anyio.CancelScope) -> None:
-        """Drive the mux receive loop; cancel the task group when the tunnel drops."""
+        """Drive the mux receive loop.
+
+        When the tunnel drops (EOF, decryption error, or any other exception)
+        we cancel the task group so the proxy servers and keepalive are torn
+        down immediately rather than hanging on a dead connection.
+        """
+        if self._tunnel is None:
+            raise ProtocolError("_run_mux called before tunnel is connected")
         try:
-            assert self._tunnel is not None
             await self._tunnel.run()
+        except Exception as exc:
+            log.debug("client.mux_ended", error=str(exc))
         finally:
             log.info("client.disconnected")
             self._stats.state = TunnelState.RECONNECTING
@@ -207,37 +276,79 @@ class ClientDaemon:
 
     async def _serve_socks5(self) -> None:
         """Run the SOCKS5 proxy until cancelled."""
-        assert self._tunnel is not None
+        if self._tunnel is None:
+            raise ProtocolError("_serve_socks5 called before tunnel is connected")
         listen = self._config.client.socks_listen
 
         async def connect_fn(destination: str) -> object:
-            assert self._tunnel is not None
+            if self._tunnel is None:
+                raise ProtocolError("Tunnel is not connected")
             return await self._tunnel.open_stream(destination)
 
         server = Socks5Server(listen, connect_fn)
         await server.serve()
 
-    async def _keepalive(self) -> None:
-        """Send keepalive pings every 30 seconds."""
+    async def _serve_http(self) -> None:
+        """Run the HTTP CONNECT proxy until cancelled, if configured."""
+        if self._tunnel is None:
+            raise ProtocolError("_serve_http called before tunnel is connected")
+        listen = self._config.client.http_listen
+        if not listen:
+            return
+
+        async def connect_fn(destination: str) -> object:
+            if self._tunnel is None:
+                raise ProtocolError("Tunnel is not connected")
+            return await self._tunnel.open_stream(destination)
+
+        proxy = HttpConnectProxy(listen, connect_fn)
+        await proxy.serve()
+
+    async def _keepalive(self, cancel_scope: anyio.CancelScope) -> None:
+        """Send mux-level PING keepalives every 30 seconds.
+
+        If a ping fails the connection is considered dead.  We cancel the task
+        group scope so that ``_run_mux``, ``_serve_socks5``, and ``_serve_http``
+        are torn down and the reconnect loop takes over.
+        """
         while True:
             await anyio.sleep(30)
-            if self._tunnel:
-                try:
-                    await self._tunnel.ping()
-                except Exception:
-                    break
+            if self._tunnel is None:
+                break
+            try:
+                await self._tunnel.ping()
+            except Exception as exc:
+                log.warning("client.keepalive_failed", error=str(exc))
+                cancel_scope.cancel()
+                break
 
     def _pick_server_address(self, transport_name: str) -> str:
-        """Pick a server address from transport config."""
+        """Pick a server address from transport config.
+
+        Prefers the explicit ``address`` field in the transport's config block.
+        Falls back to ``server.listen`` from the general config.
+        """
         tcfg = self._config.transport.get(transport_name)
-        if tcfg and hasattr(tcfg, "address") and tcfg.address:
+        if tcfg and hasattr(tcfg, "address") and getattr(tcfg, "address", ""):
             return tcfg.address  # type: ignore[union-attr]
         return self._config.server.listen
+
+
+async def _close_silent(obj: object) -> None:
+    """Close *obj* without raising — tolerates objects without a close method."""
+    close = getattr(obj, "aclose", None) or getattr(obj, "close", None)
+    if close is None:
+        return
+    with contextlib.suppress(Exception):
+        result = close()
+        if hasattr(result, "__await__"):
+            await result
 
 
 async def main() -> None:
     """Entry point for ``umbra-client`` script."""
     from umbra.common.config import load_config_or_default
+
     config = load_config_or_default()
     daemon = ClientDaemon.from_config(config)
     await daemon.run()

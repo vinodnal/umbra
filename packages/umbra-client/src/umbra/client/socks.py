@@ -11,13 +11,14 @@ Supported:
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import struct
 
 import anyio
 import anyio.abc
 
-from umbra.common.errors import ProtocolError
+from umbra.common.errors import ProtocolError, TransportError
 from umbra.common.logging import get_logger
 
 log = get_logger(__name__)
@@ -77,9 +78,7 @@ class Socks5Server:
             finally:
                 await stream.aclose()
 
-        listener = await anyio.create_tcp_listener(
-            local_host=host, local_port=int(port_str)
-        )
+        listener = await anyio.create_tcp_listener(local_host=host, local_port=int(port_str))
         await listener.serve(handler)
 
     async def _handle_connection(self, stream: anyio.abc.ByteStream) -> None:
@@ -111,7 +110,8 @@ class Socks5Server:
             tunnel_stream = await self._connect_fn(destination)
         except Exception as exc:
             await stream.send(_socks5_reply(_REP_CONN_REFUSED))
-            raise TransportError(f"SOCKS5: failed to open tunnel to {destination!r}: {exc}") from exc
+            msg = f"SOCKS5: failed to open tunnel to {destination!r}: {exc}"
+            raise TransportError(msg) from exc
 
         await stream.send(_socks5_reply(_REP_OK))
         log.info("socks5.relaying", destination=destination)
@@ -123,35 +123,25 @@ class Socks5Server:
 
 
 async def _relay_socks_to_tunnel(src: anyio.abc.ByteStream, dst: object) -> None:
-    try:
+    with contextlib.suppress(Exception):
         while True:
             data = await src.receive(max_bytes=65535)
             if not data:
                 break
-            await dst.send(data)  # type: ignore[attr-defined]
-    except Exception:
-        pass
-    finally:
-        try:
-            await dst.close()  # type: ignore[attr-defined]
-        except Exception:
-            pass
+            await dst.send(data)  # type: ignore[union-attr]
+    with contextlib.suppress(Exception):
+        await dst.close()  # type: ignore[union-attr]
 
 
 async def _relay_tunnel_to_socks(src: object, dst: anyio.abc.ByteStream) -> None:
-    try:
+    with contextlib.suppress(Exception):
         while True:
-            data = await src.recv()  # type: ignore[attr-defined]
+            data = await src.recv()  # type: ignore[union-attr]
             if not data:
                 break
             await dst.send(data)
-    except Exception:
-        pass
-    finally:
-        try:
-            await dst.aclose()
-        except Exception:
-            pass
+    with contextlib.suppress(Exception):
+        await dst.aclose()
 
 
 async def _recv_exactly(stream: anyio.abc.ByteStream, n: int) -> bytes:
@@ -184,19 +174,25 @@ async def _read_destination(stream: anyio.abc.ByteStream, atyp: int) -> str:
 
 
 def _socks5_reply(rep: int) -> bytes:
-    return bytes([
-        _SOCKS5_VERSION, rep, 0x00,
-        _ATYP_IPV4, 0, 0, 0, 0,   # bind addr: 0.0.0.0
-        0, 0,                       # bind port: 0
-    ])
+    return bytes(
+        [
+            _SOCKS5_VERSION,
+            rep,
+            0x00,
+            _ATYP_IPV4,
+            0,
+            0,
+            0,
+            0,  # bind addr: 0.0.0.0
+            0,
+            0,  # bind port: 0
+        ]
+    )
 
 
 def listen_addr_split(addr: str) -> tuple[str, str]:
     if addr.startswith("["):
         bracket = addr.index("]")
-        return addr[1:bracket], addr[bracket + 2:]
+        return addr[1:bracket], addr[bracket + 2 :]
     host, _, port = addr.rpartition(":")
     return host or "127.0.0.1", port
-
-
-from umbra.common.errors import TransportError  # noqa: E402 (avoid circular)

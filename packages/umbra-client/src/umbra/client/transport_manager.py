@@ -16,24 +16,26 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId, TransportStrategy
-from umbra.core.transport import Transport
+
+if TYPE_CHECKING:
+    from umbra.core.transport import Transport
 
 log = get_logger(__name__)
 
-_BASE_RETRY_DELAY = 2.0    # seconds
-_MAX_RETRY_DELAY = 120.0   # seconds
-_PROBE_INTERVAL = 30.0     # seconds between health probes
-_PROBE_TIMEOUT = 5.0       # seconds per probe
+_BASE_RETRY_DELAY = 2.0  # seconds
+_MAX_RETRY_DELAY = 120.0  # seconds
+_PROBE_INTERVAL = 30.0  # seconds between health probes
+_PROBE_TIMEOUT = 5.0  # seconds per probe
 
 
-class TransportHealth(str, Enum):
+class TransportHealth(StrEnum):
     UNKNOWN = "unknown"
     HEALTHY = "healthy"
     DEGRADED = "degraded"
@@ -43,7 +45,7 @@ class TransportHealth(str, Enum):
 @dataclass
 class TransportEntry:
     transport: Transport
-    priority: int = 0           # Lower = higher priority
+    priority: int = 0  # Lower = higher priority
     health: TransportHealth = TransportHealth.UNKNOWN
     last_failure: float = 0.0
     failure_count: int = 0
@@ -106,9 +108,7 @@ class TransportManager:
 
     def remove(self, transport_id: TransportId) -> None:
         """Remove transport(s) matching *transport_id*."""
-        self._entries = [
-            e for e in self._entries if e.transport.transport_id != transport_id
-        ]
+        self._entries = [e for e in self._entries if e.transport.transport_id != transport_id]
 
     async def select(self) -> Transport:
         """Return the best transport according to the current strategy.
@@ -119,9 +119,7 @@ class TransportManager:
         async with self._lock:
             available = [e for e in self._entries if e.is_available()]
             if not available:
-                raise TransportError(
-                    "No transports available — all failed or not configured."
-                )
+                raise TransportError("No transports available — all failed or not configured.")
 
             if self._strategy == TransportStrategy.FAILOVER:
                 entry = available[0]
