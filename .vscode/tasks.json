@@ -82,11 +82,33 @@
         }
       ]
     },
+    {
+      "label": "Umbra: Web",
+      "type": "shell",
+      "command": "pnpm --filter umbra-web dev",
+      "isBackground": true,
+      "group": "test",
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "group": "umbra-dev"
+      },
+      "problemMatcher": [
+        {
+          "pattern": [{ "regexp": "^$", "file": 1, "line": 2, "message": 3 }],
+          "background": {
+            "activeOnStart": true,
+            "beginsPattern": "starting",
+            "endsPattern": "Local:.*localhost"
+          }
+        }
+      ]
+    },
 
     // ── Compound: full dev stack ─────────────────────────────────────────────
     {
       "label": "Umbra: Dev Stack",
-      "dependsOn": ["Umbra: Server", "Umbra: Client"],
+      "dependsOn": ["Umbra: Server", "Umbra: Client", "Umbra: Web"],
       "dependsOrder": "parallel",
       "group": {
         "kind": "build",

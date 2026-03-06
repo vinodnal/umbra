@@ -11,7 +11,8 @@ building new transport plugins for Umbra.
 |------|-------------|-------|
 | Python | 3.12 | `pyenv` recommended |
 | [uv](https://docs.astral.sh/uv/) | 0.4+ | replaces pip + venv |
-| Node.js | 20 LTS | only for `umbra-web` |
+| Node.js | 20 LTS | web dashboard + WhatsApp bridge |
+| pnpm | 9+ | `npm i -g pnpm` |
 | Docker + Compose | v2 | integration / full-stack dev |
 
 ---
@@ -26,10 +27,8 @@ cd umbra
 # 2. Install all workspace packages and their dependencies
 uv sync
 
-# 3. (Optional) Install Node.js deps for the web dashboard
-cd packages/umbra-web
-npm install
-cd ../..
+# 3. Install Node.js deps for the web dashboard (required for the full dev stack)
+pnpm install
 ```
 
 `uv sync` installs every package declared in `packages/` plus all their
@@ -53,14 +52,15 @@ key with the server, and writes the server public key into
 
 **Step 2 — start the whole stack:**
 
-*VS Code:* press `Ctrl+Shift+B` (default build task → **Umbra: Dev Stack**) — opens server and client each in a dedicated terminal panel (the API server is embedded in each daemon).
+*VS Code:* press `Ctrl+Shift+B` (default build task → **Umbra: Dev Stack**) — opens server, client, and web dashboard each in a dedicated terminal panel (the API server is embedded in each daemon).
 
 *PowerShell:*
 
 ```powershell
-.\scripts\dev.ps1             # opens 2 separate windows (server + client)
+.\scripts\dev.ps1             # opens 3 separate windows (server + client + web)
 .\scripts\dev.ps1 -Setup      # run key setup first, then start
 .\scripts\dev.ps1 -Only server  # single component
+.\scripts\dev.ps1 -Only web   # web dashboard only
 .\scripts\dev.ps1 -Only api   # standalone uvicorn (for API-only dev / hot-reload)
 .\scripts\dev.ps1 -Stop       # kill all dev processes
 ```
@@ -70,6 +70,7 @@ key with the server, and writes the server public key into
 ```bash
 uv run umbra start --config config/dev-server.toml   # tunnel :9000, API :8081 (embedded)
 uv run umbra start --config config/dev-client.toml   # SOCKS5 :1080, API :8082 (embedded)
+pnpm --filter umbra-web dev                          # web dashboard :3000
 # Optional: standalone API with hot-reload (conflicts with embedded API on same port)
 # uv run uvicorn umbra.api.app:app --reload --port 8083 --reload-dir packages
 ```
@@ -82,8 +83,7 @@ Dev endpoints once running:
 | SOCKS5 proxy | `127.0.0.1:1080` |
 | HTTP proxy | `127.0.0.1:8080` |
 | REST API (server) | http://127.0.0.1:8081/docs |
-| REST API (client) | http://127.0.0.1:8082/docs |
-
+| REST API (client) | http://127.0.0.1:8082/docs || Web dashboard | http://localhost:3000 |
 ### Full Docker Compose
 
 ```bash

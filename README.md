@@ -86,7 +86,8 @@ docker compose up
 
 ## Architecture
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design document.
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design document,  
+or [`docs/design-diagram.md`](docs/design-diagram.md) for a single-page Mermaid diagram.
 
 ### Monorepo Structure
 

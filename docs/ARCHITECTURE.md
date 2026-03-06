@@ -8,6 +8,8 @@
 
 ## Table of Contents
 
+> **Quick reference:** [`docs/design-diagram.md`](design-diagram.md) — single-page Mermaid diagram of the full system.
+
 1. [Project Overview](#1-project-overview)
 2. [Problem Statement](#2-problem-statement)
 3. [Architecture Overview](#3-architecture-overview)

@@ -173,7 +173,13 @@ class MuxStream:
 
     async def _deliver(self, data: bytes) -> None:
         """Called by Multiplexer to push received data into the buffer."""
-        await self._send_ch.send(data)
+        try:
+            await self._send_ch.send(data)
+        except (anyio.ClosedResourceError, anyio.BrokenResourceError):
+            # Local side already closed this stream; discard the incoming data.
+            # This is a normal race condition: the remote hasn't processed our
+            # FIN yet and keeps sending frames — just drop them silently.
+            pass
 
     def _remote_closed(self) -> None:
         self._closed_remote = True
