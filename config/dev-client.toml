@@ -26,3 +26,22 @@ api_key = ""
 [transport.raw-tcp]
 enabled = true
 address = "127.0.0.1:9000"
+
+# ── Twitter/X DM transport ────────────────────────────────────────────────────
+# To enable: fill in credentials below (or run scripts/dev_setup.py with the
+# UMBRA_DEV_TWITTER_CLIENT_USERNAME / _EMAIL / _PASSWORD / _PEER_ID env vars
+# set — dev_setup.py will patch this file automatically).
+#
+# peer_id: numeric Twitter/X user ID of the SERVER relay account.
+#          Get it from the server operator or via:
+#          python -c "import asyncio, twikit; ..."
+[transport.twitter]
+enabled = false
+username = ""        # client Twitter/X username (without @)
+email    = ""        # account email
+password = ""        # account password  ← prefer env var UMBRA_DEV_TWITTER_CLIENT_PASSWORD
+address  = ""        # numeric user ID of the server relay account
+session_dir   = "state/twitter-client/"
+encoding      = "base65536"
+rate_limit    = "12/minute"
+poll_interval = 2.0

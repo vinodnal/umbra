@@ -125,6 +125,7 @@ class TwitterConfig(BaseTransportConfig):
     username: str = ""
     email: str = ""                       # Optional second auth factor
     password: str = ""                    # Prefer UMBRA_TRANSPORT_TWITTER_PASSWORD env
+    address: str = ""                     # Numeric Twitter/X user ID of the peer/relay account
     session_dir: str = "state/twitter/"
     encoding: str = "base65536"           # base65536 | base2048 | base64 | file_attachment
     rate_limit: str = "12/minute"         # ~187 sends/15-min window on twikit

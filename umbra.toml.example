@@ -107,6 +107,9 @@ username = ""
 email = ""
 # Account password.  Prefer: UMBRA_TRANSPORT_TWITTER_PASSWORD=<value>
 password = ""
+# Numeric Twitter/X user ID of the peer/relay account to DM
+# (client: set to server's user ID; server: leave empty — server mode ignores it)
+address = ""
 # Directory where session cookies are persisted
 session_dir = "state/twitter/"
 # Encoding: base65536 (default, ~2 440 B/DM) | base2048 | base64

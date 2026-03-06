@@ -90,6 +90,13 @@ class TwitterConfig(BaseTransportConfig):
     password: str = ""
     """Account password. Prefer setting via ``UMBRA_TRANSPORT_TWITTER_PASSWORD``."""
 
+    address: str = ""
+    """Numeric Twitter/X user ID of the peer/relay account to exchange DMs with.
+    Example: ``"123456789"``
+    Obtain via the Twitter web client or:
+    ``python -c "import asyncio; import twikit; ...""
+    """
+
     session_dir: str = "state/twitter/"
     """Directory where twikit session cookies are persisted as ``cookies.json``."""
 
