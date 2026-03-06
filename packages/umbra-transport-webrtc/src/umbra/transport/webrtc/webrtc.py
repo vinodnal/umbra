@@ -51,12 +51,12 @@ def _imports() -> tuple[Any, Any]:
         try:
             import aiohttp  # type: ignore[import-untyped]
             import aiortc  # type: ignore[import-untyped]
+
             _aiortc = aiortc
             _aiohttp = aiohttp
         except ImportError as exc:
             raise TransportError(
-                "WebRTC transport requires additional dependencies: "
-                "pip install aiortc aiohttp"
+                "WebRTC transport requires additional dependencies: pip install aiortc aiohttp"
             ) from exc
     return _aiortc, _aiohttp
 
@@ -91,8 +91,8 @@ class WebRTCTransport(BaseTransport):
         self._turn = turn_servers or []
         self._channel_name = channel_name
         self._connect_timeout = connect_timeout
-        self._pc: Any = None          # RTCPeerConnection
-        self._channel: Any = None     # RTCDataChannel
+        self._pc: Any = None  # RTCPeerConnection
+        self._channel: Any = None  # RTCDataChannel
         self._recv_queue: asyncio.Queue[bytes] = asyncio.Queue()
         self._peer_id: str = ""
 
@@ -174,9 +174,7 @@ class WebRTCTransport(BaseTransport):
             ) as resp:
                 if resp.status != 200:
                     body = await resp.text()
-                    raise TransportError(
-                        f"WebRTC signaling failed ({resp.status}): {body}"
-                    )
+                    raise TransportError(f"WebRTC signaling failed ({resp.status}): {body}")
                 answer_data: dict[str, Any] = await resp.json()
 
         answer = aiortc.RTCSessionDescription(
@@ -187,9 +185,7 @@ class WebRTCTransport(BaseTransport):
 
         # Add remote ICE candidates if provided
         for candidate in answer_data.get("candidates", []):
-            await self._pc.addIceCandidate(
-                aiortc.RTCIceCandidate(**candidate)
-            )
+            await self._pc.addIceCandidate(aiortc.RTCIceCandidate(**candidate))
 
         # Wait for channel to open
         try:
@@ -234,4 +230,3 @@ class WebRTCTransport(BaseTransport):
         self._pc = None
         await super().close()
         log.debug("webrtc.closed")
-

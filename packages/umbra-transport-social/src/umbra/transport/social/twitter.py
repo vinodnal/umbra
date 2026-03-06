@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import anyio
 
@@ -55,9 +55,6 @@ from umbra.common.utils import TokenBucket
 from umbra.core.encoding import get_encoder
 from umbra.core.transport import BaseTransport
 from umbra.transport.social.session_store import SessionStore
-
-if TYPE_CHECKING:
-    pass
 
 log = get_logger(__name__)
 
@@ -182,8 +179,7 @@ class TwitterTransport(BaseTransport):
         self._ensure_connected()
         if len(data) > self._max_message_size:
             raise TransportError(
-                f"Payload {len(data)} B exceeds max_message_size "
-                f"{self._max_message_size} B"
+                f"Payload {len(data)} B exceeds max_message_size {self._max_message_size} B"
             )
         await self._rate_limiter.acquire()
         encoded = self._encoder.encode(data)
@@ -198,9 +194,7 @@ class TwitterTransport(BaseTransport):
     async def recv(self, max_bytes: int = 65535) -> bytes:
         self._ensure_connected()
         try:
-            data = await asyncio.wait_for(
-                self._recv_queue.get(), timeout=self._recv_timeout
-            )
+            data = await asyncio.wait_for(self._recv_queue.get(), timeout=self._recv_timeout)
         except TimeoutError:
             raise TransportDisconnectedError(
                 f"{self._transport_id}: recv timed out after {self._recv_timeout}s"
@@ -292,11 +286,7 @@ class TwitterTransport(BaseTransport):
                     continue
 
             # Skip messages we sent ourselves
-            sender = str(
-                getattr(msg, "sender_id", None)
-                or getattr(msg, "author_id", None)
-                or ""
-            )
+            sender = str(getattr(msg, "sender_id", None) or getattr(msg, "author_id", None) or "")
             if sender and sender == self._my_id:
                 continue
 

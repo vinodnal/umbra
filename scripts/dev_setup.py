@@ -27,8 +27,8 @@ from __future__ import annotations
 
 import base64
 import os
-import re
 from pathlib import Path
+import re
 import sys
 
 # ── ensure repo root is on sys.path ──────────────────────────────────────────
@@ -38,8 +38,8 @@ sys.path.insert(0, str(ROOT / "packages/umbra-common/src"))
 
 from umbra.core.crypto import KeyPair  # noqa: E402
 
-
 # ── TOML patching helpers ─────────────────────────────────────────────────────
+
 
 def _set_toml_field(text: str, key: str, value: str | bool) -> str:
     """Replace the value of a TOML key in a [transport.twitter] section.
@@ -141,15 +141,15 @@ def _setup_twitter(root: Path) -> None:
     """Patch Twitter credentials from env vars into dev configs if provided."""
 
     # ── Client vars ───────────────────────────────────────────────────────────
-    c_user    = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_USERNAME", "")
-    c_email   = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_EMAIL", "")
-    c_pass    = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_PASSWORD", "")
+    c_user = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_USERNAME", "")
+    c_email = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_EMAIL", "")
+    c_pass = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_PASSWORD", "")
     c_peer_id = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_PEER_ID", "")
 
     # ── Server vars ───────────────────────────────────────────────────────────
-    s_user  = os.environ.get("UMBRA_DEV_TWITTER_SERVER_USERNAME", "")
+    s_user = os.environ.get("UMBRA_DEV_TWITTER_SERVER_USERNAME", "")
     s_email = os.environ.get("UMBRA_DEV_TWITTER_SERVER_EMAIL", "")
-    s_pass  = os.environ.get("UMBRA_DEV_TWITTER_SERVER_PASSWORD", "")
+    s_pass = os.environ.get("UMBRA_DEV_TWITTER_SERVER_PASSWORD", "")
 
     client_cfg = root / "config" / "dev-client.toml"
     server_cfg = root / "config" / "dev-server.toml"
@@ -160,10 +160,10 @@ def _setup_twitter(root: Path) -> None:
     # ── Patch client config ───────────────────────────────────────────────────
     if client_ready:
         fields: dict[str, str | bool] = {
-            "enabled":  True,
+            "enabled": True,
             "username": c_user,
             "password": c_pass,
-            "address":  c_peer_id,
+            "address": c_peer_id,
         }
         if c_email:
             fields["email"] = c_email
@@ -172,9 +172,12 @@ def _setup_twitter(root: Path) -> None:
         print(f"[twitter]     client  → {status} (user: @{c_user}, peer_id: {c_peer_id})")
     else:
         missing = []
-        if not c_user:    missing.append("UMBRA_DEV_TWITTER_CLIENT_USERNAME")
-        if not c_pass:    missing.append("UMBRA_DEV_TWITTER_CLIENT_PASSWORD")
-        if not c_peer_id: missing.append("UMBRA_DEV_TWITTER_CLIENT_PEER_ID")
+        if not c_user:
+            missing.append("UMBRA_DEV_TWITTER_CLIENT_USERNAME")
+        if not c_pass:
+            missing.append("UMBRA_DEV_TWITTER_CLIENT_PASSWORD")
+        if not c_peer_id:
+            missing.append("UMBRA_DEV_TWITTER_CLIENT_PEER_ID")
         print("[twitter]     client  → disabled (set env vars to enable):")
         for var in missing:
             print(f"                         export {var}=<value>")
@@ -182,7 +185,7 @@ def _setup_twitter(root: Path) -> None:
     # ── Patch server config ───────────────────────────────────────────────────
     if server_ready:
         fields = {
-            "enabled":  True,
+            "enabled": True,
             "username": s_user,
             "password": s_pass,
         }
@@ -198,8 +201,10 @@ def _setup_twitter(root: Path) -> None:
             )
     else:
         missing = []
-        if not s_user: missing.append("UMBRA_DEV_TWITTER_SERVER_USERNAME")
-        if not s_pass: missing.append("UMBRA_DEV_TWITTER_SERVER_PASSWORD")
+        if not s_user:
+            missing.append("UMBRA_DEV_TWITTER_SERVER_USERNAME")
+        if not s_pass:
+            missing.append("UMBRA_DEV_TWITTER_SERVER_PASSWORD")
         print("[twitter]     server  → disabled (set env vars to enable):")
         for var in missing:
             print(f"                         export {var}=<value>")

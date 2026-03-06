@@ -159,6 +159,7 @@ class TunnelServer:
         client_pub = hs._remote_static_public_received
         if self._allowed_keys is not None and client_pub not in self._allowed_keys:
             from umbra.common.utils import key_fingerprint
+
             fp = key_fingerprint(client_pub) if client_pub else "unknown"
             raise HandshakeError(f"Client key not authorised: {fp}")
 
@@ -215,11 +216,13 @@ _HANDSHAKE_LENGTH_BYTES = 4
 
 def _frame_handshake(msg: bytes) -> bytes:
     import struct
+
     return struct.pack(">I", len(msg)) + msg
 
 
 def _unframe_handshake(raw: bytes) -> bytes:
     import struct
+
     if len(raw) < _HANDSHAKE_LENGTH_BYTES:
         raise HandshakeError("Truncated handshake message")
     length = struct.unpack_from(">I", raw)[0]
@@ -235,7 +238,7 @@ def _parse_connect(req: bytes) -> str:
     """Parse 'CONNECT host:port\\r\\n' → 'host:port'."""
     text = req.decode("ascii", errors="replace").strip()
     if text.startswith("CONNECT "):
-        return text[len("CONNECT "):]
+        return text[len("CONNECT ") :]
     raise ProtocolError(f"Expected CONNECT request, got: {text!r}")
 
 
@@ -254,6 +257,7 @@ async def _recv_exactly(transport: Transport, n: int) -> bytes:
 async def _recv_handshake(transport: Transport) -> bytes:
     """Read one length-prefixed handshake message from *transport*."""
     import struct
+
     header = await _recv_exactly(transport, _HANDSHAKE_LENGTH_BYTES)
     length = struct.unpack_from(">I", header)[0]
     payload = await _recv_exactly(transport, length)
@@ -279,6 +283,7 @@ class _EncryptedTransport:
     async def send(self, data: bytes) -> None:
         ct = self._session.encrypt(data)
         import struct
+
         framed = struct.pack(">I", len(ct)) + ct
         await self._inner.send(framed)
 
@@ -290,6 +295,7 @@ class _EncryptedTransport:
         already-complete mux frame.
         """
         import struct
+
         header = await _recv_exactly(self._inner, 4)
         length = struct.unpack_from(">I", header)[0]
         ct = await _recv_exactly(self._inner, length)

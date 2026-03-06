@@ -4,16 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import platform
 import signal
 import subprocess
 import time
-from pathlib import Path
 from typing import Annotated
 
-import typer
 from rich.console import Console
 from rich.table import Table
+import typer
 
 console = Console()
 err_console = Console(stderr=True, style="bold red")
@@ -39,8 +39,15 @@ _COMPONENTS = {
     },
     "api": {
         "cmd": [
-            "uv", "run", "uvicorn", "umbra.api.app:app",
-            "--reload", "--port", "8081", "--reload-dir", "packages",
+            "uv",
+            "run",
+            "uvicorn",
+            "umbra.api.app:app",
+            "--reload",
+            "--port",
+            "8081",
+            "--reload-dir",
+            "packages",
         ],
         "desc": "REST API",
         "port": 8081,
@@ -57,6 +64,7 @@ _DEV_LOG_DIR = ".umbra-dev-logs"
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
 
 def _find_root() -> Path:
     """Walk up from CWD to find the workspace root (has pyproject.toml with uv.workspace)."""
@@ -98,7 +106,11 @@ def _pid_alive(pid: int) -> bool:
 def _kill_pid(pid: int) -> None:
     try:
         if platform.system() == "Windows":
-            subprocess.call(["taskkill", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.call(
+                ["taskkill", "/F", "/PID", str(pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         else:
             os.kill(pid, signal.SIGTERM)
             time.sleep(0.5)
@@ -122,9 +134,12 @@ def _run(cmd: list[str], cwd: Path, check: bool = True) -> int:
 
 # ── setup ─────────────────────────────────────────────────────────────────────
 
+
 @dev_app.command("setup")
 def dev_setup(
-    force: Annotated[bool, typer.Option("--force", "-f", help="Regenerate keys even if they exist.")] = False,
+    force: Annotated[
+        bool, typer.Option("--force", "-f", help="Regenerate keys even if they exist.")
+    ] = False,
 ) -> None:
     """Generate dev key pairs, register allowed keys, and patch dev configs.
 
@@ -195,6 +210,7 @@ def dev_setup(
 
 def _set_toml_field(text: str, key: str, value: str | bool) -> str:
     import re
+
     if isinstance(value, bool):
         replacement = f"{key} = {'true' if value else 'false'}"
         pattern = rf"(?m)^({re.escape(key)}\s*=\s*)(?:true|false)"
@@ -219,13 +235,13 @@ def _patch_toml(cfg_path: Path, fields: dict[str, str | bool]) -> bool:
 
 
 def _setup_twitter_credentials(root: Path) -> None:
-    c_user    = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_USERNAME", "")
-    c_email   = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_EMAIL", "")
-    c_pass    = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_PASSWORD", "")
+    c_user = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_USERNAME", "")
+    c_email = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_EMAIL", "")
+    c_pass = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_PASSWORD", "")
     c_peer_id = os.environ.get("UMBRA_DEV_TWITTER_CLIENT_PEER_ID", "")
-    s_user    = os.environ.get("UMBRA_DEV_TWITTER_SERVER_USERNAME", "")
-    s_email   = os.environ.get("UMBRA_DEV_TWITTER_SERVER_EMAIL", "")
-    s_pass    = os.environ.get("UMBRA_DEV_TWITTER_SERVER_PASSWORD", "")
+    s_user = os.environ.get("UMBRA_DEV_TWITTER_SERVER_USERNAME", "")
+    s_email = os.environ.get("UMBRA_DEV_TWITTER_SERVER_EMAIL", "")
+    s_pass = os.environ.get("UMBRA_DEV_TWITTER_SERVER_PASSWORD", "")
 
     client_cfg = root / "config" / "dev-client.toml"
     server_cfg = root / "config" / "dev-server.toml"
@@ -234,42 +250,56 @@ def _setup_twitter_credentials(root: Path) -> None:
     # Client twitter
     if c_user and c_pass and c_peer_id:
         fields: dict[str, str | bool] = {
-            "enabled": True, "username": c_user, "password": c_pass, "address": c_peer_id,
+            "enabled": True,
+            "username": c_user,
+            "password": c_pass,
+            "address": c_peer_id,
         }
         if c_email:
             fields["email"] = c_email
         changed = _patch_toml(client_cfg, fields)
-        console.print(f"[green]twitter client  {'updated' if changed else 'already current'} (user: @{c_user})[/green]")
+        console.print(
+            f"[green]twitter client  {'updated' if changed else 'already current'} (user: @{c_user})[/green]"
+        )
     else:
         missing = [
-            v for v, val in [
+            v
+            for v, val in [
                 ("UMBRA_DEV_TWITTER_CLIENT_USERNAME", c_user),
                 ("UMBRA_DEV_TWITTER_CLIENT_PASSWORD", c_pass),
                 ("UMBRA_DEV_TWITTER_CLIENT_PEER_ID", c_peer_id),
-            ] if not val
+            ]
+            if not val
         ]
         console.print(f"[dim]twitter client  disabled — set {', '.join(missing)} to enable[/dim]")
 
     # Server twitter
     if s_user and s_pass:
         s_fields: dict[str, str | bool] = {
-            "enabled": True, "username": s_user, "password": s_pass,
+            "enabled": True,
+            "username": s_user,
+            "password": s_pass,
         }
         if s_email:
             s_fields["email"] = s_email
         changed = _patch_toml(server_cfg, s_fields)
-        console.print(f"[green]twitter server  {'updated' if changed else 'already current'} (user: @{s_user})[/green]")
+        console.print(
+            f"[green]twitter server  {'updated' if changed else 'already current'} (user: @{s_user})[/green]"
+        )
     else:
         missing_s = [
-            v for v, val in [
+            v
+            for v, val in [
                 ("UMBRA_DEV_TWITTER_SERVER_USERNAME", s_user),
                 ("UMBRA_DEV_TWITTER_SERVER_PASSWORD", s_pass),
-            ] if not val
+            ]
+            if not val
         ]
         console.print(f"[dim]twitter server  disabled — set {', '.join(missing_s)} to enable[/dim]")
 
 
 # ── up ────────────────────────────────────────────────────────────────────────
+
 
 @dev_app.command("up")
 def dev_up(
@@ -277,7 +307,9 @@ def dev_up(
         str,
         typer.Option("--component", "-c", help="Component(s) to start: server|client|api|web|all"),
     ] = "all",
-    setup: Annotated[bool, typer.Option("--setup", "-s", help="Run 'dev setup' first if keys are missing.")] = True,
+    setup: Annotated[
+        bool, typer.Option("--setup", "-s", help="Run 'dev setup' first if keys are missing.")
+    ] = True,
 ) -> None:
     """Start dev stack components as background processes.
 
@@ -298,7 +330,8 @@ def dev_up(
     state = _load_state(root)
 
     components_to_start = (
-        list(_COMPONENTS.keys()) if component == "all"
+        list(_COMPONENTS.keys())
+        if component == "all"
         else [c.strip() for c in component.split(",")]
     )
 
@@ -317,14 +350,16 @@ def dev_up(
         log_file = log_dir / f"{name}.log"
 
         with open(log_file, "a", encoding="utf-8") as lf:
-            lf.write(f"\n{'='*60}\nStarted at {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'='*60}\n")
+            lf.write(f"\n{'=' * 60}\nStarted at {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'=' * 60}\n")
             proc = subprocess.Popen(
                 cfg["cmd"],
                 cwd=root,
                 stdout=lf,
                 stderr=lf,
                 # Detach on Windows so it survives the parent shell
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if platform.system() == "Windows" else 0,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
+                if platform.system() == "Windows"
+                else 0,
             )
 
         state[name] = {"pid": proc.pid, "log": str(log_file.relative_to(root))}
@@ -349,6 +384,7 @@ def dev_up(
 
 # ── down ──────────────────────────────────────────────────────────────────────
 
+
 @dev_app.command("down")
 def dev_down(
     component: Annotated[
@@ -364,7 +400,9 @@ def dev_down(
         console.print("[yellow]No dev processes tracked. Nothing to stop.[/yellow]")
         return
 
-    targets = list(state.keys()) if component == "all" else [c.strip() for c in component.split(",")]
+    targets = (
+        list(state.keys()) if component == "all" else [c.strip() for c in component.split(",")]
+    )
 
     for name in targets:
         info = state.get(name)
@@ -383,6 +421,7 @@ def dev_down(
 
 
 # ── ps ────────────────────────────────────────────────────────────────────────
+
 
 @dev_app.command("ps")
 def dev_ps() -> None:
@@ -424,18 +463,25 @@ def dev_ps() -> None:
 
 # ── logs ──────────────────────────────────────────────────────────────────────
 
+
 @dev_app.command("logs")
 def dev_logs(
     component: Annotated[str, typer.Argument(help="Component to tail: server|client|api|web")],
-    follow: Annotated[bool, typer.Option("--follow", "-f", help="Follow (tail -f) the log.")] = True,
-    lines: Annotated[int, typer.Option("--lines", "-n", help="Number of lines to show initially.")] = 50,
+    follow: Annotated[
+        bool, typer.Option("--follow", "-f", help="Follow (tail -f) the log.")
+    ] = True,
+    lines: Annotated[
+        int, typer.Option("--lines", "-n", help="Number of lines to show initially.")
+    ] = 50,
 ) -> None:
     """Tail the log file of a dev component."""
     root = _find_root()
     log_file = root / _DEV_LOG_DIR / f"{component}.log"
 
     if not log_file.exists():
-        err_console.print(f"No log file for {component!r}. Has it been started with 'umbra dev up'?")
+        err_console.print(
+            f"No log file for {component!r}. Has it been started with 'umbra dev up'?"
+        )
         raise typer.Exit(1)
 
     if follow:
@@ -463,10 +509,13 @@ def dev_logs(
 
 # ── test ──────────────────────────────────────────────────────────────────────
 
+
 @dev_app.command("test")
 def dev_test(
     unit: Annotated[bool, typer.Option("--unit", "-u", help="Run only unit tests.")] = False,
-    integration: Annotated[bool, typer.Option("--integration", "-i", help="Run only integration tests.")] = False,
+    integration: Annotated[
+        bool, typer.Option("--integration", "-i", help="Run only integration tests.")
+    ] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Verbose output.")] = False,
     extra: Annotated[list[str] | None, typer.Argument(help="Extra args passed to pytest.")] = None,
 ) -> None:
@@ -498,6 +547,7 @@ def dev_test(
 
 # ── lint ──────────────────────────────────────────────────────────────────────
 
+
 @dev_app.command("lint")
 def dev_lint(
     fix: Annotated[bool, typer.Option("--fix", help="Auto-fix issues where possible.")] = False,
@@ -520,6 +570,7 @@ def dev_lint(
 
 
 # ── typecheck ─────────────────────────────────────────────────────────────────
+
 
 @dev_app.command("typecheck")
 def dev_typecheck(
@@ -547,11 +598,16 @@ def dev_typecheck(
 
 # ── build ─────────────────────────────────────────────────────────────────────
 
+
 @dev_app.command("build")
 def dev_build(
-    python_only: Annotated[bool, typer.Option("--python", help="Only sync Python packages.")] = False,
+    python_only: Annotated[
+        bool, typer.Option("--python", help="Only sync Python packages.")
+    ] = False,
     web_only: Annotated[bool, typer.Option("--web", help="Only build the web dashboard.")] = False,
-    production: Annotated[bool, typer.Option("--prod", help="Build web in production mode.")] = False,
+    production: Annotated[
+        bool, typer.Option("--prod", help="Build web in production mode.")
+    ] = False,
 ) -> None:
     """Install/sync all dependencies and (optionally) build the web dashboard.
 
@@ -565,9 +621,9 @@ def dev_build(
         rc = _run(["uv", "sync"], cwd=root, check=False)
         if rc != 0:
             console.print(
-                "[yellow]uv sync exited with an error (exit {rc}). "
+                f"[yellow]uv sync exited with an error (exit {rc}). "
                 "If umbra.exe is locked because this CLI is running, "
-                "re-run from a plain terminal: [cyan]uv sync[/cyan][/yellow]".format(rc=rc)
+                "re-run from a plain terminal: [cyan]uv sync[/cyan][/yellow]"
             )
         errors += rc
 
@@ -589,26 +645,27 @@ def dev_build(
 
 # ── doctor ────────────────────────────────────────────────────────────────────
 
+
 @dev_app.command("doctor")
 def dev_doctor() -> None:
     """Check that all required tools and dependencies are available."""
     import shutil
 
     checks: list[tuple[str, str | None]] = [
-        ("uv",        shutil.which("uv")),
-        ("python",    shutil.which("python") or shutil.which("python3")),
-        ("pnpm",      shutil.which("pnpm")),
-        ("node",      shutil.which("node")),
-        ("docker",    shutil.which("docker")),
+        ("uv", shutil.which("uv")),
+        ("python", shutil.which("python") or shutil.which("python3")),
+        ("pnpm", shutil.which("pnpm")),
+        ("node", shutil.which("node")),
+        ("docker", shutil.which("docker")),
     ]
 
     root = _find_root()
     key_checks: list[tuple[str, bool]] = [
-        ("keys/server.key",         (root / "keys" / "server.key").exists()),
-        ("keys/client.key",         (root / "keys" / "client.key").exists()),
+        ("keys/server.key", (root / "keys" / "server.key").exists()),
+        ("keys/client.key", (root / "keys" / "client.key").exists()),
         ("keys/allowed/client.pub", (root / "keys" / "allowed" / "client.pub").exists()),
-        ("config/dev-server.toml",  (root / "config" / "dev-server.toml").exists()),
-        ("config/dev-client.toml",  (root / "config" / "dev-client.toml").exists()),
+        ("config/dev-server.toml", (root / "config" / "dev-server.toml").exists()),
+        ("config/dev-client.toml", (root / "config" / "dev-client.toml").exists()),
     ]
 
     table = Table(title="Umbra Dev Doctor")
@@ -623,12 +680,16 @@ def dev_doctor() -> None:
 
     for name, present in key_checks:
         all_ok = all_ok and present
-        table.add_row(f"file: {name}", "[green]✓ exists[/green]" if present else "[yellow]⚠ missing[/yellow]")
+        table.add_row(
+            f"file: {name}", "[green]✓ exists[/green]" if present else "[yellow]⚠ missing[/yellow]"
+        )
 
     console.print(table)
 
     if not all_ok:
         console.print()
-        console.print("[yellow]Some checks failed. Run [cyan]umbra dev setup[/cyan] to generate missing keys.[/yellow]")
+        console.print(
+            "[yellow]Some checks failed. Run [cyan]umbra dev setup[/cyan] to generate missing keys.[/yellow]"
+        )
     else:
         console.print("[green]All checks passed.[/green]")

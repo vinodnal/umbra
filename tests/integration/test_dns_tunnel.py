@@ -26,6 +26,7 @@ _DOMAIN = "tunnel.test"
 
 # ─── Fixtures ────────────────────────────────────────────────────────────────
 
+
 @pytest.fixture()
 async def echo_dns_server() -> AsyncGenerator[DnsTunnelServer, None]:  # noqa: F821
     """DnsTunnelServer that echoes each upstream frame back downstream."""
@@ -48,12 +49,13 @@ def _make_client() -> DnsTransport:
     return DnsTransport(
         domain=_DOMAIN,
         resolver=f"127.0.0.1:{_DNS_PORT}",
-        poll_interval=50,      # 50 ms polling for faster tests
+        poll_interval=50,  # 50 ms polling for faster tests
         max_label_wait=3.0,
     )
 
 
 # ─── Tests ────────────────────────────────────────────────────────────────────
+
 
 @pytest.mark.integration
 async def test_dns_session_establishment(echo_dns_server: DnsTunnelServer) -> None:

@@ -19,6 +19,7 @@ runner = CliRunner()
 # Helpers
 # ──────────────────────────────────────────────────────────────────────────────
 
+
 def invoke(*args: str) -> Result:  # type: ignore[name-defined]
     return runner.invoke(app, list(args))
 

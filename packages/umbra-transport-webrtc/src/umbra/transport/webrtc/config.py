@@ -31,9 +31,7 @@ class WebRTCConfig(BaseTransportConfig):
     The client will POST to ``{signaling_url}/offer``.
     """
 
-    stun_servers: list[str] = Field(
-        default_factory=lambda: ["stun:stun.l.google.com:19302"]
-    )
+    stun_servers: list[str] = Field(default_factory=lambda: ["stun:stun.l.google.com:19302"])
     """List of STUN server URIs for ICE candidate gathering."""
 
     turn_servers: list[dict[str, Any]] = Field(default_factory=list)

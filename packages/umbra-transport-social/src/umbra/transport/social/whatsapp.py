@@ -77,7 +77,7 @@ class WhatsAppTransport(BaseTransport):
         self._recv_buf: list[bytes] = []
         self._pending_calls: dict[str, asyncio.Future[Any]] = {}
         self._call_counter = 0
-        self._peer_phone = ""    # Remote phone number (set during connect)
+        self._peer_phone = ""  # Remote phone number (set during connect)
 
     async def connect(self, address: str, **kwargs: object) -> None:
         """Connect to a peer WhatsApp account.
@@ -104,7 +104,8 @@ class WhatsAppTransport(BaseTransport):
             self._bridge = await asyncio.create_subprocess_exec(
                 self._bridge_node,
                 str(script),
-                "--session-dir", self._session_dir,
+                "--session-dir",
+                self._session_dir,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,

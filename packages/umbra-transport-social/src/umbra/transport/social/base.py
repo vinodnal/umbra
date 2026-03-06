@@ -90,8 +90,7 @@ class SocialTransport(BaseTransport):
 
         if len(data) > self._max_message_size:
             raise TransportError(
-                f"Payload {len(data)} bytes exceeds max_message_size "
-                f"{self._max_message_size}"
+                f"Payload {len(data)} bytes exceeds max_message_size {self._max_message_size}"
             )
 
         # Rate-limit: block until a token is available
@@ -105,9 +104,7 @@ class SocialTransport(BaseTransport):
         if not self._connected:
             raise TransportDisconnectedError(str(self.transport_id))
         try:
-            data = await asyncio.wait_for(
-                self._recv_queue.get(), timeout=self._recv_timeout
-            )
+            data = await asyncio.wait_for(self._recv_queue.get(), timeout=self._recv_timeout)
         except TimeoutError:
             raise TransportDisconnectedError(
                 f"{self.transport_id}: recv timed out after {self._recv_timeout}s"

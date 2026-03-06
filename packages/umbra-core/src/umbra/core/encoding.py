@@ -36,6 +36,7 @@ class Encoder(Protocol):
 
 # ─── Base64 ────────────────────────────────────────────────────────────────────
 
+
 class Base64Encoder:
     """URL-safe base64 without padding."""
 
@@ -56,8 +57,8 @@ class Base64Encoder:
 # inspection by platform staff. Each byte-pair → codepoint in U+10000..U+1FEFF.
 # For odd-length payloads the last byte uses a different block (U+20000..U+200FF).
 
-_BASE65536_BLOCK = 0x10000   # 16 bits per code point (pairs)
-_BASE65536_TAIL_BLOCK = 0x20000   # 8 bits per code point (final byte in odd-length)
+_BASE65536_BLOCK = 0x10000  # 16 bits per code point (pairs)
+_BASE65536_TAIL_BLOCK = 0x20000  # 8 bits per code point (final byte in odd-length)
 
 
 class Base65536Encoder:
@@ -99,7 +100,8 @@ class Base65536Encoder:
 # codepoints (Latin, Greek, Cyrillic, etc.) that pass through all platforms.
 # Falls back to latin-supplement block for simplicity here.
 
-_BASE2048_OFFSET = 0x100   # Start at U+0100 (Latin Extended-A) — all 2048 safe
+_BASE2048_OFFSET = 0x100  # Start at U+0100 (Latin Extended-A) — all 2048 safe
+
 
 class Base2048Encoder:
     """Unicode base-2048 encoding (11 bits per codepoint)."""
@@ -166,10 +168,26 @@ class Base2048Encoder:
 #
 # Format:  MAGIC (8 bytes)  | payload_len (4 bytes big-endian) | payload | JPEG_HEADER
 
-_FAKE_JPEG_HEADER = bytes([
-    0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46,
-    0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
-])
+_FAKE_JPEG_HEADER = bytes(
+    [
+        0xFF,
+        0xD8,
+        0xFF,
+        0xE0,
+        0x00,
+        0x10,
+        0x4A,
+        0x46,
+        0x49,
+        0x46,
+        0x00,
+        0x01,
+        0x01,
+        0x00,
+        0x00,
+        0x01,
+    ]
+)
 _FILE_ATTACH_MAGIC = b"UMBRA\x01\x00\x00"
 
 
@@ -191,8 +209,8 @@ class FileAttachmentEncoder:
         header_len = magic_end + 4
         if len(data) < header_len:
             raise ValueError("File attachment too short to contain Umbra header")
-        payload_len = struct.unpack(">I", data[magic_end: magic_end + 4])[0]
-        payload = data[header_len: header_len + payload_len]
+        payload_len = struct.unpack(">I", data[magic_end : magic_end + 4])[0]
+        payload = data[header_len : header_len + payload_len]
         if len(payload) != payload_len:
             raise ValueError(
                 f"Truncated file attachment: expected {payload_len}, got {len(payload)}"

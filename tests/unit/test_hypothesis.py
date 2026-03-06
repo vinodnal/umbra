@@ -13,6 +13,7 @@ from hypothesis import strategies as st
 
 # ─── Framing round-trip properties ─────────────────────────────────────────────
 
+
 class TestFramingProperties:
     """Property: encode→decode always returns the original message."""
 
@@ -81,6 +82,7 @@ class TestFramingProperties:
 
 # ─── Crypto round-trip properties ──────────────────────────────────────────────
 
+
 class TestCryptoProperties:
     """Property: Noise IK encrypt/decrypt is an identity function."""
 
@@ -106,9 +108,7 @@ class TestCryptoProperties:
         ct = init_s.encrypt(plaintext)
         assert resp_s.decrypt(ct) == plaintext
 
-    @given(
-        msgs=st.lists(st.binary(min_size=0, max_size=512), min_size=1, max_size=20)
-    )
+    @given(msgs=st.lists(st.binary(min_size=0, max_size=512), min_size=1, max_size=20))
     @settings(max_examples=50)
     def test_nonce_increments_correctly(self, msgs: list[bytes]) -> None:
         """Encrypting multiple messages with the same session succeeds."""
@@ -132,21 +132,25 @@ class TestCryptoProperties:
 
 # ─── Encoding properties ────────────────────────────────────────────────────────
 
+
 class TestEncodingProperties:
     @given(data=st.binary(min_size=0, max_size=2048))
     def test_base64_property(self, data: bytes) -> None:
         from umbra.core.encoding import Base64Encoder
+
         enc = Base64Encoder()
         assert enc.decode(enc.encode(data)) == data
 
     @given(data=st.binary(min_size=0, max_size=512))
     def test_base65536_property(self, data: bytes) -> None:
         from umbra.core.encoding import Base65536Encoder
+
         enc = Base65536Encoder()
         assert enc.decode(enc.encode(data)) == data
 
     @given(data=st.binary(min_size=0, max_size=512))
     def test_base2048_property(self, data: bytes) -> None:
         from umbra.core.encoding import Base2048Encoder
+
         enc = Base2048Encoder()
         assert enc.decode(enc.encode(data)) == data

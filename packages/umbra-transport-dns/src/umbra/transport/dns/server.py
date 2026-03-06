@@ -182,7 +182,10 @@ class DnsTunnelServer:
             self._handle_downstream(labels[:-1], qname, response)
 
     def _handle_ctrl(
-        self, labels: list[str], qname: str, response: dns.message.Message  # type: ignore[name-defined]
+        self,
+        labels: list[str],
+        qname: str,
+        response: dns.message.Message,  # type: ignore[name-defined]
     ) -> None:
         if not labels:
             return
@@ -207,13 +210,19 @@ class DnsTunnelServer:
             log.info("dns_server.session_fin", token=token)
 
     def _handle_upstream(
-        self, labels: list[str], qname: str, response: dns.message.Message  # type: ignore[name-defined]
+        self,
+        labels: list[str],
+        qname: str,
+        response: dns.message.Message,  # type: ignore[name-defined]
     ) -> None:
         # <b32data>.<idx>-<total>.<msg_seq>.<session>.up.<domain>
         if len(labels) < 4:
             return
         b32data, idx_total_s, msg_seq_s, session_token = (
-            labels[0], labels[1], labels[2], labels[3]
+            labels[0],
+            labels[1],
+            labels[2],
+            labels[3],
         )
         sess = self._sessions.get(session_token)
         if not sess:
@@ -255,14 +264,15 @@ class DnsTunnelServer:
             del sess.upstream_buf[msg_seq]
 
             if self._on_frame:
-                asyncio.ensure_future(
-                    self._dispatch_frame(session_token, payload)
-                )
+                asyncio.ensure_future(self._dispatch_frame(session_token, payload))
 
         response.answer.append(_txt_rrset(qname, "ok"))
 
     def _handle_downstream(
-        self, labels: list[str], qname: str, response: dns.message.Message  # type: ignore[name-defined]
+        self,
+        labels: list[str],
+        qname: str,
+        response: dns.message.Message,  # type: ignore[name-defined]
     ) -> None:
         # poll.<dn_seq>.<session>.dn.<domain>
         if len(labels) < 3:

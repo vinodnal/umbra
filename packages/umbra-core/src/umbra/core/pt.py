@@ -34,6 +34,7 @@ log = get_logger(__name__)
 
 # ─── PT environment ────────────────────────────────────────────────────────────
 
+
 class PTEnvironment:
     """Parsed Tor PT environment variables."""
 
@@ -74,6 +75,7 @@ class PTEnvironment:
 
 # ─── PT protocol output helpers ────────────────────────────────────────────────
 
+
 def _pt_write(line: str) -> None:
     """Write a line to PT stdout (Tor reads this)."""
     print(line, flush=True)
@@ -107,6 +109,7 @@ def pt_version(version: str) -> None:
 
 
 # ─── Client adapter ────────────────────────────────────────────────────────────
+
 
 class PTClientAdapter:
     """Wraps an Umbra transport as a Tor PT client.
@@ -142,6 +145,7 @@ class PTClientAdapter:
 
 
 # ─── Server adapter ────────────────────────────────────────────────────────────
+
 
 class PTServerAdapter:
     """Wraps an Umbra transport as a Tor PT server (bridge).
@@ -186,11 +190,13 @@ def generate_bridge_line(transport_name: str, external_addr: str, public_key: by
         public_key: Server's 32-byte X25519 public key.
     """
     import base64
+
     b64_key = base64.b64encode(public_key).decode()
     return f"Bridge {transport_name} {external_addr} pubkey={b64_key}"
 
 
 # ─── Helpers ───────────────────────────────────────────────────────────────────
+
 
 async def _wait_for_stdin_close() -> None:
     """Await stdin EOF (Tor closes stdin to signal PT shutdown)."""

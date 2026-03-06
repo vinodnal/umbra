@@ -95,6 +95,7 @@ class TestTcpTransport:
 
     async def test_is_connected_transitions(self) -> None:
         """is_connected transitions: False → True → False after close."""
+
         async def handle(stream: anyio.abc.ByteStream) -> None:
             await stream.aclose()
 
@@ -239,6 +240,7 @@ class TestWebSocketTransport:
 
     async def test_connect_to_non_ws_endpoint_raises(self) -> None:
         """Connecting to a plain TCP server should raise TransportError."""
+
         async def plain_handler(stream: anyio.abc.ByteStream) -> None:
             await stream.aclose()
 

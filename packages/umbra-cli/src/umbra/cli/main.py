@@ -24,6 +24,7 @@ err_console = Console(stderr=True, style="bold red")
 
 # ─── Status ────────────────────────────────────────────────────────────────────
 
+
 @app.command()
 def status(
     config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
@@ -31,6 +32,7 @@ def status(
 ) -> None:
     """Show current tunnel status."""
     import httpx
+
     try:
         r = httpx.get(f"{api_url}/api/v1/status", timeout=5)
         data = r.json()
@@ -89,6 +91,7 @@ def _print_status(data: dict) -> None:
 
 # ─── Start ─────────────────────────────────────────────────────────────────────
 
+
 @app.command()
 def start(
     config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
@@ -107,10 +110,12 @@ def start(
 
     if actual_mode == "client":
         from umbra.client.daemon import ClientDaemon
+
         d = ClientDaemon.from_config(cfg)
         anyio.run(d.run)
     elif actual_mode == "server":
         from umbra.server.daemon import ServerDaemon
+
         d = ServerDaemon.from_config(cfg)
         anyio.run(d.run)
     else:
@@ -120,12 +125,14 @@ def start(
 
 # ─── Stop ──────────────────────────────────────────────────────────────────────
 
+
 @app.command()
 def stop(
     api_url: str = typer.Option("http://127.0.0.1:8081", "--api", help="API URL."),
 ) -> None:
     """Stop the running Umbra daemon."""
     import httpx
+
     try:
         r = httpx.post(f"{api_url}/api/v1/stop", timeout=5)
         if r.status_code == 200:
@@ -231,6 +238,7 @@ def keys_show(
 
 # ─── Transports subcommands ────────────────────────────────────────────────────
 
+
 @app.command("transports")
 def list_transports() -> None:
     """List all installed transport plugins."""
@@ -252,6 +260,7 @@ def list_transports() -> None:
 
 
 # ─── Bridge line ──────────────────────────────────────────────────────────────
+
 
 @app.command("bridge-line")
 def bridge_line(
@@ -282,6 +291,7 @@ def bridge_line(
 
 # ─── Version ──────────────────────────────────────────────────────────────────
 
+
 @app.command()
 def version() -> None:
     """Show Umbra version information."""
@@ -289,8 +299,12 @@ def version() -> None:
     from importlib.metadata import version as pkg_version
 
     packages = [
-        "umbra-common", "umbra-core", "umbra-client",
-        "umbra-server", "umbra-transport-raw", "umbra-cli",
+        "umbra-common",
+        "umbra-core",
+        "umbra-client",
+        "umbra-server",
+        "umbra-transport-raw",
+        "umbra-cli",
     ]
     table = Table(title="Umbra Package Versions")
     table.add_column("Package", style="cyan")
@@ -307,6 +321,7 @@ def version() -> None:
 
 
 # ─── Logs ─────────────────────────────────────────────────────────────────────
+
 
 @app.command()
 def logs(
@@ -325,7 +340,9 @@ def logs(
                 ts = entry.get("timestamp", "")
                 lvl = entry.get("level", "info").upper()
                 msg = entry.get("message", "")
-                color = {"DEBUG": "dim", "INFO": "blue", "WARNING": "yellow", "ERROR": "red"}.get(lvl, "white")
+                color = {"DEBUG": "dim", "INFO": "blue", "WARNING": "yellow", "ERROR": "red"}.get(
+                    lvl, "white"
+                )
                 console.print(f"[dim]{ts}[/dim] [{color}]{lvl:7s}[/{color}] {msg}")
         else:
             err_console.print(f"API error: {r.status_code} {r.text}")

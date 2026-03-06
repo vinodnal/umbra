@@ -32,6 +32,7 @@ MAX_LABEL_CHARS: int = 56  # 35 * 8 // 5 = 56
 
 # ───────────────────────────────────────────────────────── public API ──────────
 
+
 def encode_label(data: bytes) -> str:
     """Encode *data* (≤ MAX_LABEL_BYTES) as a lower-case base32hex string.
 
@@ -42,8 +43,7 @@ def encode_label(data: bytes) -> str:
     """
     if len(data) > MAX_LABEL_BYTES:
         raise ValueError(
-            f"encode_label: payload {len(data)} bytes exceeds limit "
-            f"{MAX_LABEL_BYTES} bytes"
+            f"encode_label: payload {len(data)} bytes exceeds limit {MAX_LABEL_BYTES} bytes"
         )
     return _b32enc(data)
 
@@ -72,6 +72,7 @@ def reassemble_fragments(labels: list[str]) -> bytes:
 
 
 # ─────────────────────────────────────────────────────── internal helpers ──────
+
 
 def _b32enc(data: bytes) -> str:
     """Lower-case base32hex encoding, no padding."""

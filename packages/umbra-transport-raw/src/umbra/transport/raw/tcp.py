@@ -127,6 +127,7 @@ class _TcpListenerTransport:
 
     async def serve(self, handler: Callable[[TcpTransport], Awaitable[None]]) -> None:  # noqa: F821
         """Serve connections, calling ``handler(TcpTransport)`` for each."""
+
         async def _handle(stream: anyio.abc.ByteStream) -> None:
             transport = TcpTransport()
             transport._stream = stream
@@ -142,7 +143,7 @@ def _parse_address(address: str) -> tuple[str, str]:
         # IPv6: [::1]:9000
         bracket_end = address.index("]")
         host = address[1:bracket_end]
-        rest = address[bracket_end + 1:]
+        rest = address[bracket_end + 1 :]
         port = rest.lstrip(":")
     elif ":" in address:
         host, port = address.rsplit(":", 1)

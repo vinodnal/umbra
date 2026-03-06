@@ -42,8 +42,8 @@ from umbra.common.types import StreamId
 _MUX_HEADER_LEN = 12
 _PROTO_VERSION = 0
 
-_INITIAL_WINDOW = 256 * 1024   # 256 KB receive window per stream
-_MAX_STREAM_ID = 0x7FFF_FFFF   # highest valid stream ID
+_INITIAL_WINDOW = 256 * 1024  # 256 KB receive window per stream
+_MAX_STREAM_ID = 0x7FFF_FFFF  # highest valid stream ID
 
 
 class FrameType(IntEnum):
@@ -61,6 +61,7 @@ class FrameFlag(IntEnum):
 
 
 # ─── Frame ─────────────────────────────────────────────────────────────────────
+
 
 @dataclass
 class MuxFrame:
@@ -110,6 +111,7 @@ class FlagChecker:
 
 
 # ─── Stream ────────────────────────────────────────────────────────────────────
+
 
 class MuxStream:
     """One logical byte stream within a Multiplexer session."""
@@ -188,6 +190,7 @@ class MuxStream:
 
 # ─── Multiplexer ───────────────────────────────────────────────────────────────
 
+
 class Multiplexer:
     """Yamux stream multiplexer over a single transport connection.
 
@@ -209,6 +212,7 @@ class Multiplexer:
 
     def __init__(self, transport: object, is_client: bool) -> None:
         from umbra.core.transport import Transport
+
         self._transport: Transport = transport  # type: ignore[assignment]
         self._is_client = is_client
 
@@ -227,7 +231,7 @@ class Multiplexer:
     async def open_stream(self) -> MuxStream:
         """Open a new logical stream to the remote peer."""
         sid = StreamId(self._next_stream_id)
-        self._next_stream_id += 2   # keep parity (client=odd, server=even)
+        self._next_stream_id += 2  # keep parity (client=odd, server=even)
         stream = MuxStream(sid, self._send_frame)
         self._streams[int(sid)] = stream
 
@@ -329,7 +333,7 @@ class Multiplexer:
 
         stream = self._streams.get(sid)
         if stream is None:
-            return   # Unknown stream — ignore (already closed)
+            return  # Unknown stream — ignore (already closed)
 
         if frame.has_flag(FrameFlag.RST):
             stream._remote_closed()

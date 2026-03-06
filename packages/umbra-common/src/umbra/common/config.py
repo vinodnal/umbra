@@ -21,14 +21,15 @@ from .types import LogLevel, TransportStrategy
 
 # ─── Sub-config models ─────────────────────────────────────────────────────────
 
+
 class LogConfig(BaseModel):
     level: LogLevel = LogLevel.INFO
-    format: str = "console"   # "console" | "json"
-    file: str | None = None   # Write to file if set
+    format: str = "console"  # "console" | "json"
+    file: str | None = None  # Write to file if set
 
 
 class GeneralConfig(BaseModel):
-    mode: str = "client"                  # "client" | "server" | "bridge"
+    mode: str = "client"  # "client" | "server" | "bridge"
     private_key: str = "keys/umbra.key"
     log: LogConfig = Field(default_factory=LogConfig)
 
@@ -46,8 +47,8 @@ class ClientConfig(BaseModel):
     socks_listen: str = "127.0.0.1:1080"
     http_listen: str | None = "127.0.0.1:8080"
     strategy: TransportStrategy = TransportStrategy.FAILOVER
-    reconnect_max_backoff: int = 60       # seconds
-    reconnect_base_delay: float = 1.0     # seconds
+    reconnect_max_backoff: int = 60  # seconds
+    reconnect_base_delay: float = 1.0  # seconds
 
 
 class ServerConfig(BaseModel):
@@ -55,13 +56,13 @@ class ServerConfig(BaseModel):
     allowed_keys_dir: str = "keys/allowed/"
     max_sessions: int = 100
     dns_resolver: str = "https://1.1.1.1/dns-query"
-    max_stream_bandwidth: int = 0         # bytes/sec per stream; 0 = unlimited
+    max_stream_bandwidth: int = 0  # bytes/sec per stream; 0 = unlimited
 
 
 class ApiConfig(BaseModel):
     enabled: bool = True
     listen: str = "127.0.0.1:8081"
-    api_key: str = ""                     # Loaded from UMBRA_API_API_KEY env var
+    api_key: str = ""  # Loaded from UMBRA_API_API_KEY env var
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
 
 
@@ -72,6 +73,7 @@ class MetricsConfig(BaseModel):
 
 # ─── Transport configs ─────────────────────────────────────────────────────────
 
+
 class BaseTransportConfig(BaseModel):
     model_config = ConfigDict(extra="allow")  # Allow transport-specific fields
 
@@ -79,26 +81,26 @@ class BaseTransportConfig(BaseModel):
 
 
 class RawTcpConfig(BaseTransportConfig):
-    address: str = ""                     # "host:port"
+    address: str = ""  # "host:port"
 
 
 class RawTlsConfig(BaseTransportConfig):
     address: str = ""
-    sni: str | None = None                # SNI override (domain fronting)
+    sni: str | None = None  # SNI override (domain fronting)
     alpn: list[str] = Field(default_factory=lambda: ["h2", "http/1.1"])
     ca_cert: str | None = None
     verify: bool = True
 
 
 class RawWsConfig(BaseTransportConfig):
-    address: str = ""                     # "wss://host/path"
+    address: str = ""  # "wss://host/path"
     headers: dict[str, str] = Field(default_factory=dict)
 
 
 class WhatsAppConfig(BaseTransportConfig):
-    phone: str = ""                       # Relay account phone number
+    phone: str = ""  # Relay account phone number
     session_dir: str = "state/whatsapp/"
-    encoding: str = "base65536"           # base65536 | base2048 | base64 | file_attachment
+    encoding: str = "base65536"  # base65536 | base2048 | base64 | file_attachment
     rate_limit: str = "6/minute"
     max_message_size: int = 60_000
     bridge_node_path: str = "node"
@@ -107,7 +109,7 @@ class WhatsAppConfig(BaseTransportConfig):
 
 class MessengerConfig(BaseTransportConfig):
     username: str = ""
-    password: str = ""                    # Prefer UMBRA_TRANSPORT_MESSENGER_PASSWORD env
+    password: str = ""  # Prefer UMBRA_TRANSPORT_MESSENGER_PASSWORD env
     session_dir: str = "state/messenger/"
     encoding: str = "base65536"
     rate_limit: str = "15/minute"
@@ -115,7 +117,7 @@ class MessengerConfig(BaseTransportConfig):
 
 class InstagramConfig(BaseTransportConfig):
     username: str = ""
-    password: str = ""                    # Prefer UMBRA_TRANSPORT_INSTAGRAM_PASSWORD env
+    password: str = ""  # Prefer UMBRA_TRANSPORT_INSTAGRAM_PASSWORD env
     session_dir: str = "state/instagram/"
     encoding: str = "base65536"
     rate_limit: str = "3/minute"
@@ -123,15 +125,15 @@ class InstagramConfig(BaseTransportConfig):
 
 class TwitterConfig(BaseTransportConfig):
     username: str = ""
-    email: str = ""                       # Optional second auth factor
-    password: str = ""                    # Prefer UMBRA_TRANSPORT_TWITTER_PASSWORD env
-    address: str = ""                     # Numeric Twitter/X user ID of the peer/relay account
+    email: str = ""  # Optional second auth factor
+    password: str = ""  # Prefer UMBRA_TRANSPORT_TWITTER_PASSWORD env
+    address: str = ""  # Numeric Twitter/X user ID of the peer/relay account
     session_dir: str = "state/twitter/"
-    encoding: str = "base65536"           # base65536 | base2048 | base64 | file_attachment
-    rate_limit: str = "12/minute"         # ~187 sends/15-min window on twikit
-    poll_interval: float = 2.0            # seconds between DM history polls
-    max_message_size: int = 2400          # bytes (base65536 at 10k chars/DM ≈ 2440 B)
-    recv_timeout: float = 300.0           # seconds before recv() raises
+    encoding: str = "base65536"  # base65536 | base2048 | base64 | file_attachment
+    rate_limit: str = "12/minute"  # ~187 sends/15-min window on twikit
+    poll_interval: float = 2.0  # seconds between DM history polls
+    max_message_size: int = 2400  # bytes (base65536 at 10k chars/DM ≈ 2440 B)
+    recv_timeout: float = 300.0  # seconds before recv() raises
 
 
 class WebRTCConfig(BaseTransportConfig):
@@ -141,13 +143,14 @@ class WebRTCConfig(BaseTransportConfig):
 
 
 class DnsConfig(BaseTransportConfig):
-    domain: str = ""                      # "tunnel.example.com"
-    dns_listen: str = "0.0.0.0:53"       # Server only
+    domain: str = ""  # "tunnel.example.com"
+    dns_listen: str = "0.0.0.0:53"  # Server only
     resolver: str = "8.8.8.8"
-    poll_interval: int = 200              # ms
+    poll_interval: int = 200  # ms
 
 
 # ─── Root config ───────────────────────────────────────────────────────────────
+
 
 class UmbraConfig(BaseModel):
     general: GeneralConfig = Field(default_factory=GeneralConfig)
@@ -165,6 +168,7 @@ class UmbraConfig(BaseModel):
         path = Path(path)
         if not path.exists():
             from .errors import ConfigNotFoundError
+
             raise ConfigNotFoundError(str(path))
 
         with open(path, "rb") as f:
@@ -191,7 +195,7 @@ def _apply_env_overrides(data: dict[str, Any]) -> dict[str, Any]:
     for key, value in os.environ.items():
         if not key.startswith(prefix):
             continue
-        parts = key[len(prefix):].lower().split("_", 1)
+        parts = key[len(prefix) :].lower().split("_", 1)
         if len(parts) == 2:
             section, field_name = parts
             if section not in data:

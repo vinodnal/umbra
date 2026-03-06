@@ -29,7 +29,7 @@ import msgpack  # type: ignore[import-untyped]
 
 from umbra.common.errors import FramingError
 
-_LENGTH_HEADER = 4             # bytes for the frame-length prefix
+_LENGTH_HEADER = 4  # bytes for the frame-length prefix
 _PADDING_BUCKETS = [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]
 _MAX_FRAME = 65536 + _LENGTH_HEADER
 
@@ -101,15 +101,13 @@ class FrameDecoder:
         frame_len = struct.unpack_from(">I", self._buffer, 0)[0]
 
         if frame_len > _MAX_FRAME:
-            raise FramingError(
-                f"Frame length {frame_len} exceeds maximum {_MAX_FRAME}"
-            )
+            raise FramingError(f"Frame length {frame_len} exceeds maximum {_MAX_FRAME}")
 
         total = _LENGTH_HEADER + frame_len
         if len(self._buffer) < total:
             raise StopIteration
 
-        frame_bytes = bytes(self._buffer[_LENGTH_HEADER: total])
+        frame_bytes = bytes(self._buffer[_LENGTH_HEADER:total])
         del self._buffer[:total]
 
         try:
@@ -148,6 +146,6 @@ class FrameDecoder:
         total = _LENGTH_HEADER + frame_len
         if len(self._buffer) < total:
             return None
-        frame_bytes = bytes(self._buffer[_LENGTH_HEADER: total])
+        frame_bytes = bytes(self._buffer[_LENGTH_HEADER:total])
         del self._buffer[:total]
         return frame_bytes

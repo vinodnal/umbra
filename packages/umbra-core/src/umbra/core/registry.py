@@ -30,7 +30,7 @@ class TransportRegistry:
     """
 
     def __init__(self) -> None:
-        self._discovered: dict[str, str] | None = None   # name → entry point value
+        self._discovered: dict[str, str] | None = None  # name → entry point value
         self._loaded: dict[str, type[Any]] = {}
 
     def _discover(self) -> dict[str, str]:
@@ -74,6 +74,7 @@ class TransportRegistry:
             cls = getattr(module, class_name)
         except Exception as exc:
             from umbra.common.errors import TransportError
+
             raise TransportError(
                 f"Failed to load transport {name!r} from {ep_value!r}: {exc}"
             ) from exc

@@ -111,8 +111,7 @@ class BaseTransport(abc.ABC):
     def _ensure_connected(self) -> None:
         if not self.is_connected:
             raise TransportDisconnectedError(
-                f"Transport {self._transport_id!r} is not connected "
-                f"(state: {self._status.value})"
+                f"Transport {self._transport_id!r} is not connected (state: {self._status.value})"
             )
 
     def _on_connected(self) -> None:
@@ -126,12 +125,14 @@ class BaseTransport(abc.ABC):
 
     def _record_sent(self, n: int) -> None:
         import time as _time
+
         self._stats.bytes_sent += n
         self._stats.messages_sent += 1
         self._stats.last_activity = _time.monotonic()
 
     def _record_received(self, n: int) -> None:
         import time as _time
+
         self._stats.bytes_received += n
         self._stats.messages_received += 1
         self._stats.last_activity = _time.monotonic()

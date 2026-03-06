@@ -41,11 +41,12 @@ from umbra.common.utils import key_fingerprint
 
 # ─── Key management ────────────────────────────────────────────────────────────
 
+
 class KeyPair(NamedTuple):
     """An X25519 key pair (private + public raw bytes)."""
 
-    private: bytes    # 32 bytes
-    public: bytes     # 32 bytes
+    private: bytes  # 32 bytes
+    public: bytes  # 32 bytes
 
     @classmethod
     def generate(cls) -> KeyPair:
@@ -99,9 +100,9 @@ def dh(private_bytes: bytes, public_bytes: bytes) -> bytes:
 
 # ─── Noise helpers ─────────────────────────────────────────────────────────────
 
-_NOISE_HASH_LEN = 32          # BLAKE2s output length
+_NOISE_HASH_LEN = 32  # BLAKE2s output length
 _NOISE_PROTOCOL_NAME = b"Noise_IK_25519_ChaChaPoly_BLAKE2s"
-_TAG_LEN = 16                 # ChaCha20-Poly1305 authentication tag
+_TAG_LEN = 16  # ChaCha20-Poly1305 authentication tag
 
 
 def _blake2s(data: bytes) -> bytes:
@@ -115,6 +116,7 @@ def _hkdf(chaining_key: bytes, input_material: bytes) -> tuple[bytes, bytes]:
     # temp = HMAC-HASH(chaining_key, input_material)
     import hashlib
     import hmac
+
     temp = hmac.new(chaining_key, input_material, hashlib.blake2s).digest()
     k1 = hmac.new(temp, b"\x01", hashlib.blake2s).digest()
     k2 = hmac.new(temp, k1 + b"\x02", hashlib.blake2s).digest()
@@ -140,6 +142,7 @@ def _decrypt(key: bytes, nonce: int, ad: bytes, ciphertext: bytes) -> bytes:
 
 # ─── Noise IK state machine ────────────────────────────────────────────────────
 
+
 @dataclass
 class NoiseSession:
     """Symmetric state after a completed Noise IK handshake.
@@ -147,11 +150,11 @@ class NoiseSession:
     Holds the send/receive keys and counters for the data transport phase.
     """
 
-    send_key: bytes        # 32-byte ChaCha20-Poly1305 key for outbound messages
-    recv_key: bytes        # 32-byte key for inbound messages
+    send_key: bytes  # 32-byte ChaCha20-Poly1305 key for outbound messages
+    recv_key: bytes  # 32-byte key for inbound messages
     send_nonce: int = 0
     recv_nonce: int = 0
-    handshake_hash: bytes = field(default_factory=bytes)   # For logging
+    handshake_hash: bytes = field(default_factory=bytes)  # For logging
 
     def encrypt(self, plaintext: bytes) -> bytes:
         """Encrypt a message to the remote party."""
@@ -201,8 +204,8 @@ class HandshakeState:
 
         # Noise symmetric state
         h = _blake2s(_NOISE_PROTOCOL_NAME)
-        self._ck: bytes = h                 # chaining key
-        self._h: bytes = h                  # handshake hash
+        self._ck: bytes = h  # chaining key
+        self._h: bytes = h  # handshake hash
         self._temp_k1: bytes = b""
         self._temp_k2: bytes = b""
         self._temp_k3: bytes = b""
@@ -233,7 +236,7 @@ class HandshakeState:
 
     def _mix_key(self, input_key_material: bytes) -> None:
         self._ck, temp_k = _hkdf(self._ck, input_key_material)
-        self._temp_k = temp_k   # will be used as cipher key
+        self._temp_k = temp_k  # will be used as cipher key
 
     def write_message(self, payload: bytes = b"") -> bytes:
         """Produce the next handshake message."""
@@ -282,7 +285,7 @@ class HandshakeState:
         offset = 0
 
         # e
-        re_pub = data[offset: offset + 32]
+        re_pub = data[offset : offset + 32]
         offset += 32
         self._remote_ephemeral_public = re_pub
         self._mix_hash(re_pub)
@@ -293,7 +296,7 @@ class HandshakeState:
 
         # s (decrypt initiator static key)
         s_ct_len = 32 + _TAG_LEN
-        s_ct = data[offset: offset + s_ct_len]
+        s_ct = data[offset : offset + s_ct_len]
         offset += s_ct_len
         rs_pub = _decrypt(self._temp_k, 0, self._h, s_ct)  # type: ignore[attr-defined]
         self._remote_static_public_received = rs_pub
@@ -341,7 +344,7 @@ class HandshakeState:
         offset = 0
 
         # e
-        re_pub = data[offset: offset + 32]
+        re_pub = data[offset : offset + 32]
         offset += 32
         self._remote_ephemeral_public = re_pub
         self._mix_hash(re_pub)

@@ -14,6 +14,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 # ─── Token bucket rate limiter (sync + async) ──────────────────────────────────
 
+
 class TokenBucket:
     """Thread-safe token bucket rate limiter.
 
@@ -47,9 +48,17 @@ class TokenBucket:
         count = int(parts[0].strip())
         unit = parts[1].strip().lower()
         multipliers = {
-            "s": 1, "sec": 1, "second": 1, "seconds": 1,
-            "min": 60, "minute": 60, "minutes": 60,
-            "h": 3600, "hr": 3600, "hour": 3600, "hours": 3600,
+            "s": 1,
+            "sec": 1,
+            "second": 1,
+            "seconds": 1,
+            "min": 60,
+            "minute": 60,
+            "minutes": 60,
+            "h": 3600,
+            "hr": 3600,
+            "hour": 3600,
+            "hours": 3600,
         }
         if unit not in multipliers:
             raise ValueError(f"Unknown rate unit: {unit!r}")
@@ -85,6 +94,7 @@ class TokenBucket:
 
 
 # ─── Retry decorator ───────────────────────────────────────────────────────────
+
 
 async def retry_async(
     fn: Callable[..., Any],
@@ -123,6 +133,7 @@ async def retry_async(
 
 # ─── Byte formatting ───────────────────────────────────────────────────────────
 
+
 def format_bytes(n: int) -> str:
     """Format a byte count as a human-readable string.
 
@@ -156,11 +167,13 @@ def format_duration(seconds: float) -> str:
 
 # ─── Key fingerprint ───────────────────────────────────────────────────────────
 
+
 def key_fingerprint(public_key_bytes: bytes) -> str:
     """Return a short hex fingerprint for a public key.
 
     Returns the first 8 bytes of SHA-256(key) as a hex string (16 chars).
     """
     import hashlib
+
     digest = hashlib.sha256(public_key_bytes).hexdigest()
     return digest[:16]

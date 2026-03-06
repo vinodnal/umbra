@@ -33,6 +33,7 @@ _SIGNALING_URL = f"http://127.0.0.1:{_SIG_PORT}"
 
 # ─── Answerer helper ─────────────────────────────────────────────────────────
 
+
 async def _run_answerer(
     signaling_url: str,
     data_received: asyncio.Queue[bytes],
@@ -40,10 +41,13 @@ async def _run_answerer(
     echo: bool = True,
 ) -> None:
     """WebRTC answerer: waits for an offer, creates an answer, echoes data back."""
-    async with aiohttp.ClientSession() as session, session.get(
-        f"{signaling_url}/wait",
-        timeout=aiohttp.ClientTimeout(total=30.0),
-    ) as resp:
+    async with (
+        aiohttp.ClientSession() as session,
+        session.get(
+            f"{signaling_url}/wait",
+            timeout=aiohttp.ClientTimeout(total=30.0),
+        ) as resp,
+    ):
         offer_data: dict[str, Any] = await resp.json()
 
     peer_id: str = offer_data["peer_id"]
@@ -82,6 +86,7 @@ async def _run_answerer(
 
 # ─── Fixture ─────────────────────────────────────────────────────────────────
 
+
 @pytest.fixture()
 async def signaling_server() -> AsyncGenerator[WebRTCSignalingServer, None]:  # noqa: F821
 
@@ -94,6 +99,7 @@ async def signaling_server() -> AsyncGenerator[WebRTCSignalingServer, None]:  # 
 
 
 # ─── Tests ────────────────────────────────────────────────────────────────────
+
 
 @pytest.mark.integration
 async def test_webrtc_signaling_server_starts(

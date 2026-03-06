@@ -44,8 +44,7 @@ class InstagramTransport(BaseTransport):
 
     async def connect(self, address: str, **kwargs: object) -> None:
         raise TransportError(
-            "InstagramTransport is not yet implemented. "
-            "See docs/ARCHITECTURE.md §12."
+            "InstagramTransport is not yet implemented. See docs/ARCHITECTURE.md §12."
         )
 
     async def send(self, data: bytes) -> None:

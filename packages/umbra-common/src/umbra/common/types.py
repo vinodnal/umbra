@@ -17,15 +17,16 @@ KeyFingerprint = NewType("KeyFingerprint", str)
 
 # ─── Enums ─────────────────────────────────────────────────────────────────────
 
+
 class TransportStatus(str, Enum):
     """Lifecycle state of a transport connection."""
 
     IDLE = "idle"
     CONNECTING = "connecting"
     CONNECTED = "connected"
-    DEGRADED = "degraded"       # Connected but experiencing issues
+    DEGRADED = "degraded"  # Connected but experiencing issues
     DISCONNECTED = "disconnected"
-    BANNED = "banned"           # Social media account banned
+    BANNED = "banned"  # Social media account banned
 
 
 class TunnelState(str, Enum):
@@ -41,8 +42,8 @@ class TunnelState(str, Enum):
 class TransportStrategy(str, Enum):
     """Strategy for selecting among multiple configured transports."""
 
-    FAILOVER = "failover"           # Use primary; fall back on failure
-    ROUND_ROBIN = "round-robin"     # Distribute connections across transports
+    FAILOVER = "failover"  # Use primary; fall back on failure
+    ROUND_ROBIN = "round-robin"  # Distribute connections across transports
     LOWEST_LATENCY = "lowest-latency"  # Always use the fastest transport
 
 
@@ -56,6 +57,7 @@ class LogLevel(str, Enum):
 
 # ─── Stats dataclasses ─────────────────────────────────────────────────────────
 
+
 @dataclass
 class TransportStats:
     """Runtime statistics for a single transport instance."""
@@ -67,8 +69,8 @@ class TransportStats:
     messages_sent: int = 0
     messages_received: int = 0
     errors: int = 0
-    latency_ms: float | None = None         # Last measured round-trip latency
-    connected_at: float | None = None       # Unix timestamp
+    latency_ms: float | None = None  # Last measured round-trip latency
+    connected_at: float | None = None  # Unix timestamp
     last_activity: float = field(default_factory=time.monotonic)
 
     @property
@@ -105,7 +107,7 @@ class StreamInfo:
     stream_id: StreamId
     session_id: SessionId
     transport_id: TransportId
-    destination: str        # "host:port"
+    destination: str  # "host:port"
     bytes_sent: int = 0
     bytes_received: int = 0
     opened_at: float = field(default_factory=time.monotonic)

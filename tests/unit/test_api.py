@@ -58,26 +58,20 @@ class TestHealth:
 
 
 class TestAuthentication:
-    def test_protected_endpoint_without_key_returns_401(
-        self, client_with_key: TestClient
-    ) -> None:
+    def test_protected_endpoint_without_key_returns_401(self, client_with_key: TestClient) -> None:
         resp = client_with_key.get("/api/v1/status")
         assert resp.status_code == 401
 
     def test_protected_endpoint_with_wrong_key_returns_401(
         self, client_with_key: TestClient
     ) -> None:
-        resp = client_with_key.get(
-            "/api/v1/status", headers={"X-Api-Key": "wrong-key"}
-        )
+        resp = client_with_key.get("/api/v1/status", headers={"X-Api-Key": "wrong-key"})
         assert resp.status_code == 401
 
     def test_protected_endpoint_with_correct_key_returns_200(
         self, client_with_key: TestClient
     ) -> None:
-        resp = client_with_key.get(
-            "/api/v1/status", headers={"X-Api-Key": "test-secret"}
-        )
+        resp = client_with_key.get("/api/v1/status", headers={"X-Api-Key": "test-secret"})
         assert resp.status_code == 200
 
     def test_no_auth_configured_allows_all(self, client: TestClient) -> None:
@@ -131,9 +125,7 @@ class TestStatsEndpoint:
 
 
 class TestSessionsEndpoint:
-    def test_sessions_without_daemon_returns_empty_list(
-        self, client: TestClient
-    ) -> None:
+    def test_sessions_without_daemon_returns_empty_list(self, client: TestClient) -> None:
         resp = client.get("/api/v1/sessions")
         assert resp.status_code == 200
         assert resp.json() == []

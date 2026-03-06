@@ -12,6 +12,7 @@ import pytest
 
 # ─── AccessControl ─────────────────────────────────────────────────────────────
 
+
 class TestAccessControl:
     def _key(self) -> bytes:
         """Generate a random 32-byte Noise public key."""
@@ -20,6 +21,7 @@ class TestAccessControl:
     def test_open_access_admits_all(self) -> None:
         """When allowed_keys_dir=None, any key is admitted."""
         from umbra.server.access import AccessControl
+
         ac = AccessControl(allowed_keys_dir=None, max_sessions=0)
         key = self._key()
         ac.admit(key)  # should not raise
@@ -27,12 +29,14 @@ class TestAccessControl:
     def test_allowlist_rejects_unknown(self, tmp_path: pytest.TempPathFactory) -> None:
         from umbra.common.errors import AuthError
         from umbra.server.access import AccessControl
+
         ac = AccessControl(allowed_keys_dir=tmp_path, max_sessions=0)  # type: ignore[arg-type]
         with pytest.raises(AuthError, match="Unknown client key"):
             ac.admit(self._key())
 
     def test_allowlist_permits_allowed(self, tmp_path: pytest.TempPathFactory) -> None:
         from umbra.server.access import AccessControl
+
         ac = AccessControl(allowed_keys_dir=tmp_path, max_sessions=0)  # type: ignore[arg-type]
         key = self._key()
         ac.add_key(key)
@@ -41,6 +45,7 @@ class TestAccessControl:
     def test_remove_key_revokes_access(self, tmp_path: pytest.TempPathFactory) -> None:
         from umbra.common.errors import AuthError
         from umbra.server.access import AccessControl
+
         ac = AccessControl(allowed_keys_dir=tmp_path, max_sessions=0)  # type: ignore[arg-type]
         key = self._key()
         ac.add_key(key)
@@ -52,6 +57,7 @@ class TestAccessControl:
     def test_session_cap_enforced(self) -> None:
         from umbra.common.errors import AuthError
         from umbra.server.access import AccessControl
+
         ac = AccessControl(allowed_keys_dir=None, max_sessions=2)
         key1, key2, key3 = self._key(), self._key(), self._key()
         ac.admit(key1)
@@ -63,6 +69,7 @@ class TestAccessControl:
 
     def test_session_cap_releases_after_close(self) -> None:
         from umbra.server.access import AccessControl
+
         ac = AccessControl(allowed_keys_dir=None, max_sessions=1)
         key1, key2 = self._key(), self._key()
         ac.admit(key1)
@@ -72,6 +79,7 @@ class TestAccessControl:
 
     def test_stats_tracking(self) -> None:
         from umbra.server.access import AccessControl
+
         ac = AccessControl(allowed_keys_dir=None, max_sessions=0)
         key = self._key()
         ac.admit(key)
@@ -88,6 +96,7 @@ class TestAccessControl:
         import pathlib
 
         from umbra.server.access import AccessControl
+
         ac = AccessControl(allowed_keys_dir=tmp_path, max_sessions=0)  # type: ignore[arg-type]
         key = self._key()
         ac.add_key(key)
@@ -98,6 +107,7 @@ class TestAccessControl:
 
 # ─── TransportManager ──────────────────────────────────────────────────────────
 
+
 class TestTransportManager:
     def _mock_transport(self, tid: str) -> object:
         """Create a minimal mock transport."""
@@ -106,11 +116,13 @@ class TestTransportManager:
         class MockTransport:
             transport_id = TransportId(tid)
             is_connected = True
+
         return MockTransport()
 
     def test_add_and_select(self) -> None:
         from umbra.client.transport_manager import TransportManager
         from umbra.common.types import TransportStrategy
+
         mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
         t = self._mock_transport("tcp")
         mgr.add(t, priority=0)  # type: ignore[arg-type]
@@ -118,6 +130,7 @@ class TestTransportManager:
     async def test_select_failover(self) -> None:
         from umbra.client.transport_manager import TransportManager
         from umbra.common.types import TransportStrategy
+
         mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
         t1 = self._mock_transport("tcp")
         t2 = self._mock_transport("dns")
@@ -129,6 +142,7 @@ class TestTransportManager:
     async def test_failover_skips_failed(self) -> None:
         from umbra.client.transport_manager import TransportManager
         from umbra.common.types import TransportId, TransportStrategy
+
         mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
         t1 = self._mock_transport("tcp")
         t2 = self._mock_transport("dns")
@@ -144,6 +158,7 @@ class TestTransportManager:
         from umbra.client.transport_manager import TransportManager
         from umbra.common.errors import TransportError
         from umbra.common.types import TransportStrategy
+
         mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
         with pytest.raises(TransportError, match="No transports available"):
             await mgr.select()
@@ -151,6 +166,7 @@ class TestTransportManager:
     def test_status(self) -> None:
         from umbra.client.transport_manager import TransportManager
         from umbra.common.types import TransportStrategy
+
         mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
         mgr.add(self._mock_transport("tcp"), priority=0)  # type: ignore[arg-type]
         mgr.add(self._mock_transport("ws"), priority=5)  # type: ignore[arg-type]
@@ -163,6 +179,7 @@ class TestTransportManager:
     def test_mark_success_resets_failures(self) -> None:
         from umbra.client.transport_manager import TransportHealth, TransportManager
         from umbra.common.types import TransportId, TransportStrategy
+
         mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
         t = self._mock_transport("tcp")
         mgr.add(t, priority=0)  # type: ignore[arg-type]

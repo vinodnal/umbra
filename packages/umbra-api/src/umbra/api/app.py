@@ -19,13 +19,20 @@ Endpoints:
 
 from __future__ import annotations
 
-import logging as _stdlib_logging
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+import logging as _stdlib_logging
 from typing import Any
 
-import anyio
-from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import (
+    BackgroundTasks,
+    Depends,
+    FastAPI,
+    Header,
+    HTTPException,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
@@ -69,7 +76,7 @@ def _make_buffer_proc() -> Any:
             if k not in ("timestamp", "event"):
                 try:
                     entry[k] = str(v)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
         _log_buffer.append(entry)
         if len(_log_buffer) > _MAX_LOGS:
@@ -84,7 +91,7 @@ class _StdlibLogHandler(_stdlib_logging.Handler):
 
     def emit(self, record: _stdlib_logging.LogRecord) -> None:
         entry: dict[str, object] = {
-            "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
+            "timestamp": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
             "level": record.levelname.lower(),
             "message": self.format(record),
             "event": self.format(record),
@@ -122,7 +129,7 @@ def create_app(
             logger_factory=_current.get("logger_factory"),
             cache_logger_on_first_use=False,
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
     # 2. Also capture stdlib logging (uvicorn access/error, fastapi, etc.).
     _handler = _StdlibLogHandler()
@@ -257,8 +264,8 @@ def create_app(
         dependencies=[Depends(check_api_key)],
     )
     async def get_config() -> ConfigResponse:
-        import tomllib
         from pathlib import Path
+        import tomllib
 
         raw = ""
         sections: dict[str, Any] = {}
@@ -270,7 +277,7 @@ def create_app(
                     raw = p.read_text(encoding="utf-8")
                     with p.open("rb") as f:
                         sections = tomllib.load(f)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
                 break
 
@@ -290,8 +297,8 @@ def create_app(
         dependencies=[Depends(check_api_key)],
     )
     async def validate_config() -> ValidateConfigResponse:
-        import tomllib
         from pathlib import Path
+        import tomllib
 
         candidates = ["umbra.toml", str(Path.home() / ".config/umbra/umbra.toml")]
         for candidate in candidates:
@@ -401,6 +408,7 @@ def create_app(
     )
     async def get_transports() -> list[TransportInfoModel]:
         from umbra.core.registry import get_registry
+
         reg = get_registry()
         return [TransportInfoModel(name=name, installed=True) for name in reg.available()]
 
@@ -419,7 +427,8 @@ def create_app(
         level_order = {"debug": 0, "info": 1, "warning": 2, "error": 3, "critical": 4}
         min_level = level_order.get(level.lower(), 1)
         filtered = [
-            e for e in _log_buffer
+            e
+            for e in _log_buffer
             if level_order.get(str(e.get("level", "info")).lower(), 1) >= min_level
         ]
         recent = filtered[-n:]

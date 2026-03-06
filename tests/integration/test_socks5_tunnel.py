@@ -23,6 +23,7 @@ from umbra.transport.raw.tcp import TcpTransport, _TcpListenerTransport
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
+
 async def _run_echo_server(host: str, port: int, ready: anyio.Event) -> None:
     async def echo(stream: anyio.abc.ByteStream) -> None:
         try:
@@ -88,12 +89,7 @@ async def _socks5_handshake(stream: anyio.abc.ByteStream, host: str, port: int) 
     assert auth_choice == b"\x05\x00", f"bad auth choice: {auth_choice!r}"
 
     # Send CONNECT request
-    request = (
-        b"\x05\x01\x00\x03"
-        + bytes([len(host_b)])
-        + host_b
-        + struct.pack("!H", port)
-    )
+    request = b"\x05\x01\x00\x03" + bytes([len(host_b)]) + host_b + struct.pack("!H", port)
     await stream.send(request)
 
     # Receive reply (at least 10 bytes for IPv4 reply)
@@ -102,6 +98,7 @@ async def _socks5_handshake(stream: anyio.abc.ByteStream, host: str, port: int) 
 
 
 # ─── Tests ────────────────────────────────────────────────────────────────────
+
 
 @pytest.mark.integration
 async def test_socks5_single_request() -> None:

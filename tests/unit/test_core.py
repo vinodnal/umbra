@@ -6,6 +6,7 @@ import pytest
 
 # ─── encoding ──────────────────────────────────────────────────────────────────
 
+
 class TestEncoding:
     PAYLOADS = [
         b"",
@@ -19,40 +20,47 @@ class TestEncoding:
     @pytest.mark.parametrize("payload", PAYLOADS)
     def test_base64_roundtrip(self, payload: bytes) -> None:
         from umbra.core.encoding import Base64Encoder
+
         enc = Base64Encoder()
         assert enc.decode(enc.encode(payload)) == payload
 
     @pytest.mark.parametrize("payload", PAYLOADS)
     def test_base65536_roundtrip(self, payload: bytes) -> None:
         from umbra.core.encoding import Base65536Encoder
+
         enc = Base65536Encoder()
         assert enc.decode(enc.encode(payload)) == payload
 
     @pytest.mark.parametrize("payload", PAYLOADS)
     def test_base2048_roundtrip(self, payload: bytes) -> None:
         from umbra.core.encoding import Base2048Encoder
+
         enc = Base2048Encoder()
         assert enc.decode(enc.encode(payload)) == payload
 
     @pytest.mark.parametrize("payload", PAYLOADS)
     def test_file_attachment_roundtrip(self, payload: bytes) -> None:
         from umbra.core.encoding import FileAttachmentEncoder
+
         enc = FileAttachmentEncoder()
         assert enc.decode(enc.encode(payload)) == payload
 
     def test_get_encoder_valid(self) -> None:
         from umbra.core.encoding import get_encoder
+
         for name in ("base64", "base65536", "base2048", "file_attachment"):
             enc = get_encoder(name)
             assert enc.name == name
 
     def test_get_encoder_invalid(self) -> None:
         from umbra.core.encoding import get_encoder
+
         with pytest.raises(KeyError, match="Unknown encoder"):
             get_encoder("nonexistent")
 
     def test_base65536_is_unicode(self) -> None:
         from umbra.core.encoding import Base65536Encoder
+
         enc = Base65536Encoder()
         encoded = enc.encode(b"hello")
         # Should decode to a unicode string without errors
@@ -61,22 +69,26 @@ class TestEncoding:
 
     def test_base65536_odd_length(self) -> None:
         from umbra.core.encoding import Base65536Encoder
+
         enc = Base65536Encoder()
-        payload = b"\xAB"  # single byte (odd length)
+        payload = b"\xab"  # single byte (odd length)
         assert enc.decode(enc.encode(payload)) == payload
 
     def test_file_attachment_bad_magic(self) -> None:
         from umbra.core.encoding import FileAttachmentEncoder
+
         enc = FileAttachmentEncoder()
         with pytest.raises(ValueError, match="magic bytes"):
-            enc.decode(b"\xFF\xD8\xFF\xE0" + b"\x00" * 20)
+            enc.decode(b"\xff\xd8\xff\xe0" + b"\x00" * 20)
 
 
 # ─── framing ───────────────────────────────────────────────────────────────────
 
+
 class TestFraming:
     def test_encode_decode_roundtrip(self) -> None:
         from umbra.core.framing import FrameDecoder, FrameEncoder
+
         enc = FrameEncoder()
         dec = FrameDecoder()
         msg = {"type": "data", "stream_id": 1, "data": b"hello"}
@@ -88,6 +100,7 @@ class TestFraming:
 
     def test_multiple_frames(self) -> None:
         from umbra.core.framing import FrameDecoder, FrameEncoder
+
         enc = FrameEncoder()
         dec = FrameDecoder()
         messages = [{"n": i} for i in range(10)]
@@ -100,6 +113,7 @@ class TestFraming:
 
     def test_partial_feed(self) -> None:
         from umbra.core.framing import FrameDecoder, FrameEncoder
+
         enc = FrameEncoder()
         dec = FrameDecoder()
         frame = enc.encode({"x": 42})
@@ -113,10 +127,12 @@ class TestFraming:
 
     def test_padding_applied(self) -> None:
         from umbra.core.framing import FrameEncoder
+
         enc = FrameEncoder()
         frame = enc.encode({"v": 1})
         # Frame: 4-byte length + padded payload. Length must be a power-of-2 bucket
         import struct
+
         length = struct.unpack_from(">I", frame)[0]
         buckets = [64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]
         assert length in buckets
@@ -124,9 +140,11 @@ class TestFraming:
 
 # ─── crypto ────────────────────────────────────────────────────────────────────
 
+
 class TestCrypto:
     def test_keypair_generate(self) -> None:
         from umbra.core.crypto import KeyPair
+
         kp = KeyPair.generate()
         assert len(kp.public) == 32
         assert len(kp.private) == 32
@@ -134,12 +152,14 @@ class TestCrypto:
 
     def test_keypair_from_private(self) -> None:
         from umbra.core.crypto import KeyPair
+
         kp1 = KeyPair.generate()
         kp2 = KeyPair.from_private_bytes(kp1.private)
         assert kp1.public == kp2.public
 
     def test_keypair_fingerprint(self) -> None:
         from umbra.core.crypto import KeyPair
+
         kp = KeyPair.generate()
         fp = kp.fingerprint
         assert len(fp) == 16
@@ -149,6 +169,7 @@ class TestCrypto:
         import os
 
         from umbra.core.crypto import NoiseSession
+
         k = os.urandom(32)
         s = NoiseSession(send_key=k, recv_key=k)
         plaintext = b"secret message"
@@ -161,6 +182,7 @@ class TestCrypto:
 
     def test_noise_handshake_full(self) -> None:
         from umbra.core.crypto import HandshakeState, KeyPair
+
         init_kp = KeyPair.generate()
         resp_kp = KeyPair.generate()
 
@@ -188,6 +210,7 @@ class TestCrypto:
 
     def test_keypair_save_load(self, tmp_path: pytest.TempPathFactory) -> None:
         from umbra.core.crypto import KeyPair
+
         kp = KeyPair.generate()
         path = tmp_path / "umbra.key"  # type: ignore[operator]
         kp2 = kp.generate_and_save(path)
@@ -196,6 +219,7 @@ class TestCrypto:
 
 
 # ─── registry ──────────────────────────────────────────────────────────────────
+
 
 class TestRegistry:
     def test_register_and_get(self) -> None:

@@ -42,10 +42,11 @@ from umbra.core.transport import BaseTransport
 log = get_logger(__name__)
 
 _TRANSPORT_ID = TransportId("dns")
-_CHUNK_BYTES = 35   # 35 raw bytes → 56 base32hex chars ≤ 63 (DNS label limit)
+_CHUNK_BYTES = 35  # 35 raw bytes → 56 base32hex chars ≤ 63 (DNS label limit)
 
 
 # ──────────────────────────────────────────────────────────────── Encoding helpers ──
+
 
 def _b32enc(data: bytes) -> str:
     """Encode bytes as base32hex (lowercase, no padding)."""
@@ -70,6 +71,7 @@ def _fragment(data: bytes) -> list[str]:
 
 
 # ──────────────────────────────────────────────────────────────── Transport class ──
+
 
 class DnsTransport(BaseTransport):
     """DNS tunnel transport.
@@ -119,8 +121,7 @@ class DnsTransport(BaseTransport):
         """
         if not self._domain:
             raise TransportError(
-                "DnsTransport: 'domain' must be set. "
-                "Example: domain='tunnel.example.com'"
+                "DnsTransport: 'domain' must be set. Example: domain='tunnel.example.com'"
             )
 
         log.info("dns.connecting", resolver=self._resolver_ip, domain=self._domain)
@@ -129,9 +130,7 @@ class DnsTransport(BaseTransport):
 
         # Start background downstream poll
         loop = asyncio.get_event_loop()
-        self._poll_task = loop.create_task(
-            self._poll_loop(), name="dns-downstream-poll"
-        )
+        self._poll_task = loop.create_task(self._poll_loop(), name="dns-downstream-poll")
         log.info("dns.connected", session=self._session)
 
     async def send(self, data: bytes) -> None:
@@ -184,9 +183,7 @@ class DnsTransport(BaseTransport):
         if self.is_connected and self._session:
             try:
                 qname = f"fin.{self._session}.ctrl.{self._domain}"
-                await asyncio.wait_for(
-                    self._query(qname, dns.rdatatype.TXT), timeout=2.0
-                )
+                await asyncio.wait_for(self._query(qname, dns.rdatatype.TXT), timeout=2.0)
             except Exception:
                 pass
 

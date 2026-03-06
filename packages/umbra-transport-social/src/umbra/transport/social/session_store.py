@@ -87,9 +87,7 @@ class SessionStore:
 
     def list_keys(self) -> list[str]:
         """Return all currently stored session keys."""
-        return [
-            p.stem for p in self._root.iterdir() if p.suffix == ".json" and p.is_file()
-        ]
+        return [p.stem for p in self._root.iterdir() if p.suffix == ".json" and p.is_file()]
 
     def exists(self, key: str) -> bool:
         """Return ``True`` if session *key* is stored on disk."""

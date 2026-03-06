@@ -47,9 +47,7 @@ class WhatsAppConfig(BaseTransportConfig):
     bridge_node_path: str = "node"
     """Path to the ``node`` executable."""
 
-    bridge_script: str = (
-        "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
-    )
+    bridge_script: str = "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
     """Path to the compiled Baileys bridge entry point."""
 
     bridge_timeout: float = 30.0
@@ -66,13 +64,11 @@ class WhatsAppConfig(BaseTransportConfig):
     @classmethod
     def validate_rate_limit(cls, v: str) -> str:
         if not _RATE_LIMIT_RE.match(v):
-            raise ValueError(
-                f"rate_limit must be '<int>/second|minute|hour', got {v!r}"
-            )
+            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
         return v
 
 
-__all__ = ["WhatsAppConfig", "TwitterConfig"]
+__all__ = ["TwitterConfig", "WhatsAppConfig"]
 
 
 # ── Twitter/X config ───────────────────────────────────────────────────────────
@@ -136,7 +132,5 @@ class TwitterConfig(BaseTransportConfig):
     @classmethod
     def validate_rate_limit(cls, v: str) -> str:
         if not _RATE_LIMIT_RE.match(v):
-            raise ValueError(
-                f"rate_limit must be '<int>/second|minute|hour', got {v!r}"
-            )
+            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
         return v

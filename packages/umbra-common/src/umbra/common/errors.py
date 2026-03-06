@@ -28,6 +28,7 @@ class UmbraError(Exception):
 
 # ─── Transport errors ──────────────────────────────────────────────────────────
 
+
 class TransportError(UmbraError):
     """Raised when a transport operation fails (connect, send, recv, etc.)."""
 
@@ -72,6 +73,7 @@ class RateLimitError(TransportError):
 
 # ─── Crypto errors ─────────────────────────────────────────────────────────────
 
+
 class CryptoError(UmbraError):
     """Raised for cryptographic failures (bad key, decrypt failure, etc.)."""
 
@@ -92,6 +94,7 @@ class DecryptionError(CryptoError):
 
 # ─── Config errors ─────────────────────────────────────────────────────────────
 
+
 class ConfigError(UmbraError):
     """Raised for configuration problems."""
 
@@ -109,6 +112,7 @@ class ConfigNotFoundError(ConfigError):
 
 
 # ─── Protocol errors ───────────────────────────────────────────────────────────
+
 
 class ProtocolError(UmbraError):
     """Raised for protocol-level violations (unexpected frames, bad state, etc.)."""
@@ -129,6 +133,7 @@ class MultiplexerError(ProtocolError):
 
 
 # ─── Auth errors ───────────────────────────────────────────────────────────────
+
 
 class AuthError(UmbraError):
     """Raised when authentication or authorization fails."""

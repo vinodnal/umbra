@@ -17,6 +17,7 @@ from umbra.transport.raw.tcp import TcpTransport, _TcpListenerTransport
 
 # ─── Echo server helper ────────────────────────────────────────────────────────
 
+
 async def _run_echo_server(host: str, port: int, ready: anyio.Event) -> None:
     """TCP echo server: reflects every received chunk back to the sender."""
 
@@ -36,6 +37,7 @@ async def _run_echo_server(host: str, port: int, ready: anyio.Event) -> None:
 
 
 # ─── Tunnel server helper ──────────────────────────────────────────────────────
+
 
 async def _run_tunnel_server(
     server_key: KeyPair,
@@ -75,6 +77,7 @@ async def _run_tunnel_server(
 
 
 # ─── Tests ────────────────────────────────────────────────────────────────────
+
 
 @pytest.mark.integration
 async def test_noise_handshake_and_single_stream() -> None:
@@ -224,9 +227,7 @@ async def test_two_sequential_clients() -> None:
     echo_ready = anyio.Event()
 
     tunnel_server = TunnelServer(server_key)
-    listener: _TcpListenerTransport = await TcpTransport().listen(
-        f"127.0.0.1:{TUNNEL_PORT}"
-    )
+    listener: _TcpListenerTransport = await TcpTransport().listen(f"127.0.0.1:{TUNNEL_PORT}")
 
     async def handle(transport: TcpTransport) -> None:
         try:
