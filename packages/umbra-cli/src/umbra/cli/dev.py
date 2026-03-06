@@ -357,7 +357,7 @@ def dev_up(
                 stderr=lf,
                 shell=is_windows,
                 # Detach on Windows so it survives the parent shell
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if is_windows else 0,
+                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if is_windows else 0,
             )
 
         state[name] = {"pid": proc.pid, "log": str(log_file.relative_to(root))}
