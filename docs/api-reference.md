@@ -9,16 +9,18 @@ The API ships with two auto-generated interactive UIs built from the OpenAPI sch
 
 | UI | URL (default) | Description |
 |----|--------------|-------------|
-| Swagger UI | `http://127.0.0.1:9090/docs` | Try endpoints directly in the browser |
-| ReDoc | `http://127.0.0.1:9090/redoc` | Clean, readable reference |
-| OpenAPI JSON | `http://127.0.0.1:9090/openapi.json` | Raw schema for codegen |
+| Swagger UI | `http://127.0.0.1:8081/docs` | Try endpoints directly in the browser |
+| ReDoc | `http://127.0.0.1:8081/redoc` | Clean, readable reference |
+| OpenAPI JSON | `http://127.0.0.1:8081/openapi.json` | Raw schema for codegen |
 
 The listen address is configured via `umbra.toml` under `[api] listen`:
 
 ```toml
 [api]
-listen = "127.0.0.1:9090"
+listen = "127.0.0.1:8081"
 ```
+
+> **Note:** The API is embedded directly inside the server and client daemons — it starts automatically when either daemon starts (`api.enabled = true` in config). There is no separate API process.
 
 ---
 
@@ -43,7 +45,7 @@ The `/health` endpoint is **always public** (no key required).
 http://<api.listen>
 ```
 
-Default: `http://127.0.0.1:9090`
+Default: `http://127.0.0.1:8081`
 
 All REST endpoints are prefixed with `/api/v1/`.
 
@@ -262,13 +264,13 @@ Only available when `metrics.enabled = true` in `umbra.toml` and `prometheus_cli
 Real-time event stream. Connect with any WebSocket client:
 
 ```javascript
-const ws = new WebSocket('ws://127.0.0.1:9090/ws/events');
+const ws = new WebSocket('ws://127.0.0.1:8081/ws/events');
 ws.onmessage = (e) => console.log(JSON.parse(e.data));
 ```
 
 **Authentication** — pass the API key as a query parameter:
 ```
-ws://127.0.0.1:9090/ws/events?api_key=<key>
+ws://127.0.0.1:8081/ws/events?api_key=<key>
 ```
 or set it as a cookie / custom header (depending on browser/client support).
 
@@ -325,17 +327,17 @@ All error responses follow a consistent `ErrorResponse` schema:
 
 ```bash
 # Health check (no auth)
-curl http://127.0.0.1:9090/health
+curl http://127.0.0.1:8081/health
 
 # Tunnel status
-curl -H "X-API-Key: secret" http://127.0.0.1:9090/api/v1/status
+curl -H "X-API-Key: secret" http://127.0.0.1:8081/api/v1/status
 
 # Stream logs (last 20 warning+)
 curl -H "X-API-Key: secret" \
-  "http://127.0.0.1:9090/api/v1/logs?n=20&level=warning"
+  "http://127.0.0.1:8081/api/v1/logs?n=20&level=warning"
 
 # Graceful stop
-curl -X POST -H "X-API-Key: secret" http://127.0.0.1:9090/api/v1/stop
+curl -X POST -H "X-API-Key: secret" http://127.0.0.1:8081/api/v1/stop
 ```
 
 ### Python `httpx`
@@ -344,7 +346,7 @@ curl -X POST -H "X-API-Key: secret" http://127.0.0.1:9090/api/v1/stop
 import httpx
 
 client = httpx.Client(
-    base_url="http://127.0.0.1:9090",
+    base_url="http://127.0.0.1:8081",
     headers={"X-API-Key": "secret"},
 )
 
@@ -369,7 +371,7 @@ Relevant `umbra.toml` settings:
 ```toml
 [api]
 # Address to listen on
-listen = "127.0.0.1:9090"
+listen = "127.0.0.1:8081"
 
 # Required header value for all /api/v1/* endpoints (empty = no auth)
 api_key = "change-me-in-production"

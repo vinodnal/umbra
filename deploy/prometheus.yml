@@ -9,5 +9,5 @@ scrape_configs:
 
   - job_name: "umbra-api"
     static_configs:
-      - targets: ["api:8081"]
+      - targets: ["server:8081"]   # API is embedded in the server daemon
     metrics_path: "/metrics"

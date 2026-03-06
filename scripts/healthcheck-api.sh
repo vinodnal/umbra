@@ -15,7 +15,7 @@ set -euo pipefail
 
 HOST="${UMBRA_API_HOST:-${1:-127.0.0.1}}"
 PORT="${UMBRA_API_PORT:-${2:-8081}}"
-URL="http://${HOST}:${PORT}/api/v1/health"
+URL="http://${HOST}:${PORT}/health"
 TIMEOUT=5
 
 # Build curl auth header if API key is set

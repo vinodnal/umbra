@@ -114,8 +114,31 @@ class ServerDaemon:
 
         log.info("server.listening", transport=transport_name, addr=self._config.server.listen)
 
-        async with listener:
-            await listener.serve(self._handle_connection)
+        async with anyio.create_task_group() as tg:
+            if self._config.api.enabled:
+                tg.start_soon(self._run_api)
+            async with listener:
+                await listener.serve(self._handle_connection)
+
+    async def _run_api(self) -> None:
+        """Start the embedded API server with a reference to this daemon."""
+        import uvicorn
+
+        from umbra.api.app import create_app
+
+        api_app = create_app(config=self._config, daemon=self)
+        host, _, port_str = self._config.api.listen.rpartition(":")
+        server = uvicorn.Server(
+            uvicorn.Config(
+                api_app,
+                host=host or "127.0.0.1",
+                port=int(port_str),
+                log_level="warning",
+                access_log=False,
+            )
+        )
+        log.info("api.starting", listen=self._config.api.listen)
+        await server.serve()
 
     async def _handle_connection(self, transport: object) -> None:
         """Handle one inbound transport connection."""

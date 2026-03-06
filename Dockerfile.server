@@ -33,4 +33,10 @@ USER umbra
 # State and key directories
 RUN mkdir -p keys/ state/
 
+EXPOSE 9000
+EXPOSE 8081
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=4)" || exit 1
+
 ENTRYPOINT ["umbra-server"]

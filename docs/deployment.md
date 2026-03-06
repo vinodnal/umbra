@@ -14,7 +14,7 @@ cp umbra.example.toml umbra.toml   # edit to taste
 docker compose up -d
 ```
 
-The compose file starts six containers: `umbra-server`, `umbra-api`, `umbra-web`,
+The compose file starts five containers: `server` (tunnel + embedded REST API), `umbra-web`,
 `prometheus`, `grafana`, and a `caddy` reverse proxy for TLS termination.
 
 ---
@@ -28,21 +28,18 @@ automatically by Docker Compose.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `UMBRA_SERVER_HOST` | `0.0.0.0` | Bind address for the tunnel server |
-| `UMBRA_SERVER_PORT` | `7777` | Tunnel server port |
-| `UMBRA_SERVER_SECRET_KEY` | *(required)* | Hex-encoded Noise IK secret key |
-| `UMBRA_SERVER_PUBLIC_KEY` | *(required)* | Hex-encoded Noise IK public key |
-| `UMBRA_LOG_LEVEL` | `info` | `debug` / `info` / `warning` / `error` |
-| `UMBRA_LOG_FORMAT` | `json` | `json` or `pretty` (dev) |
+| `UMBRA_GENERAL_MODE` | `server` | Operating mode (`client` or `server`) |
+| `UMBRA_GENERAL_PRIVATE_KEY` | `keys/umbra.key` | Path to Noise IK private key file |
+| `UMBRA_GENERAL_LOG__LEVEL` | `info` | `debug` / `info` / `warning` / `error` |
+| `UMBRA_GENERAL_LOG__FORMAT` | `json` | `json` or `console` |
 
 ### API
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `UMBRA_API_HOST` | `0.0.0.0` | API bind address |
-| `UMBRA_API_PORT` | `8080` | API port |
-| `UMBRA_API_SECRET` | *(required)* | Shared secret for API auth |
-| `UMBRA_API_CORS_ORIGINS` | `http://localhost:3000` | Allowed CORS origins |
+| `UMBRA_API_LISTEN` | `127.0.0.1:8081` | API bind address — set to `0.0.0.0:8081` in Docker |
+| `UMBRA_API_API_KEY` | *(empty)* | Required header value for all `/api/v1/*` endpoints |
+| `UMBRA_API_CORS_ORIGINS` | `http://localhost:3000` | Allowed CORS origins for the web dashboard |
 
 ### DNS Transport
 
@@ -73,30 +70,31 @@ automatically by Docker Compose.
 ### Generate server keys
 
 ```bash
-docker run --rm umbra-server umbra keygen
-# Outputs:
-#   secret_key = "aabbcc..."
-#   public_key = "ddeeff..."
+# One-time setup — generates keys/server.key and prints the public key
+uv run python scripts/dev_setup.py
+
+# Or generate manually:
+uv run umbra keys generate --output keys/server.key
 ```
 
-Copy the values into `UMBRA_SERVER_SECRET_KEY` and `UMBRA_SERVER_PUBLIC_KEY`.
-
-Distribute the **public key** to clients.  The secret key must never leave the
-server.
+The server loads the key from the path set in `[general] private_key` (default `keys/umbra.key`). 
+Distribute the **public key** fingerprint to clients. The private key file must never leave the server.
 
 ### Client configuration
 
 ```toml
 # umbra.toml (client side)
-[client]
-listen = "127.0.0.1:1080"   # SOCKS5 proxy
+[general]
+mode = "client"
+private_key = "keys/client.key"
 
-[client.server]
-address = "your-server.example.com:7777"
-public_key = "ddeeff..."    # server's public key
+[client]
+server_public_key = "base64:<server-public-key-b64>"
+socks_listen      = "127.0.0.1:1080"
 
 [transport.raw-tcp]
-# (no extra config needed for raw TCP)
+enabled = true
+address = "your-server.example.com:9000"
 ```
 
 ---
@@ -120,7 +118,7 @@ Edit `deploy/Caddyfile`:
 
 ```
 api.example.com {
-  reverse_proxy umbra-api:8080
+  reverse_proxy server:8081
 }
 
 app.example.com {
@@ -151,7 +149,7 @@ app.example.com {
 
 ## Prometheus & Grafana
 
-Prometheus scrapes `/metrics` from `umbra-server` and `umbra-api` every 15 s.
+Prometheus scrapes `/metrics` from `server` (port 9100 for daemon metrics, port 8081 for API metrics) every 15 s.
 Grafana is pre-provisioned with the "Umbra Overview" dashboard.
 
 - Prometheus: http://your-host:9090
@@ -193,11 +191,10 @@ Review `CHANGELOG.md` before upgrading across minor versions.
 
 ```bash
 # Service logs
-docker compose logs -f umbra-server
-docker compose logs -f umbra-api
+docker compose logs -f server
 
 # Structured JSON logs → pipe through jq
-docker compose logs umbra-server | jq .
+docker compose logs server | jq .
 ```
 
 Structured fields included in every log line: `timestamp`, `level`, `service`,

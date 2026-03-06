@@ -1,7 +1,7 @@
 # Umbra — Architecture & Design Guide
 
 > **Version:** 0.1.0-alpha  
-> **Last Updated:** March 5, 2026  
+> **Last Updated:** March 6, 2026  
 > **Status:** Pre-implementation
 
 ---
@@ -160,14 +160,13 @@ Umbra is designed for scenarios where **any internet access is better than no ac
 ┌──────────────────────────────────────────────────────────────┐
 │                    Docker Compose Stack                       │
 │                                                              │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  │
-│  │ umbra-server │  │ umbra-api   │  │ umbra-web           │  │
-│  │ (Python)     │  │ (FastAPI)   │  │ (Next.js + Nginx)   │  │
-│  │ :9000        │  │ :8081       │  │ :3000               │  │
-│  └──────┬───────┘  └──────┬──────┘  └─────────────────────┘  │
-│         │                 │                                   │
-│         └────────┬────────┘                                   │
-│                  ▼                                            │
+│  ┌────────────────────────────┐  ┌─────────────────────────┐ │
+│  │ server (Python)            │  │ umbra-web               │ │
+│  │ tunnel :9000               │  │ (Next.js + Nginx) :3000 │ │
+│  │ REST API :8081 (embedded)  │  └─────────────────────────┘ │
+│  │ metrics  :9100             │                              │
+│  └──────────────┬─────────────┘                              │
+│                 ▼                                            │
 │  ┌──────────────────────────┐  ┌────────────────────────┐    │
 │  │ Prometheus               │  │ Grafana                │    │
 │  │ :9090                    │  │ :3001                   │    │
@@ -269,11 +268,11 @@ The project is organized as a **uv workspace monorepo** with 11 sub-packages und
 ### Package Dependency Graph
 
 ```
-umbra-web (Next.js) ───HTTP──▶ umbra-api
+umbra-web (Next.js) ───HTTP──▶ server/:8081  (API embedded in daemon)
                                   │
 umbra-cli ──────────────────────▶ umbra-common
                                   │
-umbra-api ──────────────────────▶ umbra-common
+umbra-api (library) ────────────▶ umbra-common
                                   │
 umbra-client ───────────────────▶ umbra-core
 umbra-server ───────────────────▶ umbra-core
@@ -656,7 +655,7 @@ priority = 3  # Last resort
 **Server modes:**
 1. **Standalone:** Direct deployment on a VPS. Listens on configured ports.
 2. **PT Server:** Launched by Tor as a pluggable transport server process. Communicates via Tor's PT IPC protocol.
-3. **Bridge:** Combined with `umbra-api` for remote management.
+3. **Bridge:** Embedded REST API (`umbra-api` library) enables remote management.
 
 ---
 
@@ -719,7 +718,7 @@ $ umbra status
 
 #### `umbra-api` — REST API & WebSocket Events
 
-**Purpose:** Programmatic management interface. The web dashboard and CLI both communicate through this API. Built with FastAPI for auto-generated OpenAPI docs and WebSocket support.
+**Purpose:** Programmatic management interface, implemented as a library (`umbra.api`) that is **embedded inside the server and client daemons** at startup (not a separate process). The daemon passes itself to `create_app(daemon=self)` so the API always has a live reference and can report real state. The web dashboard and CLI both communicate through this API. Built with FastAPI for auto-generated OpenAPI docs and WebSocket support.
 
 **Endpoints:**
 
@@ -739,7 +738,7 @@ $ umbra status
 | `GET` | `/api/v1/keys` | List authorized public keys |
 | `POST` | `/api/v1/keys` | Add a new authorized key |
 | `DELETE` | `/api/v1/keys/{fingerprint}` | Remove an authorized key |
-| `GET` | `/api/v1/health` | Health check (for Docker/load balancers) |
+| `GET` | `/health` | Health check (for Docker/load balancers) |
 | `GET` | `/api/v1/metrics` | Prometheus metrics endpoint |
 | `WS` | `/api/v1/events` | WebSocket stream of real-time events |
 
@@ -1291,19 +1290,20 @@ Pattern: `UMBRA_<SECTION>_<KEY>` with nesting separated by `_`.
        │                   │                   │
        └───────────────────┼───────────────────┘
                            ▼
-                    ┌─────────────┐
-                    │  umbra-api  │
-                    │  (FastAPI)  │
-                    │  :8081      │
-                    └──────┬──────┘
-                           │
-                    ┌──────▼──────┐
-                    │ umbra-server│
-                    │ / client    │
-                    └─────────────┘
+          ┌────────────────────────────────┐
+          │  server / client daemon        │
+          │                                │
+          │  ┌──────────────────────────┐  │
+          │  │  umbra-api (FastAPI)      │  │
+          │  │  embedded · :8081        │  │
+          │  └──────────────────────────┘  │
+          │  ┌──────────────────────────┐  │
+          │  │  tunnel / SOCKS5 logic   │  │
+          │  └──────────────────────────┘  │
+          └────────────────────────────────┘
 ```
 
-All management goes through `umbra-api`. The CLI and web dashboard are both just API clients. This means:
+All management goes through the embedded API. The CLI and web dashboard are both just API clients. This means:
 - Any action possible in the web UI is also possible via CLI or curl.
 - Third-party tools can integrate via the REST API.
 - The server/client can run headlessly with only the API.
@@ -1359,8 +1359,7 @@ ENTRYPOINT ["python", "-m", "umbra.server"]
 
 | Service | Image | Ports | Purpose |
 |---------|-------|-------|---------|
-| `umbra-server` | `umbra/server` | 9000 (tunnel) | Tunnel relay |
-| `umbra-api` | `umbra/api` | 8081 | REST API |
+| `server` | `umbra/server` | 9000 (tunnel), 8081 (API), 9100 (metrics) | Tunnel relay + embedded REST API |
 | `umbra-web` | `umbra/web` | 3000 | Web dashboard |
 | `prometheus` | `prom/prometheus` | 9090 | Metrics collection |
 | `grafana` | `grafana/grafana` | 3001 | Dashboards |

@@ -81,7 +81,29 @@ class ClientDaemon:
         self._stats.state = TunnelState.STARTING
 
         async with anyio.create_task_group() as tg:
+            if self._config.api.enabled:
+                tg.start_soon(self._run_api)
             tg.start_soon(self._connect_loop)
+
+    async def _run_api(self) -> None:
+        """Start the embedded API server with a reference to this daemon."""
+        import uvicorn
+
+        from umbra.api.app import create_app
+
+        api_app = create_app(config=self._config, daemon=self)
+        host, _, port_str = self._config.api.listen.rpartition(":")
+        server = uvicorn.Server(
+            uvicorn.Config(
+                api_app,
+                host=host or "127.0.0.1",
+                port=int(port_str),
+                log_level="warning",
+                access_log=False,
+            )
+        )
+        log.info("api.starting", listen=self._config.api.listen)
+        await server.serve()
 
     async def _connect_loop(self) -> None:
         """Connection loop with exponential backoff on failure."""

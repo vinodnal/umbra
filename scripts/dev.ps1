@@ -54,16 +54,18 @@ if ($Only -in @("client","all")) {
     Start-DevWindow "umbra-client" "uv run umbra start --config config\dev-client.toml"
 }
 
-if ($Only -in @("api","all")) {
-    Write-Host "[api]    Starting on :8081 ..." -ForegroundColor Green
+if ($Only -eq "api") {
+    Write-Host "[api]    Starting standalone API on :8081 ..." -ForegroundColor Green
     Start-DevWindow "umbra-api" "uv run uvicorn umbra.api.app:app --reload --port 8081 --reload-dir packages"
 }
+# Note: when running "all", the API is embedded inside the server/client daemons
+# (daemon=self is passed to create_app), so no separate API process is needed.
 
 Write-Host ""
 Write-Host "Dev stack started. Endpoints:" -ForegroundColor Cyan
 Write-Host "  Tunnel server  :9000  (raw-tcp)"
 Write-Host "  SOCKS5 proxy   127.0.0.1:1080"
 Write-Host "  HTTP proxy     127.0.0.1:8080"
-Write-Host "  REST API       http://127.0.0.1:8081/docs"
+Write-Host "  REST API       http://127.0.0.1:8081/docs  (embedded in server)"
 Write-Host ""
 Write-Host "Stop with: .\scripts\dev.ps1 -Stop"

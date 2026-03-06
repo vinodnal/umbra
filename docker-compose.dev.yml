@@ -9,6 +9,7 @@ services:
     restart: unless-stopped
     ports:
       - "9000:9000"
+      - "8081:8081"         # embedded REST API
       - "9100:9100"
     volumes:
       - ./packages:/app/packages   # live mount for hot-reload
@@ -18,28 +19,9 @@ services:
     environment:
       - UMBRA_GENERAL_MODE=server
       - UMBRA_GENERAL_LOG__FORMAT=console
-    command: ["uv", "run", "umbra-server"]
-    networks:
-      - umbra
-
-  api:
-    build:
-      context: .
-      dockerfile: Dockerfile.api
-      target: builder
-    image: umbra-api:dev
-    restart: unless-stopped
-    ports:
-      - "8081:8081"
-    volumes:
-      - ./packages:/app/packages
-      - ./umbra.toml:/app/umbra.toml
-      - ./keys:/app/keys
-    environment:
+      - UMBRA_API_LISTEN=0.0.0.0:8081
       - UMBRA_API_API_KEY=dev-key
-    command: ["uv", "run", "umbra-api", "--reload"]
-    depends_on:
-      - server
+    command: ["uv", "run", "umbra-server"]
     networks:
       - umbra
 

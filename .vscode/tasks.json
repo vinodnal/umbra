@@ -86,7 +86,7 @@
     // ── Compound: full dev stack ─────────────────────────────────────────────
     {
       "label": "Umbra: Dev Stack",
-      "dependsOn": ["Umbra: Server", "Umbra: Client", "Umbra: API"],
+      "dependsOn": ["Umbra: Server", "Umbra: Client"],
       "dependsOrder": "parallel",
       "group": {
         "kind": "build",
