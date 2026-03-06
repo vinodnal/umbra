@@ -351,15 +351,20 @@ def dev_up(
 
         with open(log_file, "a", encoding="utf-8") as lf:
             lf.write(f"\n{'=' * 60}\nStarted at {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'=' * 60}\n")
+            # On Windows use shell=True so .cmd wrappers (pnpm, etc.) resolve.
+            # shell=True requires a string argument on Windows.
+            is_windows = platform.system() == "Windows"
+            cmd_arg: list[str] | str = (
+                subprocess.list2cmdline(cfg["cmd"]) if is_windows else cfg["cmd"]
+            )
             proc = subprocess.Popen(
-                cfg["cmd"],
+                cmd_arg,
                 cwd=root,
                 stdout=lf,
                 stderr=lf,
+                shell=is_windows,
                 # Detach on Windows so it survives the parent shell
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP
-                if platform.system() == "Windows"
-                else 0,
+                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if is_windows else 0,
             )
 
         state[name] = {"pid": proc.pid, "log": str(log_file.relative_to(root))}

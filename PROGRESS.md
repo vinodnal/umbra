@@ -203,6 +203,7 @@
 | 8.8 | `status` command (via API) | ✅ | Rich table + `version` + `logs` commands |
 | 8.9 | Rich output formatting (tables, colors) | ✅ | Rich panels, tables, status indicators |
 | 8.10 | Unit tests for CLI commands | ✅ | test_cli.py: config/keys/transports/status |
+| 8.11 | `umbra dev` subcommand group | ✅ | setup/up/down/ps/logs/test/lint/typecheck/build/doctor |
 
 ---
 
@@ -271,7 +272,7 @@
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 12.1 | `docs/development.md` — Developer setup guide | ✅ | |
+| 12.1 | `docs/development.md` — Developer setup guide | ✅ | Updated for unified `umbra dev` CLI |
 | 12.2 | `docs/deployment.md` — Production deployment guide | ✅ | |
 | 12.3 | `docs/transports/` — Per-transport docs | ✅ | README + tcp/tls/ws/webrtc/dns/whatsapp.md |
 | 12.4 | `docs/configuration.md` — Config reference | ✅ | All sections + env vars + security notes |
@@ -312,6 +313,7 @@
 | 2026-03-05 | Implement Tor PT 2.1 spec | Instant interop with Tor ecosystem |
 | 2026-03-05 | Root pyproject.toml `[tool.uv.sources]` with workspace refs | `uv sync` now installs all workspace members via dev dep group |
 | 2026-03-05 | Frame decoder uses `msgpack.Unpacker` not `unpackb` | `unpackb` raises ExtraData on bucket-padded frames; Unpacker handles trailing bytes |
+| 2026-03-06 | Unified `umbra dev` subcommand group | Replaces scripts/dev.ps1 + scripts/dev_setup.py; handles setup/start/stop/logs/test/lint/build from one entry point |
 
 ---
 

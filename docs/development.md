@@ -107,13 +107,18 @@ docker compose -f docker-compose.dev.yml up
 ## Running Tests
 
 ```bash
-# All unit tests (fast, no network)
+umbra dev test                        # all tests
+umbra dev test --unit                 # unit tests only (fast, no network)
+umbra dev test --integration          # integration tests (in-process server)
+umbra dev test --verbose              # verbose pytest output
+umbra dev test -- --cov=packages --cov-report=html   # with coverage report
+```
+
+Raw equivalents:
+
+```bash
 uv run pytest tests/unit/ -v
-
-# Integration tests (spins up in-process server)
 uv run pytest tests/integration/ -v
-
-# All tests with coverage report
 uv run pytest tests/ --cov=packages --cov-report=html
 ```
 
@@ -125,14 +130,53 @@ uv run pytest tests/ --cov=packages --cov-report=html
 ## Linting & Formatting
 
 ```bash
-uv run ruff check .           # lint
-uv run ruff check --fix .     # lint + auto-fix
-uv run ruff format .          # format (replaces black)
-uv run mypy --strict packages/ # type check
+umbra dev lint                        # ruff check + ruff format --check
+umbra dev lint --fix                  # auto-fix all issues
 ```
 
-Ruff and mypy configs live in `ruff.toml` and `pyproject.toml` respectively.
-CI requires zero lint errors and zero mypy errors.
+Raw equivalents:
+
+```bash
+uv run ruff check .
+uv run ruff check --fix .
+uv run ruff format .
+```
+
+Ruff config lives in `ruff.toml`. CI requires zero lint errors.
+
+---
+
+## Type Checking
+
+```bash
+umbra dev typecheck                   # mypy (Python) + tsc (TypeScript)
+umbra dev typecheck --python          # mypy only
+umbra dev typecheck --ts              # tsc only
+```
+
+Raw equivalents:
+
+```bash
+uv run mypy --strict packages/
+pnpm --filter umbra-web type-check
+```
+
+---
+
+## Full `umbra dev` Command Reference
+
+| Command | Description |
+|---------|-------------|
+| `umbra dev doctor` | Check all tools and key/config files |
+| `umbra dev setup [--force]` | Generate keys, register allowed keys, patch dev configs |
+| `umbra dev up [--component ...] [--no-setup]` | Start background dev processes |
+| `umbra dev down [--component ...]` | Stop tracked processes |
+| `umbra dev ps` | Show PID / status / port for each component |
+| `umbra dev logs <component> [-f] [-n N]` | Tail component log file |
+| `umbra dev test [--unit] [--integration] [-v]` | Run pytest |
+| `umbra dev lint [--fix]` | ruff check + format |
+| `umbra dev typecheck [--python] [--ts]` | mypy + tsc |
+| `umbra dev build [--python] [--web] [--prod]` | uv sync + pnpm install |
 
 ---
 
@@ -149,7 +193,7 @@ umbra/
 │   ├── umbra-transport-social/# WhatsApp, Messenger, Instagram
 │   ├── umbra-transport-webrtc/# WebRTC data channel
 │   ├── umbra-transport-dns/   # DNS tunneling
-│   ├── umbra-cli/             # CLI (typer + rich)
+│   ├── umbra-cli/             # CLI (typer + rich)  ← umbra dev lives here
 │   ├── umbra-api/             # FastAPI REST + WebSocket events
 │   └── umbra-web/             # Next.js dashboard
 ├── tests/
@@ -158,6 +202,8 @@ umbra/
 ├── config/                    # Dev configs (dev-server.toml, dev-client.toml)
 ├── deploy/                    # Docker, Prometheus, Grafana configs
 ├── docs/                      # Documentation
+├── .umbra-dev.json            # Runtime: tracked process PIDs (auto-generated)
+├── .umbra-dev-logs/           # Runtime: per-component log files (auto-generated)
 └── PROGRESS.md                # Phase tracker
 ```
 
@@ -219,7 +265,11 @@ class MyProtoTransport(BaseTransport):
 ### 3. Register in the workspace
 
 Add the package to `pyproject.toml` (root) workspace members (handled automatically
-by `packages/*` glob) then run `uv sync`.
+by the `packages/*` glob), then run:
+
+```bash
+umbra dev build --python
+```
 
 ### 4. Write tests
 
@@ -264,7 +314,8 @@ print(kp.private.hex())   # keep secret
 Keys can also be generated via the CLI:
 
 ```bash
-uv run umbra keys generate
+umbra keys generate
+umbra keys show keys/umbra.key
 ```
 
 ---
