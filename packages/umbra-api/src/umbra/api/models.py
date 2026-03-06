@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel
 
 
@@ -58,6 +60,7 @@ class LogEntry(BaseModel):
     level: str = "info"
     message: str
     event: str = ""
+    logger: str = ""
     extra: dict[str, object] = {}
 
 
@@ -78,8 +81,16 @@ class OkResponse(BaseModel):
 
 class KeyInfoResponse(BaseModel):
     public_key: str
+    public_key_b64: str = ""
     fingerprint: str
-    b64: str
+    key_type: str = "X25519"
+    allowed_clients: list[str] = []
+    b64: str = ""  # deprecated alias for public_key_b64
+
+
+class ValidateConfigResponse(BaseModel):
+    valid: bool
+    message: str = ""
 
 
 class ConfigResponse(BaseModel):
@@ -87,3 +98,5 @@ class ConfigResponse(BaseModel):
     socks_listen: str | None = None
     server_listen: str | None = None
     transports: list[str] = []
+    raw: str = ""
+    sections: dict[str, Any] = {}

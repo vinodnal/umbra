@@ -56,6 +56,7 @@ class ServerDaemon:
         self._stats = TunnelStats(state=TunnelState.STOPPED)
         self._tunnel_server = TunnelServer(local_key, allowed_keys)
         self._active_transport_id: str = ""
+        self._cancel_scope: anyio.CancelScope | None = None
 
     @classmethod
     def from_config(cls, config: UmbraConfig) -> ServerDaemon:
@@ -87,6 +88,13 @@ class ServerDaemon:
                 existing.bytes_sent = self._stats.bytes_sent
                 existing.bytes_received = self._stats.bytes_received
         return self._stats
+
+    async def close(self) -> None:
+        """Cancel the running daemon task group, triggering a clean shutdown."""
+        log.info("server.stopping")
+        self._stats.state = TunnelState.STOPPED
+        if self._cancel_scope is not None:
+            self._cancel_scope.cancel()
 
     @property
     def public_key(self) -> bytes:
@@ -138,6 +146,7 @@ class ServerDaemon:
         log.info("server.listening", transport=transport_name, addr=self._config.server.listen)
 
         async with anyio.create_task_group() as tg:
+            self._cancel_scope = tg.cancel_scope
             if self._config.api.enabled:
                 tg.start_soon(self._run_api)
             async with listener:
@@ -191,6 +200,7 @@ class ServerDaemon:
 
         try:
             async with anyio.create_task_group() as tg:
+                session.cancel_scope = tg.cancel_scope
                 tg.start_soon(session_conn.run)
                 tg.start_soon(self._serve_session, session_conn, session.session_id)
         except Exception as exc:

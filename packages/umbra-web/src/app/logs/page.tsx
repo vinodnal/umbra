@@ -56,7 +56,7 @@ export default function LogsPage() {
 
   const exportLogs = () => {
     const text = logs
-      .map((l) => `[${l.timestamp}] [${l.level.toUpperCase()}] ${l.source ?? ''} ${l.message}`)
+      .map((l) => `[${l.timestamp}] [${l.level.toUpperCase()}] ${l.source ?? l.logger ?? ''} ${l.message}`)
       .join('\n');
     const blob = new Blob([text], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
@@ -162,9 +162,9 @@ export default function LogsPage() {
                             {log.level}
                           </Badge>
                         </td>
-                        {log.source && (
+                        {(log.source ?? log.logger) && (
                           <td className="whitespace-nowrap py-1 pr-3 text-umbra-400/80">
-                            {log.source}
+                            {log.source ?? log.logger}
                           </td>
                         )}
                         <td className={cn('py-1 pr-4', style.text)}>{log.message}</td>

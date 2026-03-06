@@ -61,6 +61,7 @@ export interface LogEntry {
   timestamp: string;
   level: string;
   source?: string;
+  logger?: string;
   message: string;
   event: string;
   extra: Record<string, unknown>;
@@ -79,15 +80,21 @@ export interface Stats {
 }
 
 export interface Config {
+  mode: string;
+  socks_listen: string | null;
+  server_listen: string | null;
+  transports: string[];
   raw: string;
   sections: Record<string, Record<string, unknown>>;
 }
 
 export interface PublicKeyInfo {
+  public_key: string;
   public_key_b64: string;
   fingerprint: string;
   key_type: string;
   allowed_clients: string[];
+  b64: string;
 }
 
 // ── API methods ──────────────────────────────────────────────────────────────
@@ -105,10 +112,16 @@ export const api = {
     return Array.isArray(res) ? res : (res.logs ?? []);
   },
   config: () => apiFetch<Config>('/config'),
-  validateConfig: () => apiFetch<{ valid: boolean; message?: string }>('/config/validate', { method: 'POST' }),
+  validateConfig: () =>
+    apiFetch<{ valid: boolean; message?: string }>('/config/validate', { method: 'POST' }),
   publicKey: () => apiFetch<PublicKeyInfo>('/keys/public'),
-  stop: () => apiFetch<{ ok: boolean; message: string }>('/stop', { method: 'POST' }),
   start: () => apiFetch<{ ok: boolean; message: string }>('/start', { method: 'POST' }),
+  stop: () => apiFetch<{ ok: boolean; message: string }>('/stop', { method: 'POST' }),
+  disconnectSession: (sessionId: string) =>
+    apiFetch<{ ok: boolean; message: string }>(
+      `/sessions/${encodeURIComponent(sessionId)}/disconnect`,
+      { method: 'POST' },
+    ),
   health: () => fetch('/api/umbra/../health').then((r) => r.json() as Promise<Record<string, unknown>>),
 };
 

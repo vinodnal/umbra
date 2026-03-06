@@ -1,23 +1,31 @@
 """FastAPI REST API and WebSocket event server for Umbra.
 
 Endpoints:
-    GET  /api/v1/status          — tunnel state & stats
-    GET  /api/v1/sessions        — active sessions
-    POST /api/v1/stop            — initiate graceful shutdown
-    GET  /api/v1/config          — current running config
-    GET  /api/v1/keys/public     — server public key
-    WS   /ws/events              — real-time event stream (JSON lines)
-    GET  /health                 — liveness check
-    GET  /metrics                — Prometheus text format (if enabled)
+    GET  /api/v1/status                        — tunnel state & stats
+    GET  /api/v1/sessions                      — active sessions
+    POST /api/v1/sessions/{id}/disconnect      — force-disconnect a session
+    POST /api/v1/start                         — request daemon start
+    POST /api/v1/stop                          — initiate graceful shutdown
+    GET  /api/v1/config                        — current running config (raw TOML + parsed)
+    POST /api/v1/config/validate               — validate umbra.toml on disk
+    GET  /api/v1/keys/public                   — server public key
+    GET  /api/v1/logs                          — recent log entries (ring buffer)
+    GET  /api/v1/stats                         — detailed stats
+    GET  /api/v1/transports                    — installed transports
+    WS   /ws/events                            — real-time event stream (JSON lines)
+    GET  /health                               — liveness check
+    GET  /metrics                              — Prometheus text format (if enabled)
 """
 
 from __future__ import annotations
 
+import logging as _stdlib_logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from typing import Any
 
 import anyio
-from fastapi import Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
@@ -36,9 +44,55 @@ from .models import (
     TransportInfoModel,
     TransportStatusModel,
     TunnelStatusResponse,
+    ValidateConfigResponse,
 )
 
 log = get_logger(__name__)
+
+# ── In-memory log ring buffer ─────────────────────────────────────────────────
+
+_log_buffer: list[dict[str, object]] = []
+_MAX_LOGS = 1_000
+
+
+def _make_buffer_proc() -> Any:
+    """Return a structlog processor that appends entries to *_log_buffer*."""
+
+    def _proc(logger: object, method: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+        entry: dict[str, object] = {
+            "timestamp": str(event_dict.get("timestamp", "")),
+            "level": method,
+            "message": str(event_dict.get("event", "")),
+            "event": str(event_dict.get("event", "")),
+        }
+        for k, v in event_dict.items():
+            if k not in ("timestamp", "event"):
+                try:
+                    entry[k] = str(v)
+                except Exception:  # noqa: BLE001
+                    pass
+        _log_buffer.append(entry)
+        if len(_log_buffer) > _MAX_LOGS:
+            del _log_buffer[0]
+        return event_dict
+
+    return _proc
+
+
+class _StdlibLogHandler(_stdlib_logging.Handler):
+    """Stdlib logging handler that feeds uvicorn/fastapi logs into *_log_buffer*."""
+
+    def emit(self, record: _stdlib_logging.LogRecord) -> None:
+        entry: dict[str, object] = {
+            "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
+            "level": record.levelname.lower(),
+            "message": self.format(record),
+            "event": self.format(record),
+            "logger": record.name,
+        }
+        _log_buffer.append(entry)
+        if len(_log_buffer) > _MAX_LOGS:
+            del _log_buffer[0]
 
 
 def create_app(
@@ -53,9 +107,32 @@ def create_app(
     """
     cfg = config or UmbraConfig.default()
 
+    # ── Install log capture ────────────────────────────────────────────────────
+    # 1. Inject a structlog processor that writes to the ring buffer.
+    try:
+        import structlog as _structlog
+
+        _current = _structlog.get_config()
+        _procs = list(_current.get("processors", []))
+        _procs.insert(max(0, len(_procs) - 1), _make_buffer_proc())
+        _structlog.configure(
+            processors=_procs,
+            wrapper_class=_current.get("wrapper_class"),
+            context_class=_current.get("context_class", dict),
+            logger_factory=_current.get("logger_factory"),
+            cache_logger_on_first_use=False,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+    # 2. Also capture stdlib logging (uvicorn access/error, fastapi, etc.).
+    _handler = _StdlibLogHandler()
+    _handler.setLevel(_stdlib_logging.DEBUG)
+    if not any(isinstance(h, _StdlibLogHandler) for h in _stdlib_logging.root.handlers):
+        _stdlib_logging.root.addHandler(_handler)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):  # type: ignore[misc]
-        log.info("api.started", listen=cfg.api.listen)
+        log.info("api.started", listen=cfg.api.listen, mode=cfg.general.mode)
         yield
         log.info("api.stopped")
 
@@ -125,7 +202,7 @@ def create_app(
             transports=transports_list,
         )
 
-    # ── Sessions (server only) ─────────────────────────────────────────────────
+    # ── Sessions ──────────────────────────────────────────────────────────────
 
     @app.get(
         "/api/v1/sessions",
@@ -150,6 +227,27 @@ def create_app(
             for s in daemon._sessions.all()
         ]
 
+    @app.post(
+        "/api/v1/sessions/{session_id}/disconnect",
+        response_model=OkResponse,
+        tags=["tunnel"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def disconnect_session(
+        session_id: str,
+        background_tasks: BackgroundTasks,
+    ) -> OkResponse:
+        if daemon is None or not hasattr(daemon, "_sessions"):
+            raise HTTPException(status_code=404, detail="Session not found")
+        sess_store = daemon._sessions
+        session = sess_store.get(session_id) if hasattr(sess_store, "get") else None  # type: ignore[arg-type]
+        if session is None:
+            raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found")
+        # Schedule cancellation after the response is sent so the client receives 200.
+        background_tasks.add_task(session.close)
+        log.info("api.session_disconnected", session_id=session_id)
+        return OkResponse(message=f"Session {session_id} disconnected")
+
     # ── Config ────────────────────────────────────────────────────────────────
 
     @app.get(
@@ -159,12 +257,54 @@ def create_app(
         dependencies=[Depends(check_api_key)],
     )
     async def get_config() -> ConfigResponse:
+        import tomllib
+        from pathlib import Path
+
+        raw = ""
+        sections: dict[str, Any] = {}
+        candidates = ["umbra.toml", str(Path.home() / ".config/umbra/umbra.toml")]
+        for candidate in candidates:
+            p = Path(candidate)
+            if p.exists():
+                try:
+                    raw = p.read_text(encoding="utf-8")
+                    with p.open("rb") as f:
+                        sections = tomllib.load(f)
+                except Exception:  # noqa: BLE001
+                    pass
+                break
+
         return ConfigResponse(
             mode=cfg.general.mode,
             socks_listen=cfg.client.socks_listen,
             server_listen=cfg.server.listen,
             transports=list(cfg.transport.keys()),
+            raw=raw,
+            sections=sections,
         )
+
+    @app.post(
+        "/api/v1/config/validate",
+        response_model=ValidateConfigResponse,
+        tags=["config"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def validate_config() -> ValidateConfigResponse:
+        import tomllib
+        from pathlib import Path
+
+        candidates = ["umbra.toml", str(Path.home() / ".config/umbra/umbra.toml")]
+        for candidate in candidates:
+            p = Path(candidate)
+            if p.exists():
+                try:
+                    with p.open("rb") as f:
+                        data = tomllib.load(f)
+                    UmbraConfig.model_validate(data)
+                    return ValidateConfigResponse(valid=True, message="Configuration is valid ✓")
+                except Exception as exc:
+                    return ValidateConfigResponse(valid=False, message=str(exc))
+        return ValidateConfigResponse(valid=False, message="No umbra.toml found")
 
     # ── Keys ──────────────────────────────────────────────────────────────────
 
@@ -178,16 +318,40 @@ def create_app(
         if daemon is None or not hasattr(daemon, "public_key"):
             raise HTTPException(status_code=404, detail="Server not running")
         import base64
+        from pathlib import Path
 
         from umbra.common.utils import key_fingerprint
+
         pk = daemon.public_key
+        b64_str = f"base64:{base64.b64encode(pk).decode()}"
+
+        allowed_clients: list[str] = []
+        keys_dir = Path(cfg.server.allowed_keys_dir)
+        if keys_dir.exists():
+            allowed_clients = [p.stem for p in sorted(keys_dir.glob("*.pub"))]
+
         return KeyInfoResponse(
             public_key=pk.hex(),
+            public_key_b64=b64_str,
             fingerprint=key_fingerprint(pk),
-            b64=f"base64:{base64.b64encode(pk).decode()}",
+            key_type="X25519",
+            allowed_clients=allowed_clients,
+            b64=b64_str,
         )
 
-    # ── Stop ──────────────────────────────────────────────────────────────────
+    # ── Start / Stop ──────────────────────────────────────────────────────────
+
+    @app.post(
+        "/api/v1/start",
+        response_model=OkResponse,
+        tags=["tunnel"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def start_daemon() -> OkResponse:
+        log.info("api.start_requested")
+        if daemon is not None:
+            return OkResponse(message="Daemon is already running")
+        return OkResponse(message="Start the umbra daemon process to connect")
 
     @app.post(
         "/api/v1/stop",
@@ -195,10 +359,12 @@ def create_app(
         tags=["tunnel"],
         dependencies=[Depends(check_api_key)],
     )
-    async def stop_daemon() -> OkResponse:
+    async def stop_daemon(background_tasks: BackgroundTasks) -> OkResponse:
         log.info("api.stop_requested")
         if daemon and hasattr(daemon, "close"):
-            anyio.from_thread.run_sync(lambda: None)  # trigger cancellation
+            # Schedule after response so the client receives 200 before the
+            # daemon's task group (which includes this uvicorn server) is cancelled.
+            background_tasks.add_task(daemon.close)
         return OkResponse(message="Shutdown initiated")
 
     # ── Stats ──────────────────────────────────────────────────────────────────
@@ -236,15 +402,9 @@ def create_app(
     async def get_transports() -> list[TransportInfoModel]:
         from umbra.core.registry import get_registry
         reg = get_registry()
-        return [
-            TransportInfoModel(name=name, installed=True)
-            for name in reg.available()
-        ]
+        return [TransportInfoModel(name=name, installed=True) for name in reg.available()]
 
     # ── Logs ──────────────────────────────────────────────────────────────────
-
-    # In-memory ring buffer for recent log entries (max 1000)
-    _log_buffer: list[dict[str, object]] = []
 
     @app.get(
         "/api/v1/logs",
@@ -270,6 +430,7 @@ def create_app(
                     level=str(e.get("level", "info")),
                     message=str(e.get("event", e.get("message", ""))),
                     event=str(e.get("event", "")),
+                    logger=str(e.get("logger", e.get("_logger", ""))),
                 )
                 for e in recent
             ],
@@ -280,7 +441,6 @@ def create_app(
 
     if cfg.metrics.enabled:
         try:
-            from fastapi.responses import Response
             from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
             @app.get("/metrics", tags=["monitoring"])
@@ -288,7 +448,7 @@ def create_app(
                 data = generate_latest()
                 return Response(content=data, media_type=CONTENT_TYPE_LATEST)
         except ImportError:
-            pass   # prometheus_client not available — skip
+            pass  # prometheus_client not available — skip
 
     # ── WebSocket events ──────────────────────────────────────────────────────
 

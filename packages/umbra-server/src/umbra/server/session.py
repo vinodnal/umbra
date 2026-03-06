@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 import time
+
+import anyio
 
 from umbra.common.types import KeyFingerprint, SessionId, TransportId
 
@@ -21,9 +24,17 @@ class Session:
     bytes_received: int = 0
     active_streams: int = 0
 
+    # Set by the connection handler so the session can be cancelled remotely.
+    cancel_scope: anyio.CancelScope | None = field(default=None, repr=False, compare=False)
+
     @property
     def uptime(self) -> float:
         return time.time() - self.connected_at
+
+    async def close(self) -> None:
+        """Cancel the session task group, dropping all its streams."""
+        if self.cancel_scope is not None:
+            self.cancel_scope.cancel()
 
 
 class SessionManager:

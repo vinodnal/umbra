@@ -12,6 +12,8 @@ import {
   RefreshCw,
   ShieldCheck,
   Clock,
+  Square,
+  Play,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type TunnelStatus, type Stats } from '@/lib/api';
@@ -38,6 +40,8 @@ export default function DashboardPage() {
   const [error, setError] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const [starting, setStarting] = useState(false);
 
   const refresh = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
@@ -62,6 +66,33 @@ export default function DashboardPage() {
     const timer = setInterval(() => void refresh(), 5000);
     return () => clearInterval(timer);
   }, [refresh]);
+
+  const stopDaemon = async () => {
+    if (!confirm('Send stop signal to the Umbra daemon?')) return;
+    setStopping(true);
+    try {
+      const r = await api.stop();
+      toast.success(r.message ?? 'Stop signal sent');
+      setTimeout(() => void refresh(), 2000);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to stop daemon');
+    } finally {
+      setStopping(false);
+    }
+  };
+
+  const startDaemon = async () => {
+    setStarting(true);
+    try {
+      const r = await api.start();
+      toast.info(r.message ?? 'Start requested');
+      setTimeout(() => void refresh(), 2000);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to start daemon');
+    } finally {
+      setStarting(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -95,6 +126,8 @@ export default function DashboardPage() {
   }
 
   const state = status?.state ?? 'stopped';
+  const isRunning = state === 'running';
+  const isStopped = state === 'stopped' || state === 'failed';
 
   const stateBadgeVariant = (s: string) => {
     switch (s.toLowerCase()) {
@@ -113,7 +146,7 @@ export default function DashboardPage() {
           <h1 className="text-2xl font-bold text-foreground">Dashboard</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">Real-time Umbra tunnel overview</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm">
             <span className={statusDotClass(state)} />
             <span className={`font-medium capitalize ${statusColor(state)}`}>{state}</span>
@@ -127,6 +160,30 @@ export default function DashboardPage() {
               </>
             ) : null}
           </div>
+          {isStopped && (
+            <Button
+              variant="umbra"
+              size="sm"
+              onClick={() => void startDaemon()}
+              disabled={starting}
+              className="gap-1.5"
+            >
+              <Play className="h-3.5 w-3.5" />
+              {starting ? 'Starting…' : 'Start'}
+            </Button>
+          )}
+          {isRunning && (
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => void stopDaemon()}
+              disabled={stopping}
+              className="gap-1.5"
+            >
+              <Square className="h-3.5 w-3.5" />
+              {stopping ? 'Stopping…' : 'Stop'}
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -235,7 +292,7 @@ export default function DashboardPage() {
                     </div>
                     {t.latency_ms !== null && (
                       <div className="shrink-0 text-right text-xs">
-                        <span className="text-amber-400 font-mono">
+                        <span className="font-mono text-amber-400">
                           {t.latency_ms.toFixed(1)}ms
                         </span>
                       </div>
@@ -250,20 +307,27 @@ export default function DashboardPage() {
         {/* System info */}
         <Card>
           <CardHeader className="pb-3">
-            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
               <Cpu className="h-4 w-4 text-umbra-400" />
               System Info
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             {[
-              { label: 'State', value: state, el: (
-                <Badge variant={stateBadgeVariant(state)} className="capitalize text-xs">
-                  {state}
-                </Badge>
-              )},
+              {
+                label: 'State',
+                value: state,
+                el: (
+                  <Badge variant={stateBadgeVariant(state)} className="capitalize text-xs">
+                    {state}
+                  </Badge>
+                ),
+              },
               { label: 'Total Sessions', value: String(stats?.total_sessions ?? 0) },
-              { label: 'Uptime', value: stats?.uptime_seconds ? formatDuration(stats.uptime_seconds) : '—' },
+              {
+                label: 'Uptime',
+                value: stats?.uptime_seconds ? formatDuration(stats.uptime_seconds) : '—',
+              },
               { label: 'Sent (total)', value: stats?.bytes_sent_human ?? '—' },
               { label: 'Received (total)', value: stats?.bytes_received_human ?? '—' },
             ].map(({ label, value, el }) => (

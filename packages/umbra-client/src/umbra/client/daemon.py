@@ -50,6 +50,7 @@ class ClientDaemon:
         self._stats = TunnelStats(state=TunnelState.STOPPED)
         self._active_transport: object | None = None
         self._active_transport_id: str = ""
+        self._cancel_scope: anyio.CancelScope | None = None
 
     @classmethod
     def from_config(cls, config: UmbraConfig) -> ClientDaemon:
@@ -85,6 +86,13 @@ class ClientDaemon:
             self._stats.bytes_received = ts.bytes_received
         return self._stats
 
+    async def close(self) -> None:
+        """Cancel the running daemon task group, triggering a clean shutdown."""
+        log.info("client.stopping")
+        self._stats.state = TunnelState.STOPPED
+        if self._cancel_scope is not None:
+            self._cancel_scope.cancel()
+
     async def run(self) -> None:
         """Start the daemon. Blocks until cancelled."""
         configure_logging(
@@ -96,6 +104,7 @@ class ClientDaemon:
         self._stats.started_at = time.time()
 
         async with anyio.create_task_group() as tg:
+            self._cancel_scope = tg.cancel_scope
             if self._config.api.enabled:
                 tg.start_soon(self._run_api)
             tg.start_soon(self._connect_loop)
