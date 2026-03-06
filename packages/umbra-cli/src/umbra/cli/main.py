@@ -37,6 +37,28 @@ def status(
         raise typer.Exit(1)
 
 
+def _fmt_bytes(n: object) -> str:
+    """Format a byte count into a human-readable string."""
+    try:
+        v = int(n)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return "—"
+    for unit in ("B", "KB", "MB", "GB"):
+        if v < 1024:
+            return f"{v} {unit}" if unit == "B" else f"{v:.1f} {unit}"
+        v //= 1024
+    return f"{v:.1f} TB"
+
+
+def _fmt_latency(ms: object) -> str:
+    if ms is None or ms == "None":
+        return "—"
+    try:
+        return f"{float(ms):.1f} ms"
+    except (TypeError, ValueError):
+        return "—"
+
+
 def _print_status(data: dict) -> None:
     rprint(f"[bold]State:[/bold]  {data.get('state', 'unknown')}")
     rprint(f"[bold]Uptime:[/bold] {data.get('uptime', '—')}")
@@ -48,16 +70,16 @@ def _print_status(data: dict) -> None:
         table = Table(title="Transports")
         table.add_column("Name", style="cyan")
         table.add_column("Status")
-        table.add_column("Sent")
-        table.add_column("Received")
-        table.add_column("Latency")
+        table.add_column("Sent", justify="right")
+        table.add_column("Received", justify="right")
+        table.add_column("Latency", justify="right")
         for t in transports:
             table.add_row(
-                t.get("name", "?"),
-                t.get("status", "?"),
-                t.get("bytes_sent", "0"),
-                t.get("bytes_received", "0"),
-                t.get("latency_ms", "—"),
+                str(t.get("name", "?")),
+                str(t.get("status", "?")),
+                _fmt_bytes(t.get("bytes_sent", 0)),
+                _fmt_bytes(t.get("bytes_received", 0)),
+                _fmt_latency(t.get("latency_ms")),
             )
         console.print(table)
 

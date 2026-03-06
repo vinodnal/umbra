@@ -33,6 +33,8 @@ class StreamHandler:
     def __init__(self, stream: MuxStream, destination: str) -> None:
         self._stream = stream
         self._destination = destination
+        self.bytes_sent: int = 0       # bytes sent into the tunnel (dest → client)
+        self.bytes_received: int = 0   # bytes received from the tunnel (client → dest)
 
     async def run(self) -> None:
         """Connect to destination and relay bytes until either side closes."""
@@ -70,6 +72,7 @@ class StreamHandler:
                 if not data:
                     break
                 await dest.send(data)
+                self.bytes_received += len(data)
         except (anyio.ClosedResourceError, anyio.EndOfStream):
             pass
         finally:
@@ -86,6 +89,7 @@ class StreamHandler:
                 if not data:
                     break
                 await self._stream.send(data)
+                self.bytes_sent += len(data)
         except (anyio.ClosedResourceError, anyio.EndOfStream):
             pass
         finally:

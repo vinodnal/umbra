@@ -12,6 +12,7 @@ Flow for each client connection:
 from __future__ import annotations
 
 import base64
+import time
 from pathlib import Path
 
 import anyio
@@ -19,7 +20,7 @@ import anyio
 from umbra.common.config import UmbraConfig
 from umbra.common.errors import HandshakeError, TransportError
 from umbra.common.logging import configure_logging, get_logger
-from umbra.common.types import KeyFingerprint, TransportId, TunnelState, TunnelStats
+from umbra.common.types import KeyFingerprint, TransportId, TransportStats, TransportStatus, TunnelState, TunnelStats
 from umbra.common.utils import key_fingerprint
 from umbra.core.crypto import KeyPair
 from umbra.core.registry import get_registry
@@ -54,6 +55,7 @@ class ServerDaemon:
         self._sessions = SessionManager(max_sessions=config.server.max_sessions)
         self._stats = TunnelStats(state=TunnelState.STOPPED)
         self._tunnel_server = TunnelServer(local_key, allowed_keys)
+        self._active_transport_id: str = ""
 
     @classmethod
     def from_config(cls, config: UmbraConfig) -> ServerDaemon:
@@ -71,6 +73,19 @@ class ServerDaemon:
 
     @property
     def stats(self) -> TunnelStats:
+        # Sync live session/stream counts and byte totals from SessionManager.
+        sessions = self._sessions.all()
+        self._stats.active_sessions = self._sessions.count
+        self._stats.active_streams = sum(s.active_streams for s in sessions)
+        self._stats.bytes_sent = sum(s.bytes_sent for s in sessions)
+        self._stats.bytes_received = sum(s.bytes_received for s in sessions)
+        # Rebuild transport_stats to reflect accumulated bytes.
+        if self._active_transport_id:
+            tid = TransportId(self._active_transport_id)
+            existing = self._stats.transport_stats.get(tid)
+            if existing is not None:
+                existing.bytes_sent = self._stats.bytes_sent
+                existing.bytes_received = self._stats.bytes_received
         return self._stats
 
     @property
@@ -93,6 +108,7 @@ class ServerDaemon:
             public_key=self._local_key.fingerprint,
         )
         self._stats.state = TunnelState.RUNNING
+        self._stats.started_at = time.time()
 
         registry = get_registry()
         available = registry.available()
@@ -106,6 +122,13 @@ class ServerDaemon:
             and getattr(self._config.transport[name], "enabled", True)
         ]
         transport_name = enabled_in_config[0] if enabled_in_config else available[0]
+        self._active_transport_id = transport_name
+        tid = TransportId(transport_name)
+        self._stats.transport_stats[tid] = TransportStats(
+            transport_id=tid,
+            status=TransportStatus.CONNECTED,
+            connected_at=self._stats.started_at,
+        )
 
         # Start TCP listener
         from umbra.transport.raw.tcp import TcpTransport, _TcpListenerTransport
@@ -194,7 +217,22 @@ class ServerDaemon:
                     session.active_streams += 1
 
                 handler = StreamHandler(mux_stream, destination)
-                tg.start_soon(handler.run)
+
+                async def _run_and_decrement(
+                    h: StreamHandler = handler,
+                    sid: object = session_id,
+                ) -> None:
+                    try:
+                        await h.run()
+                    finally:
+                        s = self._sessions.get(sid)  # type: ignore[arg-type]
+                        if s:
+                            if s.active_streams > 0:
+                                s.active_streams -= 1
+                            s.bytes_sent += h.bytes_sent
+                            s.bytes_received += h.bytes_received
+
+                tg.start_soon(_run_and_decrement)
 
 
 def _load_allowed_keys(keys_dir: str) -> set[bytes]:

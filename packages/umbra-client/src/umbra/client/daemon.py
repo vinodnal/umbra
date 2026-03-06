@@ -11,12 +11,14 @@ The daemon:
 
 from __future__ import annotations
 
+import time
+
 import anyio
 
 from umbra.common.config import UmbraConfig
 from umbra.common.errors import HandshakeError, TransportError
 from umbra.common.logging import configure_logging, get_logger
-from umbra.common.types import TunnelState, TunnelStats
+from umbra.common.types import TransportId, TunnelState, TunnelStats
 from umbra.core.crypto import KeyPair
 from umbra.core.registry import get_registry
 from umbra.core.tunnel import TunnelClient
@@ -46,6 +48,8 @@ class ClientDaemon:
         self._server_public = server_public_key
         self._tunnel: TunnelClient | None = None
         self._stats = TunnelStats(state=TunnelState.STOPPED)
+        self._active_transport: object | None = None
+        self._active_transport_id: str = ""
 
     @classmethod
     def from_config(cls, config: UmbraConfig) -> ClientDaemon:
@@ -69,6 +73,16 @@ class ClientDaemon:
 
     @property
     def stats(self) -> TunnelStats:
+        # Sync active streams from the live mux.
+        if self._tunnel is not None and self._tunnel._mux is not None:
+            self._stats.active_streams = len(self._tunnel._mux._streams)
+        # Sync bytes and transport_stats from the active transport.
+        if self._active_transport is not None and hasattr(self._active_transport, "stats"):
+            ts = self._active_transport.stats
+            tid = TransportId(self._active_transport_id)
+            self._stats.transport_stats = {tid: ts}
+            self._stats.bytes_sent = ts.bytes_sent
+            self._stats.bytes_received = ts.bytes_received
         return self._stats
 
     async def run(self) -> None:
@@ -79,6 +93,7 @@ class ClientDaemon:
         )
         log.info("client.starting", version="0.1.0")
         self._stats.state = TunnelState.STARTING
+        self._stats.started_at = time.time()
 
         async with anyio.create_task_group() as tg:
             if self._config.api.enabled:
@@ -149,6 +164,8 @@ class ClientDaemon:
         transport_name = enabled_in_config[0]
         log.info("client.using_transport", transport=transport_name)
         transport = registry.create(transport_name)
+        self._active_transport_id = transport_name
+        self._active_transport = transport
 
         # Connect transport
         server_addr = self._pick_server_address(transport_name)
