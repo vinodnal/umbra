@@ -59,6 +59,8 @@ out/
 *.key
 *.pem
 !certs/.gitkeep
+# Live dev config — only umbra.toml.example should be committed
+umbra.toml
 
 # ─── Umbra State ─────────────────────────────────────────────
 state/

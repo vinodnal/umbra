@@ -4,13 +4,13 @@
 
 **Umbra** is a modular tunneling system that routes TCP/UDP traffic through unconventional transport layers to bypass internet censorship. It supports social media platforms (WhatsApp, Facebook Messenger, Instagram), WebRTC data channels, DNS tunneling, and classic TCP/TLS as pluggable transports.
 
-[![CI](https://github.com/umbra-project/umbra/actions/workflows/ci.yml/badge.svg)](https://github.com/umbra-project/umbra/actions/workflows/ci.yml)
-[![Docker](https://github.com/umbra-project/umbra/actions/workflows/docker.yml/badge.svg)](https://github.com/umbra-project/umbra/actions/workflows/docker.yml)
+[![CI](https://github.com/vinodnal/umbra/actions/workflows/ci.yml/badge.svg)](https://github.com/vinodnal/umbra/actions/workflows/ci.yml)
+[![Docker](https://github.com/vinodnal/umbra/actions/workflows/docker.yml/badge.svg)](https://github.com/vinodnal/umbra/actions/workflows/docker.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
-[![codecov](https://codecov.io/gh/umbra-project/umbra/branch/main/graph/badge.svg)](https://codecov.io/gh/umbra-project/umbra)
+[![codecov](https://codecov.io/gh/vinodnal/umbra/branch/main/graph/badge.svg)](https://codecov.io/gh/vinodnal/umbra)
 
 ---
 
@@ -76,7 +76,7 @@ umbra start
 ### Docker Compose (full stack)
 
 ```bash
-git clone https://github.com/umbra-project/umbra
+git clone https://github.com/vinodnal/umbra
 cd umbra
 docker compose up
 # Server: :9000 | API: :8081 | Web: :3001 | Grafana: :3000 | Metrics: :9090
