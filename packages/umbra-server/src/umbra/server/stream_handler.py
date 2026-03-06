@@ -119,12 +119,12 @@ class StreamHandler:
             # Normal relay termination conditions — not errors worth logging.
             pass
         except* Exception as exc_group:
-            for exc in exc_group.exceptions:
+            for e in exc_group.exceptions:
                 log.debug(
                     "stream.relay_error",
                     destination=self._destination,
-                    error=str(exc),
-                    exc_type=type(exc).__name__,
+                    error=str(e),
+                    exc_type=type(e).__name__,
                 )
         finally:
             await _close_silent(dest_stream)

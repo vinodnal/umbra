@@ -40,7 +40,7 @@ class WebSocketTransport(BaseTransport):
         self._ws: ws_client.ClientConnection | None = None
         self._recv_buffer = bytearray()
 
-    async def connect(
+    async def connect(  # type: ignore[override]
         self,
         address: str,
         *,
@@ -62,7 +62,7 @@ class WebSocketTransport(BaseTransport):
             self._ws = await ws_client.connect(
                 address,
                 additional_headers=extra_headers,
-                subprotocols=[subprotocol] if subprotocol else None,
+                subprotocols=[subprotocol] if subprotocol else None,  # type: ignore[list-item]
                 open_timeout=15,
                 ping_interval=30,
                 ping_timeout=10,

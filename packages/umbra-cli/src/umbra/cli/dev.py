@@ -9,7 +9,7 @@ import platform
 import signal
 import subprocess
 import time
-from typing import Annotated
+from typing import Annotated, Any
 
 from rich.console import Console
 from rich.table import Table
@@ -75,17 +75,17 @@ def _find_root() -> Path:
     return Path(__file__).parents[5]
 
 
-def _load_state(root: Path) -> dict:
+def _load_state(root: Path) -> dict[str, Any]:
     state_file = root / _DEV_STATE_FILE
     if state_file.exists():
         try:
-            return json.loads(state_file.read_text(encoding="utf-8"))
+            return json.loads(state_file.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
         except json.JSONDecodeError:
             return {}
     return {}
 
 
-def _save_state(root: Path, state: dict) -> None:
+def _save_state(root: Path, state: dict[str, Any]) -> None:
     (root / _DEV_STATE_FILE).write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
@@ -109,7 +109,7 @@ def _kill_pid(pid: int) -> None:
             os.kill(pid, signal.SIGTERM)
             time.sleep(0.5)
             if _pid_alive(pid):
-                os.kill(pid, signal.SIGKILL)
+                os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
     except (ProcessLookupError, OSError):
         pass
 
@@ -145,7 +145,7 @@ def dev_setup(
 
     root = _find_root()
 
-    from umbra.core.crypto import KeyPair  # type: ignore[import]
+    from umbra.core.crypto import KeyPair
 
     keys_dir = root / "keys"
     allowed_dir = keys_dir / "allowed"
@@ -346,8 +346,9 @@ def dev_up(
             # On Windows use shell=True so .cmd wrappers (pnpm, etc.) resolve.
             # shell=True requires a string argument on Windows.
             is_windows = platform.system() == "Windows"
+            cmd_list = list(cfg["cmd"])  # type: ignore[call-overload]
             cmd_arg: list[str] | str = (
-                subprocess.list2cmdline(cfg["cmd"]) if is_windows else cfg["cmd"]
+                subprocess.list2cmdline(cmd_list) if is_windows else cmd_list
             )
             proc = subprocess.Popen(  # noqa: S603
                 cmd_arg,

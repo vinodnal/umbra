@@ -147,14 +147,14 @@ async def _relay(src: anyio.abc.ByteStream, dst: object, label: str) -> None:
             data = await src.receive(65536)
             if not data:
                 break
-            await dst.send(data)  # type: ignore[union-attr]
+            await dst.send(data)  # type: ignore[attr-defined]
 
 
 async def _relay_back(src: object, dst: anyio.abc.ByteStream, label: str) -> None:
     """Copy bytes from tunnel *src* back to anyio *dst* stream."""
     with contextlib.suppress(Exception):
         while True:
-            data = await src.recv(65536)  # type: ignore[union-attr]
+            data = await src.recv(65536)  # type: ignore[attr-defined]
             if not data:
                 break
             await dst.send(data)

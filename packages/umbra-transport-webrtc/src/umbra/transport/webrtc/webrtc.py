@@ -50,8 +50,8 @@ def _imports() -> tuple[Any, Any]:
     global _aiortc, _aiohttp
     if _aiortc is None:
         try:
-            import aiohttp  # type: ignore[import-untyped]
-            import aiortc  # type: ignore[import-untyped]
+            import aiohttp
+            import aiortc
 
             _aiortc = aiortc
             _aiohttp = aiohttp
@@ -139,18 +139,18 @@ class WebRTCTransport(BaseTransport):
 
         channel_open = asyncio.Event()
 
-        @self._channel.on("open")
+        @self._channel.on("open")  # type: ignore[untyped-decorator]
         def _on_open() -> None:
             log.debug("webrtc.channel_open")
             channel_open.set()
 
-        @self._channel.on("message")
+        @self._channel.on("message")  # type: ignore[untyped-decorator]
         def _on_message(msg: bytes | str) -> None:
             data = msg if isinstance(msg, bytes) else msg.encode()
             self._record_received(len(data))
             self._recv_queue.put_nowait(data)
 
-        @self._pc.on("connectionstatechange")
+        @self._pc.on("connectionstatechange")  # type: ignore[untyped-decorator]
         async def _on_state() -> None:
             state = self._pc.connectionState
             log.debug("webrtc.state_change", state=state)

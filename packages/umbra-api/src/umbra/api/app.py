@@ -20,6 +20,7 @@ Endpoints:
 from __future__ import annotations
 
 from contextlib import asynccontextmanager, suppress
+from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 import logging as _stdlib_logging
 from typing import Any
@@ -136,7 +137,7 @@ def create_app(
         _stdlib_logging.root.addHandler(_handler)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):  # type: ignore[misc]  # noqa: ANN202
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         log.info("api.started", listen=cfg.api.listen, mode=cfg.general.mode)
         yield
         log.info("api.stopped")
@@ -267,7 +268,7 @@ def create_app(
         if daemon is None or not hasattr(daemon, "_sessions"):
             raise HTTPException(status_code=404, detail="Session not found")
         sess_store = daemon._sessions
-        session = sess_store.get(session_id) if hasattr(sess_store, "get") else None  # type: ignore[arg-type]
+        session = sess_store.get(session_id) if hasattr(sess_store, "get") else None
         if session is None:
             raise HTTPException(status_code=404, detail=f"Session '{session_id}' not found")
         # Schedule cancellation after the response is sent so the client receives 200.

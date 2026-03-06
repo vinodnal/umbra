@@ -216,7 +216,7 @@ class TwitterTransport(BaseTransport):
     async def _seed_cursor(self) -> None:
         """Fetch the current latest message ID so we don't replay old messages."""
         try:
-            messages = await self._client._get_dm_history(  # type: ignore[attr-defined]
+            messages = await self._client._get_dm_history(
                 self._conversation_id, max_id=None
             )
             msg_list = list(messages) if messages else []
@@ -233,7 +233,7 @@ class TwitterTransport(BaseTransport):
         consecutive_errors = 0
         while self.is_connected:
             try:
-                messages = await self._client._get_dm_history(  # type: ignore[attr-defined]
+                messages = await self._client._get_dm_history(
                     self._conversation_id, max_id=None
                 )
                 new_msgs = self._filter_new(list(messages) if messages else [])

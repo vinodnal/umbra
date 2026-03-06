@@ -30,11 +30,11 @@ import base64
 import contextlib
 import os
 
-import dns.exception  # type: ignore[import-untyped]
-import dns.flags  # type: ignore[import-untyped]
-import dns.message  # type: ignore[import-untyped]
-import dns.query  # type: ignore[import-untyped]
-import dns.rdatatype  # type: ignore[import-untyped]
+import dns.exception
+import dns.flags
+import dns.message
+import dns.query
+import dns.rdatatype
 from umbra.common.errors import ProtocolError, TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -237,7 +237,7 @@ class DnsTransport(BaseTransport):
             except Exception as exc:
                 log.warning("dns.poll_error", error=str(exc))
 
-    async def _ingest_txt_answers(self, resp: dns.message.Message) -> None:  # type: ignore[name-defined]
+    async def _ingest_txt_answers(self, resp: dns.message.Message) -> None:
         """Parse TXT answer records and enqueue downstream data."""
         for rrset in resp.answer:
             if rrset.rdtype != dns.rdatatype.TXT:
@@ -259,11 +259,11 @@ class DnsTransport(BaseTransport):
     async def _query(
         self,
         qname: str,
-        rdtype: int = dns.rdatatype.TXT,  # type: ignore[name-defined]
-    ) -> dns.message.Message:  # type: ignore[name-defined]
+        rdtype: int = dns.rdatatype.TXT,
+    ) -> dns.message.Message:
         """Send a single DNS query directly to the configured resolver."""
-        request = dns.message.make_query(qname, rdtype)
-        request.flags |= dns.flags.RD  # type: ignore[attr-defined]
+        request = dns.message.make_query(qname, rdtype)  # type: ignore[arg-type]
+        request.flags |= dns.flags.RD
 
         loop = asyncio.get_event_loop()
         resp: dns.message.Message = await loop.run_in_executor(

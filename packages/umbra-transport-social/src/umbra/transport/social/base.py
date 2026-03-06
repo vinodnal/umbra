@@ -100,7 +100,8 @@ class SocialTransport(BaseTransport):
         await self._rate_limiter.acquire()
 
         encoded = self._encoder.encode(data)
-        await self._platform_send(encoded)
+        encoded_str = encoded.decode("utf-8") if isinstance(encoded, bytes) else encoded
+        await self._platform_send(encoded_str)
 
     async def recv(self, max_bytes: int = 65535) -> bytes:
         """Block until a message arrives from the platform."""
@@ -132,9 +133,9 @@ class SocialTransport(BaseTransport):
         """
         try:
             if isinstance(raw, str):
-                decoded = self._encoder.decode(raw)
+                decoded = self._encoder.decode(raw.encode("utf-8"))
             else:
-                decoded = self._encoder.decode(raw.decode())
+                decoded = self._encoder.decode(raw)
             if not self._recv_queue.full():
                 self._recv_queue.put_nowait(decoded)
             else:
