@@ -137,8 +137,8 @@ def dev_setup(
 ) -> None:
     """Generate dev key pairs, register allowed keys, and patch dev configs.
 
-    Equivalent to running scripts/dev_setup.py.  Also patches Twitter/X
-    transport credentials when the UMBRA_DEV_TWITTER_* env vars are set.
+    Also patches Twitter/X transport credentials when the
+    UMBRA_DEV_TWITTER_* env vars are set.
     """
     import base64
     import re

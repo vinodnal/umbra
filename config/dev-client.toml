@@ -1,7 +1,7 @@
 # Umbra Dev — Client config
 # Usage: uv run umbra start --config config/dev-client.toml
 #
-# Run `uv run python scripts/dev_setup.py` once to generate keys and fill in
+# Run `uv run umbra dev setup` once to generate keys and fill in
 # server_public_key automatically.
 
 [general]
@@ -11,7 +11,7 @@ log_level = "debug"
 log_format = "console"
 
 [client]
-# Base64-encoded server public key — filled in by scripts/dev_setup.py
+# Base64-encoded server public key — filled in by "umbra dev setup"
 server_public_key = "base64:9GA4WIybmHZTvYyy2o6EQ355fRLbMOUVxqA6GvBUzV4="
 socks_listen = "127.0.0.1:1080"
 http_listen = "127.0.0.1:8080"
@@ -28,9 +28,9 @@ enabled = true
 address = "127.0.0.1:9000"
 
 # ── Twitter/X DM transport ────────────────────────────────────────────────────
-# To enable: fill in credentials below (or run scripts/dev_setup.py with the
+# To enable: fill in credentials below (or run "umbra dev setup" with the
 # UMBRA_DEV_TWITTER_CLIENT_USERNAME / _EMAIL / _PASSWORD / _PEER_ID env vars
-# set — dev_setup.py will patch this file automatically).
+# set — "umbra dev setup" will patch this file automatically).
 #
 # peer_id: numeric Twitter/X user ID of the SERVER relay account.
 #          Get it from the server operator or via:

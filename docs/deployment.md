@@ -70,10 +70,11 @@ automatically by Docker Compose.
 ### Generate server keys
 
 ```bash
-# One-time setup — generates keys/server.key and prints the public key
-uv run python scripts/dev_setup.py
+# One-time setup — generates keys/server.key and keys/client.key,
+# registers the client public key, and patches dev configs:
+uv run umbra dev setup
 
-# Or generate manually:
+# Or generate a key manually:
 uv run umbra keys generate --output keys/server.key
 ```
 

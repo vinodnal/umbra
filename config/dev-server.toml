@@ -33,7 +33,7 @@ enabled = false
 enabled = false
 
 # ── Twitter/X DM transport ────────────────────────────────────────────────────
-# To enable: fill in credentials below (or run scripts/dev_setup.py with the
+# To enable: fill in credentials below (or run "umbra dev setup" with the
 # UMBRA_DEV_TWITTER_SERVER_USERNAME / _EMAIL / _PASSWORD env vars set).
 #
 # The server acts as a relay: it polls its own DM inbox for inbound tunneled

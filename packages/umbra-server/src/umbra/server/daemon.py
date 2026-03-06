@@ -377,7 +377,7 @@ def _load_allowed_keys(keys_dir: str) -> set[bytes]:
     Accepted formats:
     * 32 raw bytes.
     * Base64-encoded 32 bytes (with or without the ``base64:`` prefix written
-      by ``dev_setup.py``).
+      by ``umbra dev setup``).
 
     Invalid or unreadable files are skipped with a warning.
     """
@@ -391,7 +391,7 @@ def _load_allowed_keys(keys_dir: str) -> set[bytes]:
             if len(data) == 32:
                 keys.add(data)
             else:
-                # Try base64 decode — strip optional "base64:" prefix written by dev_setup.py
+                # Try base64 decode — strip optional "base64:" prefix written by umbra dev setup
                 import base64 as _b64
 
                 text = data.strip()
