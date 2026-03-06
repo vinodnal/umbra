@@ -71,6 +71,7 @@ class ClientDaemon:
         self._active_transport: object | None = None
         self._active_transport_id: str = ""
         self._cancel_scope: anyio.CancelScope | None = None
+        self._reconnect_attempts: int = 0
 
     @classmethod
     def from_config(cls, config: UmbraConfig) -> ClientDaemon:
@@ -94,8 +95,28 @@ class ClientDaemon:
         return cls(config, local_key, server_pk)
 
     @property
+    def public_key(self) -> bytes:
+        """This client's Noise IK X25519 public key."""
+        return self._local_key.public
+
+    @property
+    def public_key_b64(self) -> str:
+        import base64
+
+        return base64.b64encode(self._local_key.public).decode()
+
+    @property
+    def trusted_keys(self) -> list[str]:
+        """Human-readable description of the trusted server key for the keys page."""
+        from umbra.common.utils import key_fingerprint
+
+        if self._server_public and any(self._server_public):
+            fp = key_fingerprint(self._server_public)
+            return [f"server ({fp[:16]}…)"]
+        return []
+
+    @property
     def stats(self) -> TunnelStats:
-        # Sync active streams from the live mux.
         if self._tunnel is not None and self._tunnel._mux is not None:
             self._stats.active_streams = len(self._tunnel._mux._streams)
         # Sync bytes and transport_stats from the active transport.
@@ -173,6 +194,7 @@ class ClientDaemon:
             except (TransportError, HandshakeError, OSError) as exc:
                 log.warning("client.reconnecting", error=str(exc), backoff=round(backoff, 2))
                 self._stats.state = TunnelState.RECONNECTING
+                self._reconnect_attempts += 1
                 await anyio.sleep(backoff)
                 # Exponential growth with ±25 % jitter.
                 backoff = min(max_backoff, backoff * 2) * (0.75 + 0.5 * random.random())  # noqa: S311
@@ -180,6 +202,7 @@ class ClientDaemon:
                 # Unexpected error — log and reconnect rather than crashing.
                 log.error("client.unexpected_error", error=str(exc), exc_info=True)
                 self._stats.state = TunnelState.RECONNECTING
+                self._reconnect_attempts += 1
                 await anyio.sleep(backoff)
                 backoff = min(max_backoff, backoff * 2) * (0.75 + 0.5 * random.random())  # noqa: S311
 

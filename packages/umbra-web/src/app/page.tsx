@@ -14,6 +14,10 @@ import {
   Clock,
   Square,
   Play,
+  Globe,
+  RotateCcw,
+  Link2,
+  KeyRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type TunnelStatus, type Stats } from '@/lib/api';
@@ -126,6 +130,7 @@ export default function DashboardPage() {
   }
 
   const state = status?.state ?? 'stopped';
+  const isClient = (status?.mode ?? 'server') === 'client';
   const isRunning = state === 'running';
   const isStopped = state === 'stopped' || state === 'failed';
 
@@ -144,7 +149,9 @@ export default function DashboardPage() {
       <motion.div variants={item} className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Dashboard</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">Real-time Umbra tunnel overview</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            {isClient ? 'Client tunnel status & proxy listeners' : 'Real-time Umbra tunnel overview'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm">
@@ -169,7 +176,7 @@ export default function DashboardPage() {
               className="gap-1.5"
             >
               <Play className="h-3.5 w-3.5" />
-              {starting ? 'Starting…' : 'Start'}
+              {starting ? 'Starting…' : isClient ? 'Reconnect' : 'Start'}
             </Button>
           )}
           {isRunning && (
@@ -199,13 +206,23 @@ export default function DashboardPage() {
 
       {/* Stat cards */}
       <motion.div variants={item} className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <StatCard
-          title="Active Sessions"
-          value={status?.active_sessions ?? 0}
-          sub="authenticated clients"
-          icon={Users}
-          index={0}
-        />
+        {isClient ? (
+          <StatCard
+            title="SOCKS5 Proxy"
+            value={status?.socks_listen ?? '—'}
+            sub="local proxy listen"
+            icon={Globe}
+            index={0}
+          />
+        ) : (
+          <StatCard
+            title="Active Sessions"
+            value={status?.active_sessions ?? 0}
+            sub="authenticated clients"
+            icon={Users}
+            index={0}
+          />
+        )}
         <StatCard
           title="Active Streams"
           value={status?.active_streams ?? 0}
@@ -230,6 +247,51 @@ export default function DashboardPage() {
           index={3}
         />
       </motion.div>
+
+      {/* Client connection info strip */}
+      {isClient && (
+        <motion.div variants={item}>
+          <Card className="border-umbra-500/20 bg-umbra-600/5">
+            <CardContent className="py-4">
+              <div className="flex flex-wrap items-center gap-6 text-xs">
+                {status?.http_listen && (
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <Globe className="h-3.5 w-3.5 text-umbra-400" />
+                    <span className="text-foreground/70">HTTP proxy</span>
+                    <code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-foreground">
+                      {status.http_listen}
+                    </code>
+                  </span>
+                )}
+                <span className="flex items-center gap-1.5 text-muted-foreground">
+                  <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
+                  <span className="text-foreground/70">Reconnects</span>
+                  <span className="font-mono font-semibold text-foreground">
+                    {status?.reconnect_attempts ?? 0}
+                  </span>
+                </span>
+                {status?.server_peer_key_b64 && (
+                  <span className="flex items-center gap-1.5 text-muted-foreground">
+                    <KeyRound className="h-3.5 w-3.5 text-umbra-400" />
+                    <span className="text-foreground/70">Server peer</span>
+                    <code className="max-w-[160px] truncate rounded bg-secondary px-1.5 py-0.5 font-mono text-foreground">
+                      {status.server_peer_key_b64.replace('base64:', '').slice(0, 24)}…
+                    </code>
+                  </span>
+                )}
+                <span className="flex items-center gap-1.5 text-muted-foreground">
+                  <Link2 className="h-3.5 w-3.5 text-umbra-400" />
+                  <span className="text-foreground/70">Tunnel</span>
+                  <span className={`font-semibold capitalize ${
+                    state === 'running' ? 'text-emerald-400' :
+                    state === 'reconnecting' ? 'text-amber-400' : 'text-slate-400'
+                  }`}>{state}</span>
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
 
       {/* Bandwidth chart */}
       <motion.div variants={item}>
@@ -314,16 +376,14 @@ export default function DashboardPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             {[
-              {
-                label: 'State',
-                value: state,
-                el: (
+              { label: 'State', value: state, el: (
                   <Badge variant={stateBadgeVariant(state)} className="capitalize text-xs">
                     {state}
                   </Badge>
                 ),
               },
-              { label: 'Total Sessions', value: String(stats?.total_sessions ?? 0) },
+              ...(!isClient ? [{ label: 'Total Sessions', value: String(stats?.total_sessions ?? 0) }] : []),
+              ...(isClient ? [{ label: 'Reconnects', value: String(status?.reconnect_attempts ?? 0) }] : []),
               {
                 label: 'Uptime',
                 value: stats?.uptime_seconds ? formatDuration(stats.uptime_seconds) : '—',

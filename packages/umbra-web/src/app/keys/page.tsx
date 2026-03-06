@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { useRole } from '@/lib/role-context';
 
 function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
@@ -42,24 +43,44 @@ const item = {
 
 export default function KeysPage() {
   const [keyInfo, setKeyInfo] = useState<PublicKeyInfo | null>(null);
+  const [serverPeerKey, setServerPeerKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const { role } = useRole();
+  const isClient = role === 'client';
 
   useEffect(() => {
-    api
-      .publicKey()
-      .then(setKeyInfo)
-      .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : 'Failed to load key'),
-      )
-      .finally(() => setLoading(false));
-  }, []);
+    const fetches: Promise<void>[] = [
+      api
+        .publicKey()
+        .then(setKeyInfo)
+        .catch((e: unknown) =>
+          setError(e instanceof Error ? e.message : 'Failed to load key'),
+        ),
+    ];
+    // For client mode, also fetch status to get the server peer key
+    if (isClient) {
+      fetches.push(
+        api
+          .status()
+          .then((s) => setServerPeerKey(s.server_peer_key_b64))
+          .catch(() => {/* non-fatal */}),
+      );
+    }
+    Promise.all(fetches).finally(() => setLoading(false));
+  }, [isClient]);
 
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
       <motion.div variants={item}>
-        <h1 className="text-2xl font-bold text-foreground">Keys</h1>
-        <p className="mt-0.5 text-sm text-muted-foreground">Node identity and cryptographic keys</p>
+        <h1 className="text-2xl font-bold text-foreground">
+          {isClient ? 'Peer Identity' : 'Keys'}
+        </h1>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          {isClient
+            ? 'Your client identity and trusted server key'
+            : 'Node identity and cryptographic keys'}
+        </p>
       </motion.div>
 
       {error && (
@@ -83,9 +104,13 @@ export default function KeysPage() {
               <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-sm">
                   <KeyRound className="h-4 w-4 text-umbra-400" />
-                  Public Key
+                  {isClient ? 'My Identity' : 'Public Key'}
                 </CardTitle>
-                <CardDescription>Noise IK / X25519 — share with trusted clients</CardDescription>
+                <CardDescription>
+                  {isClient
+                    ? 'Your Noise IK X25519 client key — share with the server operator'
+                    : 'Noise IK / X25519 — share with trusted clients'}
+                </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex items-start justify-between gap-2 rounded-lg bg-black/40 px-4 py-3">
@@ -96,7 +121,11 @@ export default function KeysPage() {
                 </div>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Badge variant="info" className="text-[10px]">{keyInfo.key_type}</Badge>
-                  <span>This key is the server identity for Noise IK mutual authentication.</span>
+                  <span>
+                    {isClient
+                      ? 'This key is your client identity for Noise IK mutual authentication.'
+                      : 'This key is the server identity for Noise IK mutual authentication.'}
+                  </span>
                 </div>
               </CardContent>
             </Card>
@@ -125,8 +154,34 @@ export default function KeysPage() {
             </motion.div>
           )}
 
-          {/* Allowed clients */}
-          {(keyInfo.allowed_clients?.length ?? 0) > 0 && (
+          {/* Server peer key — client mode only */}
+          {isClient && serverPeerKey && (
+            <motion.div variants={item}>
+              <Card className="border-umbra-500/20">
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-sm">
+                    <ShieldCheck className="h-4 w-4 text-umbra-400" />
+                    Trusted Server
+                  </CardTitle>
+                  <CardDescription>The server public key this client is configured to trust</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex items-start justify-between gap-2 rounded-lg bg-black/40 px-4 py-3">
+                    <code className="flex-1 break-all font-mono text-xs text-foreground/90">
+                      {serverPeerKey}
+                    </code>
+                    <CopyButton text={serverPeerKey} />
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Configured via <code className="rounded bg-secondary px-1 py-0.5 font-mono">client.server_public_key</code> in umbra.toml
+                  </p>
+                </CardContent>
+              </Card>
+            </motion.div>
+          )}
+
+          {/* Allowed clients list — server mode only */}
+          {!isClient && (keyInfo.allowed_clients?.length ?? 0) > 0 && (
             <motion.div variants={item}>
               <Card>
                 <CardHeader className="pb-3">

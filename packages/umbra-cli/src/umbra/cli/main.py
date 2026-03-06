@@ -22,23 +22,38 @@ console = Console()
 err_console = Console(stderr=True, style="bold red")
 
 
+# ─── Helpers ───────────────────────────────────────────────────────────────────
+
+_DEFAULT_SERVER_API = "http://127.0.0.1:8081"
+_DEFAULT_CLIENT_API = "http://127.0.0.1:8082"
+
+
+def _resolve_api_url(api_url: str, role: str) -> str:
+    """Return the effective API URL, auto-picking default port from --role."""
+    if role == "client" and api_url == _DEFAULT_SERVER_API:
+        return _DEFAULT_CLIENT_API
+    return api_url
+
+
 # ─── Status ────────────────────────────────────────────────────────────────────
 
 
 @app.command()
 def status(
     config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
-    api_url: str = typer.Option("http://127.0.0.1:8081", "--api", help="API URL."),
+    api_url: str = typer.Option(_DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."),
+    role: str = typer.Option("", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."),
 ) -> None:
     """Show current tunnel status."""
     import httpx
 
+    url = _resolve_api_url(api_url, role)
     try:
-        r = httpx.get(f"{api_url}/api/v1/status", timeout=5)
+        r = httpx.get(f"{url}/api/v1/status", timeout=5)
         data = r.json()
-        _print_status(data)
+        _print_status(data, url)
     except httpx.ConnectError:
-        err_console.print(f"Cannot connect to API at {api_url}. Is Umbra running?")
+        err_console.print(f"Cannot connect to API at {url}. Is Umbra running?")
         raise typer.Exit(1)
 
 
@@ -64,11 +79,24 @@ def _fmt_latency(ms: object) -> str:
         return "—"
 
 
-def _print_status(data: dict) -> None:
+def _print_status(data: dict, api_url: str = "") -> None:
+    mode = data.get("mode", "server")
+    mode_color = "blue" if mode == "server" else "green"
+    rprint(f"[bold]Mode:[/bold]   [{mode_color}]{mode}[/{mode_color}]")
     rprint(f"[bold]State:[/bold]  {data.get('state', 'unknown')}")
     rprint(f"[bold]Uptime:[/bold] {data.get('uptime', '—')}")
-    rprint(f"[bold]Active sessions:[/bold] {data.get('active_sessions', 0)}")
-    rprint(f"[bold]Active streams:[/bold] {data.get('active_streams', 0)}")
+
+    if mode == "client":
+        rprint(f"[bold]SOCKS5 proxy:[/bold]    {data.get('socks_listen', '—')}")
+        rprint(f"[bold]HTTP proxy:[/bold]      {data.get('http_listen', '—')}")
+        rprint(f"[bold]Reconnects:[/bold]      {data.get('reconnect_attempts', 0)}")
+        spk = data.get("server_peer_key_b64")
+        if spk:
+            rprint(f"[bold]Server peer key:[/bold] {spk[:48]}…")
+    else:
+        rprint(f"[bold]Active sessions:[/bold] {data.get('active_sessions', 0)}")
+
+    rprint(f"[bold]Active streams:[/bold]  {data.get('active_streams', 0)}")
 
     transports = data.get("transports", [])
     if transports:
@@ -87,6 +115,9 @@ def _print_status(data: dict) -> None:
                 _fmt_latency(t.get("latency_ms")),
             )
         console.print(table)
+
+    if api_url:
+        rprint(f"\n[dim]API: {api_url}[/dim]")
 
 
 # ─── Start ─────────────────────────────────────────────────────────────────────
@@ -128,20 +159,22 @@ def start(
 
 @app.command()
 def stop(
-    api_url: str = typer.Option("http://127.0.0.1:8081", "--api", help="API URL."),
+    api_url: str = typer.Option(_DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."),
+    role: str = typer.Option("", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."),
 ) -> None:
     """Stop the running Umbra daemon."""
     import httpx
 
+    url = _resolve_api_url(api_url, role)
     try:
-        r = httpx.post(f"{api_url}/api/v1/stop", timeout=5)
+        r = httpx.post(f"{url}/api/v1/stop", timeout=5)
         if r.status_code == 200:
             console.print("[green]Umbra stopped.[/green]")
         else:
             err_console.print(f"Error: {r.text}")
             raise typer.Exit(1)
     except httpx.ConnectError:
-        err_console.print(f"Cannot connect to API at {api_url}.")
+        err_console.print(f"Cannot connect to API at {url}.")
         raise typer.Exit(1)
 
 
@@ -325,15 +358,17 @@ def version() -> None:
 
 @app.command()
 def logs(
-    api_url: str = typer.Option("http://127.0.0.1:8081", "--api", help="API URL."),
+    api_url: str = typer.Option(_DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."),
+    role: str = typer.Option("", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."),
     lines: int = typer.Option(50, "--lines", "-n", help="Number of recent log lines."),
     level: str = typer.Option("info", "--level", "-l", help="Minimum log level."),
 ) -> None:
     """Show recent logs from the running Umbra daemon."""
     import httpx
 
+    url = _resolve_api_url(api_url, role)
     try:
-        r = httpx.get(f"{api_url}/api/v1/logs", params={"n": lines, "level": level}, timeout=5)
+        r = httpx.get(f"{url}/api/v1/logs", params={"n": lines, "level": level}, timeout=5)
         if r.status_code == 200:
             data = r.json()
             for entry in data.get("logs", []):
@@ -348,7 +383,7 @@ def logs(
             err_console.print(f"API error: {r.status_code} {r.text}")
             raise typer.Exit(1)
     except httpx.ConnectError:
-        err_console.print(f"Cannot connect to API at {api_url}. Is Umbra running?")
+        err_console.print(f"Cannot connect to API at {url}. Is Umbra running?")
         raise typer.Exit(1)
 
 

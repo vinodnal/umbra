@@ -43,7 +43,7 @@ development extras.  A single virtual environment is created at `.venv/`.
 **Step 1 — one-time key & config setup:**
 
 ```bash
-uv run python scripts/dev_setup.py
+uv run umbra dev setup
 ```
 
 Generates `keys/server.key` and `keys/client.key`, registers the client public
@@ -52,27 +52,41 @@ key with the server, and writes the server public key into
 
 **Step 2 — start the whole stack:**
 
-*VS Code:* press `Ctrl+Shift+B` (default build task → **Umbra: Dev Stack**) — opens server, client, and web dashboard each in a dedicated terminal panel (the API server is embedded in each daemon).
-
-*PowerShell:*
-
-```powershell
-.\scripts\dev.ps1             # opens 3 separate windows (server + client + web)
-.\scripts\dev.ps1 -Setup      # run key setup first, then start
-.\scripts\dev.ps1 -Only server  # single component
-.\scripts\dev.ps1 -Only web   # web dashboard only
-.\scripts\dev.ps1 -Only api   # standalone uvicorn (for API-only dev / hot-reload)
-.\scripts\dev.ps1 -Stop       # kill all dev processes
+```bash
+uv run umbra dev up          # start server + client + web in the background
+uv run umbra dev ps          # check running components + ports
+uv run umbra dev down        # stop everything
 ```
 
-*Manual (one process at a time):*
+*VS Code:* press `Ctrl+Shift+B` (default build task → **Umbra: Dev Stack**) — opens server, client, and web dashboard each in a dedicated terminal panel.
+
+### Per-component commands
 
 ```bash
-uv run umbra start --config config/dev-server.toml   # tunnel :9000, API :8081 (embedded)
-uv run umbra start --config config/dev-client.toml   # SOCKS5 :1080, API :8082 (embedded)
+uv run umbra dev up --component server   # start only server
+uv run umbra dev up --component client   # start only client
+uv run umbra dev up --component web      # start only web
+uv run umbra dev logs server             # tail server logs
+uv run umbra dev logs client -f          # follow client logs
+uv run umbra dev logs web -n 100         # last 100 web lines
+uv run umbra dev doctor                  # check tools, keys, ports
+```
+
+### Status & control
+
+```bash
+uv run umbra status                    # server daemon (API :8081)
+uv run umbra status --role client      # client daemon (API :8082)
+uv run umbra logs --role client -n 50  # recent client logs via API
+uv run umbra stop --role client        # stop client daemon
+```
+
+### Manual (foreground, one process at a time)
+
+```bash
+uv run umbra start --config config/dev-server.toml   # tunnel :9000, API :8081
+uv run umbra start --config config/dev-client.toml   # SOCKS5 :1080, API :8082
 pnpm --filter umbra-web dev                          # web dashboard :3000
-# Optional: standalone API with hot-reload (conflicts with embedded API on same port)
-# uv run uvicorn umbra.api.app:app --reload --port 8083 --reload-dir packages
 ```
 
 Dev endpoints once running:
@@ -83,7 +97,8 @@ Dev endpoints once running:
 | SOCKS5 proxy | `127.0.0.1:1080` |
 | HTTP proxy | `127.0.0.1:8080` |
 | REST API (server) | http://127.0.0.1:8081/docs |
-| REST API (client) | http://127.0.0.1:8082/docs || Web dashboard | http://localhost:3000 |
+| REST API (client) | http://127.0.0.1:8082/docs |
+| Web dashboard | http://localhost:3000 |
 ### Full Docker Compose
 
 ```bash
@@ -97,7 +112,8 @@ docker compose -f docker-compose.dev.yml up
 | Service | URL |
 |---------|-----|
 | Web dashboard | http://localhost:3001 |
-| REST API | http://localhost:8081 |
+| REST API (server) | http://localhost:8081 |
+| REST API (client) | http://localhost:8082 |
 | Umbra server | TCP 9000 |
 | Prometheus | http://localhost:9090 |
 | Grafana | http://localhost:3000 |
@@ -114,14 +130,6 @@ umbra dev test --verbose              # verbose pytest output
 umbra dev test -- --cov=packages --cov-report=html   # with coverage report
 ```
 
-Raw equivalents:
-
-```bash
-uv run pytest tests/unit/ -v
-uv run pytest tests/integration/ -v
-uv run pytest tests/ --cov=packages --cov-report=html
-```
-
 > **asyncio_mode = "auto"** is set in `pyproject.toml`; do not add
 > `@pytest.mark.asyncio` decorators.
 
@@ -134,14 +142,6 @@ umbra dev lint                        # ruff check + ruff format --check
 umbra dev lint --fix                  # auto-fix all issues
 ```
 
-Raw equivalents:
-
-```bash
-uv run ruff check .
-uv run ruff check --fix .
-uv run ruff format .
-```
-
 Ruff config lives in `ruff.toml`. CI requires zero lint errors.
 
 ---
@@ -152,13 +152,6 @@ Ruff config lives in `ruff.toml`. CI requires zero lint errors.
 umbra dev typecheck                   # mypy (Python) + tsc (TypeScript)
 umbra dev typecheck --python          # mypy only
 umbra dev typecheck --ts              # tsc only
-```
-
-Raw equivalents:
-
-```bash
-uv run mypy --strict packages/
-pnpm --filter umbra-web type-check
 ```
 
 ---

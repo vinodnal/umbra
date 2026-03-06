@@ -26,38 +26,32 @@ dev_app = typer.Typer(
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
+# Each entry: cmd = launch command, desc = short description, port = primary port,
+# api_port = port of the embedded REST API (None if not applicable).
 _COMPONENTS = {
     "server": {
         "cmd": ["uv", "run", "umbra", "start", "--config", "config/dev-server.toml"],
-        "desc": "Tunnel server",
+        "desc": "Tunnel server  (API :8081)",
         "port": 9000,
+        "api_port": 8081,
     },
     "client": {
         "cmd": ["uv", "run", "umbra", "start", "--config", "config/dev-client.toml"],
-        "desc": "Tunnel client (SOCKS5 :1080 / HTTP :8080)",
+        "desc": "Tunnel client  (SOCKS5 :1080 / HTTP :8080 / API :8082)",
         "port": 1080,
-    },
-    "api": {
-        "cmd": [
-            "uv",
-            "run",
-            "uvicorn",
-            "umbra.api.app:app",
-            "--reload",
-            "--port",
-            "8081",
-            "--reload-dir",
-            "packages",
-        ],
-        "desc": "REST API",
-        "port": 8081,
+        "api_port": 8082,
     },
     "web": {
         "cmd": ["pnpm", "--filter", "umbra-web", "dev"],
-        "desc": "Next.js dashboard",
+        "desc": "Next.js dashboard  :3000",
         "port": 3000,
+        "api_port": None,
     },
 }
+
+# Note: there is NO standalone "api" component. Each daemon embeds its own API
+# server.  The server API runs on :8081 and the client API runs on :8082.
+# Use the endpoint switcher in the web dashboard to toggle between them.
 
 _DEV_STATE_FILE = ".umbra-dev.json"
 _DEV_LOG_DIR = ".umbra-dev-logs"
@@ -377,13 +371,18 @@ def dev_up(
 
     console.print()
     console.print("[bold]Dev stack endpoints:[/bold]")
-    console.print("  Tunnel server   :9000")
-    console.print("  SOCKS5 proxy    127.0.0.1:1080")
-    console.print("  HTTP proxy      127.0.0.1:8080")
-    console.print("  REST API        http://127.0.0.1:8081/docs")
-    console.print("  Web dashboard   http://localhost:3000")
+    console.print("  Tunnel server    :9000")
+    console.print("  SOCKS5 proxy     127.0.0.1:1080")
+    console.print("  HTTP proxy       127.0.0.1:8080")
+    console.print("  Server REST API  [cyan]http://127.0.0.1:8081/docs[/cyan]  (mode: server)")
+    console.print("  Client REST API  [cyan]http://127.0.0.1:8082/docs[/cyan]  (mode: client)")
+    console.print("  Web dashboard    [cyan]http://localhost:3000[/cyan]")
+    console.print()
+    console.print("[dim]  Dashboard defaults to the server view (:8081).[/dim]")
+    console.print("[dim]  Use the endpoint switcher in the sidebar to switch to :8082 (client view).[/dim]")
     console.print()
     console.print("Follow logs:   [cyan]umbra dev logs <component>[/cyan]")
+    console.print("Status:        [cyan]umbra status[/cyan]  or  [cyan]umbra status --role client[/cyan]")
     console.print("Stop:          [cyan]umbra dev down[/cyan]")
 
 
@@ -443,6 +442,7 @@ def dev_ps() -> None:
     table.add_column("PID", justify="right")
     table.add_column("Status")
     table.add_column("Port", justify="right")
+    table.add_column("API Port", justify="right")
     table.add_column("Log")
 
     all_names = list(_COMPONENTS.keys())
@@ -455,13 +455,15 @@ def dev_ps() -> None:
             alive = _pid_alive(pid)
             status = "[green]running[/green]" if alive else "[red]dead[/red]"
             port = str(_COMPONENTS[name]["port"])
-            table.add_row(name, str(pid), status, port, info.get("log", "—"))
+            api_port = str(_COMPONENTS[name]["api_port"]) if _COMPONENTS[name].get("api_port") else "—"
+            table.add_row(name, str(pid), status, port, api_port, info.get("log", "—"))
             shown.add(name)
 
     # Components not tracked at all
     for name in all_names:
         if name not in shown:
-            table.add_row(name, "—", "[dim]not started[/dim]", str(_COMPONENTS[name]["port"]), "—")
+            api_port = str(_COMPONENTS[name]["api_port"]) if _COMPONENTS[name].get("api_port") else "—"
+            table.add_row(name, "—", "[dim]not started[/dim]", str(_COMPONENTS[name]["port"]), api_port, "—")
 
     console.print(table)
 

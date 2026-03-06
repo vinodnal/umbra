@@ -14,17 +14,32 @@ import {
   Zap,
   X,
   ExternalLink,
+  Link2,
+  Fingerprint,
+  Server,
+  MonitorSmartphone,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Separator } from '@/components/ui/separator';
+import { useRole } from '@/lib/role-context';
+import { ApiEndpointSwitcher } from './api-endpoint-switcher';
 
-const NAV_ITEMS = [
+const SERVER_NAV_ITEMS = [
   { href: '/',           icon: LayoutDashboard, label: 'Dashboard' },
   { href: '/transports', icon: Zap,             label: 'Transports' },
   { href: '/sessions',   icon: Users,           label: 'Sessions' },
   { href: '/logs',       icon: FileText,        label: 'Logs' },
   { href: '/config',     icon: Settings,        label: 'Config' },
   { href: '/keys',       icon: Key,             label: 'Keys' },
+];
+
+const CLIENT_NAV_ITEMS = [
+  { href: '/',           icon: LayoutDashboard, label: 'Dashboard' },
+  { href: '/transports', icon: Zap,             label: 'Transports' },
+  { href: '/sessions',   icon: Link2,           label: 'Connection' },
+  { href: '/logs',       icon: FileText,        label: 'Logs' },
+  { href: '/config',     icon: Settings,        label: 'Config' },
+  { href: '/keys',       icon: Fingerprint,     label: 'Peer Identity' },
 ];
 
 interface SidebarProps {
@@ -34,6 +49,8 @@ interface SidebarProps {
 
 export function Sidebar({ isMobileOpen = false, onMobileClose }: SidebarProps) {
   const pathname = usePathname();
+  const { role } = useRole();
+  const NAV_ITEMS = role === 'client' ? CLIENT_NAV_ITEMS : SERVER_NAV_ITEMS;
 
   return (
     <>
@@ -71,9 +88,28 @@ export function Sidebar({ isMobileOpen = false, onMobileClose }: SidebarProps) {
             <span className="text-sm font-bold tracking-tight text-gradient">Umbra</span>
             <span className="text-[10px] text-muted-foreground">Tunnel Manager</span>
           </div>
-          <span className="ml-auto rounded-full bg-umbra-600/15 px-2 py-0.5 text-[10px] font-medium text-umbra-400 ring-1 ring-umbra-500/20">
-            v0.2
-          </span>
+          <div className="ml-auto flex flex-col items-end gap-1">
+            <span className="rounded-full bg-umbra-600/15 px-2 py-0.5 text-[10px] font-medium text-umbra-400 ring-1 ring-umbra-500/20">
+              v0.2
+            </span>
+            {role && (
+              <span
+                className={cn(
+                  'flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[9px] font-semibold uppercase tracking-wide ring-1',
+                  role === 'server'
+                    ? 'bg-blue-500/10 text-blue-400 ring-blue-500/20'
+                    : 'bg-emerald-500/10 text-emerald-400 ring-emerald-500/20',
+                )}
+              >
+                {role === 'server' ? (
+                  <Server className="mr-0.5 h-2.5 w-2.5" />
+                ) : (
+                  <MonitorSmartphone className="mr-0.5 h-2.5 w-2.5" />
+                )}
+                {role}
+              </span>
+            )}
+          </div>
           <button
             onClick={onMobileClose}
             className="ml-1 rounded-lg p-1 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground md:hidden"
@@ -133,6 +169,7 @@ export function Sidebar({ isMobileOpen = false, onMobileClose }: SidebarProps) {
 
         {/* Footer */}
         <div className="space-y-2 p-4">
+          <ApiEndpointSwitcher />
           <a
             href="https://github.com/umbra-project/umbra"
             target="_blank"

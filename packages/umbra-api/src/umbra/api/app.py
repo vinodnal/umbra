@@ -184,7 +184,7 @@ def create_app(
     )
     async def get_status() -> TunnelStatusResponse:
         if daemon is None:
-            return TunnelStatusResponse(state="stopped")
+            return TunnelStatusResponse(state="stopped", mode=cfg.general.mode)
 
         stats = daemon.stats
         transports_list = [
@@ -199,14 +199,36 @@ def create_app(
             for tid, ts in stats.transport_stats.items()
         ]
         uptime = format_duration(stats.uptime_seconds) if stats.uptime_seconds else None
+
+        mode = cfg.general.mode
+        socks_listen: str | None = None
+        http_listen: str | None = None
+        reconnect_attempts: int = 0
+        server_peer_key_b64: str | None = None
+
+        if mode == "client":
+            import base64 as _b64
+
+            socks_listen = cfg.client.socks_listen or None
+            http_listen = cfg.client.http_listen or None
+            reconnect_attempts = getattr(daemon, "_reconnect_attempts", 0)
+            spk = getattr(daemon, "_server_public", None)
+            if spk and any(spk):
+                server_peer_key_b64 = f"base64:{_b64.b64encode(spk).decode()}"
+
         return TunnelStatusResponse(
             state=stats.state.value,
+            mode=mode,
             uptime=uptime,
             active_sessions=stats.active_sessions,
             active_streams=stats.active_streams,
             bytes_sent=stats.bytes_sent,
             bytes_received=stats.bytes_received,
             transports=transports_list,
+            socks_listen=socks_listen,
+            http_listen=http_listen,
+            reconnect_attempts=reconnect_attempts,
+            server_peer_key_b64=server_peer_key_b64,
         )
 
     # ── Sessions ──────────────────────────────────────────────────────────────
@@ -323,7 +345,7 @@ def create_app(
     )
     async def get_public_key() -> KeyInfoResponse:
         if daemon is None or not hasattr(daemon, "public_key"):
-            raise HTTPException(status_code=404, detail="Server not running")
+            raise HTTPException(status_code=404, detail="Daemon not running")
         import base64
         from pathlib import Path
 
@@ -332,10 +354,15 @@ def create_app(
         pk = daemon.public_key
         b64_str = f"base64:{base64.b64encode(pk).decode()}"
 
-        allowed_clients: list[str] = []
-        keys_dir = Path(cfg.server.allowed_keys_dir)
-        if keys_dir.exists():
-            allowed_clients = [p.stem for p in sorted(keys_dir.glob("*.pub"))]
+        # Client mode: daemon exposes trusted_keys (list of trusted server key descriptions).
+        # Server mode: read .pub files from allowed_keys_dir.
+        if hasattr(daemon, "trusted_keys"):
+            allowed_clients: list[str] = list(daemon.trusted_keys)
+        else:
+            keys_dir = Path(cfg.server.allowed_keys_dir)
+            allowed_clients = (
+                [p.stem for p in sorted(keys_dir.glob("*.pub"))] if keys_dir.exists() else []
+            )
 
         return KeyInfoResponse(
             public_key=pk.hex(),

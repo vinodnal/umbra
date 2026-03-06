@@ -1,12 +1,49 @@
 /**
  * Umbra API client for the web dashboard.
- * Communicates with the Umbra REST API (proxied via /api/umbra/*).
+ *
+ * URL resolution order (highest priority first):
+ *  1. localStorage('umbra_api_url') — runtime endpoint switcher (dev / admin)
+ *  2. NEXT_PUBLIC_UMBRA_API_URL env var — build-time default
+ *  3. Relative /api/umbra — proxied through Next.js rewrites (prod default)
  */
 
-const API_BASE = '/api/umbra/v1';
+/**
+ * Returns the API v1 base URL to use for all REST calls.
+ * Call this dynamically (not once at module load) so localStorage changes are
+ * picked up without a page reload.
+ */
+export function getApiBase(): string {
+  if (typeof window !== 'undefined') {
+    const override = window.localStorage.getItem('umbra_api_url');
+    if (override) return override.replace(/\/+$/, '') + '/api/v1';
+  }
+  const envUrl = process.env.NEXT_PUBLIC_UMBRA_API_URL;
+  if (envUrl) return envUrl.replace(/\/+$/, '') + '/api/v1';
+  return '/api/umbra/v1'; // default: proxied through Next.js rewrites
+}
+
+/**
+ * Returns the WebSocket URL for the /ws/events stream.
+ * Always points directly at the backend (Next.js rewrites don't proxy WS).
+ */
+export function getWsUrl(): string {
+  if (typeof window === 'undefined') return 'ws://localhost:8081/ws/events';
+
+  const override = window.localStorage.getItem('umbra_api_url');
+  if (override) {
+    return override.replace(/^https?/, (p) => (p === 'https' ? 'wss' : 'ws')).replace(/\/+$/, '') + '/ws/events';
+  }
+  const wsEnv = process.env.NEXT_PUBLIC_UMBRA_WS_URL;
+  if (wsEnv) return wsEnv;
+  const apiEnv = process.env.NEXT_PUBLIC_UMBRA_API_URL;
+  if (apiEnv) {
+    return apiEnv.replace(/^https?/, (p) => (p === 'https' ? 'wss' : 'ws')).replace(/\/+$/, '') + '/ws/events';
+  }
+  return (window.location.protocol === 'https:' ? 'wss://' : 'ws://') + window.location.host + '/ws/events';
+}
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${getApiBase()}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...init,
   });
@@ -32,12 +69,18 @@ export interface TransportStatus {
 
 export interface TunnelStatus {
   state: string;
+  mode: string; // "server" | "client"
   uptime: string | null;
   active_sessions: number;
   active_streams: number;
   bytes_sent: number;
   bytes_received: number;
   transports: TransportStatus[];
+  // Client-only fields (null / 0 when mode === "server")
+  socks_listen: string | null;
+  http_listen: string | null;
+  reconnect_attempts: number;
+  server_peer_key_b64: string | null;
 }
 
 export interface Session {
@@ -122,7 +165,10 @@ export const api = {
       `/sessions/${encodeURIComponent(sessionId)}/disconnect`,
       { method: 'POST' },
     ),
-  health: () => fetch('/api/umbra/../health').then((r) => r.json() as Promise<Record<string, unknown>>),
+  health: () =>
+    fetch(getApiBase().replace('/api/v1', '') + '/health').then(
+      (r) => r.json() as Promise<Record<string, unknown>>,
+    ),
 };
 
 // ── WebSocket event stream ────────────────────────────────────────────────────
@@ -131,10 +177,7 @@ export function connectEventStream(
   onEvent: (event: Record<string, unknown>) => void,
   onClose?: () => void,
 ): () => void {
-  const wsUrl =
-    (window.location.protocol === 'https:' ? 'wss://' : 'ws://') +
-    window.location.host +
-    '/api/umbra/../ws/events';
+  const wsUrl = getWsUrl();
 
   const ws = new WebSocket(wsUrl);
 

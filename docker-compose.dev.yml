@@ -25,6 +25,36 @@ services:
     networks:
       - umbra
 
+  # ── Umbra client daemon (optional in dev — also runs via VS Code task) ──────
+  # Exposes the client API on :8082 so the web dashboard can be pointed at it
+  # via the endpoint switcher (http://localhost:8082).
+  client:
+    build:
+      context: .
+      dockerfile: Dockerfile.client
+      target: builder
+    image: umbra-client:dev
+    restart: unless-stopped
+    ports:
+      - "1080:1080"         # SOCKS5 proxy
+      - "8080:8080"         # HTTP CONNECT proxy
+      - "8082:8082"         # embedded client REST API
+    volumes:
+      - ./packages:/app/packages
+      - ./config/dev-client.toml:/app/umbra.toml
+      - ./keys:/app/keys
+      - umbra-state:/app/state
+    environment:
+      - UMBRA_GENERAL_MODE=client
+      - UMBRA_GENERAL_LOG__FORMAT=console
+      - UMBRA_API_LISTEN=0.0.0.0:8082
+      - UMBRA_API_API_KEY=dev-key
+    command: ["uv", "run", "umbra-client"]
+    depends_on:
+      - server
+    networks:
+      - umbra
+
 volumes:
   umbra-state:
 

@@ -39,6 +39,34 @@ services:
     networks:
       - umbra
 
+  # ── Umbra Client daemon (opt-in, for server-side client deployments) ────────
+  # Enable with: docker compose --profile client up
+  # The dashboard endpoint switcher can then be pointed at http://<host>:8082
+  # to show the client UI and monitor the tunneling client.
+  client:
+    build:
+      context: .
+      dockerfile: Dockerfile.client
+    image: umbra-client:latest
+    restart: unless-stopped
+    profiles:
+      - client
+    ports:
+      - "1080:1080"        # SOCKS5 proxy
+      - "8080:8080"        # HTTP CONNECT proxy
+      - "8082:8082"        # embedded client REST API
+    volumes:
+      - ./keys:/app/keys:ro
+      - ./umbra.toml:/app/umbra.toml:ro
+      - umbra-state:/app/state
+    environment:
+      - UMBRA_GENERAL_MODE=client
+      - UMBRA_GENERAL_LOG__FORMAT=json
+      - UMBRA_API_LISTEN=0.0.0.0:8082
+      - UMBRA_API_API_KEY=${UMBRA_API_KEY:-changeme}
+    networks:
+      - umbra
+
   # ── Prometheus ─────────────────────────────────────────────────────────────
   prometheus:
     image: prom/prometheus:v2.51.0

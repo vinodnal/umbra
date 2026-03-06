@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useRole } from '@/lib/role-context';
 
 const item = {
   hidden: { opacity: 0, y: 8 },
@@ -33,6 +34,8 @@ export default function SessionsPage() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [disconnecting, setDisconnecting] = useState<Set<string>>(new Set());
+  const { role } = useRole();
+  const isClient = role === 'client';
 
   const loadSessions = async () => {
     try {
@@ -87,15 +90,21 @@ export default function SessionsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Sessions</h1>
+          <h1 className="text-2xl font-bold text-foreground">
+            {isClient ? 'Connection' : 'Sessions'}
+          </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Active authenticated tunnel sessions
+            {isClient
+              ? 'Active tunnel connection to the Umbra server'
+              : 'Active authenticated tunnel sessions'}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="secondary" className="gap-1">
             <Users className="h-3 w-3" />
-            {sessions.length} session{sessions.length !== 1 ? 's' : ''}
+            {isClient
+              ? `${sessions.length} connection${sessions.length !== 1 ? 's' : ''}`
+              : `${sessions.length} session${sessions.length !== 1 ? 's' : ''}`}
           </Badge>
           <Button
             variant="outline"
@@ -136,7 +145,13 @@ export default function SessionsPage() {
           <CardContent className="flex flex-col items-center py-14 text-center">
             <Users className="mb-3 h-10 w-10 text-muted-foreground/30" />
             <p className="text-sm text-muted-foreground">
-              {search ? 'No sessions match your search' : 'No active sessions'}
+              {search
+                ? isClient
+                  ? 'No connection matches your search'
+                  : 'No sessions match your search'
+                : isClient
+                ? 'No active tunnel connection'
+                : 'No active sessions'}
             </p>
           </CardContent>
         </Card>

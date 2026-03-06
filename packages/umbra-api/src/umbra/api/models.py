@@ -18,12 +18,18 @@ class TransportStatusModel(BaseModel):
 
 class TunnelStatusResponse(BaseModel):
     state: str
+    mode: str = "server"  # "server" | "client"
     uptime: str | None = None
     active_sessions: int = 0
     active_streams: int = 0
     bytes_sent: int = 0
     bytes_received: int = 0
     transports: list[TransportStatusModel] = []
+    # Client-only fields (None / 0 when mode == "server")
+    socks_listen: str | None = None
+    http_listen: str | None = None
+    reconnect_attempts: int = 0
+    server_peer_key_b64: str | None = None
 
 
 class SessionModel(BaseModel):

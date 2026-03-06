@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import './globals.css';
 import { DashboardShell } from '@/components/dashboard-shell';
 import { ThemeProvider } from '@/components/ThemeProvider';
+import { RoleProvider } from '@/lib/role-context';
 import { Toaster } from 'sonner';
 
 export const metadata: Metadata = {
@@ -14,7 +15,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className="dark" suppressHydrationWarning>
       <body className="min-h-screen bg-background antialiased">
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
-          <DashboardShell>{children}</DashboardShell>
+          <RoleProvider>
+            <DashboardShell>{children}</DashboardShell>
+          </RoleProvider>
           <Toaster
             theme="dark"
             position="bottom-right"

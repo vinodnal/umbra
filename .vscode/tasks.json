@@ -5,7 +5,7 @@
     {
       "label": "Umbra: Setup Dev Keys",
       "type": "shell",
-      "command": "uv run python scripts/dev_setup.py",
+      "command": "uv run umbra dev setup",
       "group": "build",
       "presentation": {
         "reveal": "always",
@@ -15,7 +15,7 @@
       "problemMatcher": []
     },
 
-    // ── Individual daemons ──────────────────────────────────────────────────
+    // ── Individual daemons (VS Code panel per process) ──────────────────────
     {
       "label": "Umbra: Server",
       "type": "shell",
@@ -61,28 +61,6 @@
       ]
     },
     {
-      "label": "Umbra: API",
-      "type": "shell",
-      "command": "uv run uvicorn umbra.api.app:app --reload --port 8081 --reload-dir packages",
-      "isBackground": true,
-      "group": "test",
-      "presentation": {
-        "reveal": "always",
-        "panel": "dedicated",
-        "group": "umbra-dev"
-      },
-      "problemMatcher": [
-        {
-          "pattern": [{ "regexp": "^$", "file": 1, "line": 2, "message": 3 }],
-          "background": {
-            "activeOnStart": true,
-            "beginsPattern": "Uvicorn running",
-            "endsPattern": "Uvicorn running"
-          }
-        }
-      ]
-    },
-    {
       "label": "Umbra: Web",
       "type": "shell",
       "command": "pnpm --filter umbra-web dev",
@@ -105,7 +83,7 @@
       ]
     },
 
-    // ── Compound: full dev stack ─────────────────────────────────────────────
+    // ── Compound: full dev stack (VS Code panels) ────────────────────────────
     {
       "label": "Umbra: Dev Stack",
       "dependsOn": ["Umbra: Server", "Umbra: Client", "Umbra: Web"],
@@ -117,30 +95,82 @@
       "problemMatcher": []
     },
 
-    // ── Utilities ────────────────────────────────────────────────────────────
+    // ── umbra dev — CLI-managed stack (background PIDs + log files) ──────────
+    {
+      "label": "Umbra: Dev Up",
+      "type": "shell",
+      "command": "uv run umbra dev up",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "shared", "focus": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Umbra: Dev Down",
+      "type": "shell",
+      "command": "uv run umbra dev down",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Umbra: Dev PS",
+      "type": "shell",
+      "command": "uv run umbra dev ps",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "shared", "focus": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Umbra: Doctor",
+      "type": "shell",
+      "command": "uv run umbra dev doctor",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "shared", "focus": true },
+      "problemMatcher": []
+    },
+
+    // ── Utilities ─────────────────────────────────────────────────────────────
     {
       "label": "Umbra: Run Tests",
       "type": "shell",
-      "command": "uv run pytest tests/ -q",
+      "command": "uv run umbra dev test",
       "group": {
         "kind": "test",
         "isDefault": true
       },
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      },
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Umbra: Run Unit Tests",
+      "type": "shell",
+      "command": "uv run umbra dev test --unit",
+      "group": "test",
+      "presentation": { "reveal": "always", "panel": "shared" },
       "problemMatcher": []
     },
     {
       "label": "Umbra: Lint",
       "type": "shell",
-      "command": "uv run ruff check . && uv run ruff format --check .",
+      "command": "uv run umbra dev lint",
       "group": "build",
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      },
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Umbra: Lint Fix",
+      "type": "shell",
+      "command": "uv run umbra dev lint --fix",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Umbra: Type Check",
+      "type": "shell",
+      "command": "uv run umbra dev typecheck",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "shared" },
       "problemMatcher": []
     }
   ]
