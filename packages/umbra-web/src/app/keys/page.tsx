@@ -1,26 +1,44 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Copy, Check, KeyRound, ShieldCheck, Fingerprint } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Copy, Check, KeyRound, ShieldCheck, Fingerprint, Users } from 'lucide-react';
+import { toast } from 'sonner';
 import { api, type PublicKeyInfo } from '@/lib/api';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
+import { ScrollArea } from '@/components/ui/scroll-area';
 
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     await navigator.clipboard.writeText(text);
     setCopied(true);
+    toast.success('Copied to clipboard');
     setTimeout(() => setCopied(false), 1500);
   };
   return (
-    <button
-      onClick={copy}
-      className="p-1.5 rounded-md hover:bg-white/10 text-slate-500 hover:text-slate-300 transition-colors"
-      title="Copy"
-    >
-      {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-    </button>
+    <Button variant="ghost" size="sm" onClick={copy} className="h-7 gap-1 px-2 text-xs">
+      {copied ? (
+        <Check className="h-3.5 w-3.5 text-emerald-400" />
+      ) : (
+        <Copy className="h-3.5 w-3.5" />
+      )}
+      {label}
+    </Button>
   );
 }
+
+const container = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.08 } },
+};
+const item = {
+  hidden: { opacity: 0, y: 10 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3 } },
+};
 
 export default function KeysPage() {
   const [keyInfo, setKeyInfo] = useState<PublicKeyInfo | null>(null);
@@ -28,89 +46,153 @@ export default function KeysPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.publicKey()
+    api
+      .publicKey()
       .then(setKeyInfo)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Failed to load key'))
+      .catch((e: unknown) =>
+        setError(e instanceof Error ? e.message : 'Failed to load key'),
+      )
       .finally(() => setLoading(false));
   }, []);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-100">Keys</h1>
-        <p className="mt-0.5 text-sm text-slate-500">Node identity and cryptographic keys</p>
-      </div>
+    <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
+      <motion.div variants={item}>
+        <h1 className="text-2xl font-bold text-foreground">Keys</h1>
+        <p className="mt-0.5 text-sm text-muted-foreground">Node identity and cryptographic keys</p>
+      </motion.div>
 
       {error && (
-        <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-400">
+        <motion.div
+          variants={item}
+          className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive"
+        >
           {error}
-        </div>
+        </motion.div>
       )}
 
       {loading ? (
-        <div className="flex items-center gap-2 text-slate-500">
+        <div className="flex items-center gap-2 text-muted-foreground">
           <KeyRound className="h-4 w-4 animate-pulse" /> Loading…
         </div>
       ) : keyInfo ? (
         <div className="space-y-4">
           {/* Public Key */}
-          <div className="card p-5 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-300">
-              <KeyRound className="h-4 w-4 text-umbra-400" /> Public Key (Noise IK / X25519)
-            </div>
-            <div className="flex items-start gap-2 rounded-lg bg-black/40 px-3 py-2.5">
-              <code className="flex-1 break-all font-mono text-xs text-slate-300">
-                {keyInfo.public_key}
-              </code>
-              <CopyButton text={keyInfo.public_key} />
-            </div>
-            <p className="text-xs text-slate-600">
-              Share this key with trusted clients. It acts as the server identity for Noise IK
-              mutual authentication.
-            </p>
-          </div>
+          <motion.div variants={item}>
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <KeyRound className="h-4 w-4 text-umbra-400" />
+                  Public Key
+                </CardTitle>
+                <CardDescription>Noise IK / X25519 — share with trusted clients</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex items-start justify-between gap-2 rounded-lg bg-black/40 px-4 py-3">
+                  <code className="flex-1 break-all font-mono text-xs text-foreground/90">
+                    {keyInfo.public_key_b64}
+                  </code>
+                  <CopyButton text={keyInfo.public_key_b64} />
+                </div>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Badge variant="info" className="text-[10px]">{keyInfo.key_type}</Badge>
+                  <span>This key is the server identity for Noise IK mutual authentication.</span>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
 
           {/* Fingerprint */}
           {keyInfo.fingerprint && (
-            <div className="card p-5 space-y-3">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-300">
-                <Fingerprint className="h-4 w-4 text-umbra-400" /> Fingerprint (BLAKE2s/256)
-              </div>
-              <div className="flex items-center gap-2 rounded-lg bg-black/40 px-3 py-2.5">
-                <code className="flex-1 font-mono text-xs text-slate-300">
-                  {keyInfo.fingerprint}
-                </code>
-                <CopyButton text={keyInfo.fingerprint} />
-              </div>
-              <p className="text-xs text-slate-600">
-                Use this shorter fingerprint for out-of-band verification.
-              </p>
-            </div>
+            <motion.div variants={item}>
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-sm">
+                    <Fingerprint className="h-4 w-4 text-umbra-400" />
+                    Fingerprint
+                  </CardTitle>
+                  <CardDescription>BLAKE2s/256 — use for out-of-band verification</CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <div className="flex items-center gap-2 rounded-lg bg-black/40 px-4 py-3">
+                    <code className="flex-1 font-mono text-xs text-foreground/90">
+                      {keyInfo.fingerprint}
+                    </code>
+                    <CopyButton text={keyInfo.fingerprint} />
+                  </div>
+                </CardContent>
+              </Card>
+            </motion.div>
           )}
 
-          {/* Security info */}
-          <div className="card p-5 space-y-2">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-300">
-              <ShieldCheck className="h-4 w-4 text-umbra-400" /> Protocol
-            </div>
-            <dl className="grid grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
-              <dt className="text-slate-500">Handshake</dt>
-              <dd className="text-slate-300 font-mono">Noise_IK_25519_ChaChaPoly_BLAKE2s</dd>
-              <dt className="text-slate-500">DH</dt>
-              <dd className="text-slate-300 font-mono">Curve25519</dd>
-              <dt className="text-slate-500">Encryption</dt>
-              <dd className="text-slate-300 font-mono">ChaCha20-Poly1305</dd>
-              <dt className="text-slate-500">Hash</dt>
-              <dd className="text-slate-300 font-mono">BLAKE2s</dd>
-            </dl>
-          </div>
+          {/* Allowed clients */}
+          {(keyInfo.allowed_clients?.length ?? 0) > 0 && (
+            <motion.div variants={item}>
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center justify-between text-sm">
+                    <span className="flex items-center gap-2">
+                      <Users className="h-4 w-4 text-umbra-400" />
+                      Allowed Clients
+                    </span>
+                    <Badge variant="secondary">{keyInfo.allowed_clients.length}</Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ScrollArea className="h-40">
+                    <div className="space-y-1.5">
+                      {keyInfo.allowed_clients.map((fp, i) => (
+                        <div
+                          key={i}
+                          className="flex items-center justify-between rounded-md bg-secondary/40 px-3 py-2"
+                        >
+                          <code className="font-mono text-xs text-foreground/80">{fp}</code>
+                          <CopyButton text={fp} label="" />
+                        </div>
+                      ))}
+                    </div>
+                  </ScrollArea>
+                </CardContent>
+              </Card>
+            </motion.div>
+          )}
 
-          <p className="text-xs text-slate-600">
-            The private key is stored in <code className="font-mono">~/.config/umbra/keys/</code> and
-            never exposed via the API. To rotate keys use <code className="font-mono">umbra keys generate</code>.
+          {/* Protocol info */}
+          <motion.div variants={item}>
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <ShieldCheck className="h-4 w-4 text-umbra-400" />
+                  Protocol
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-xs">
+                  {[
+                    ['Handshake', 'Noise_IK_25519_ChaChaPoly_BLAKE2s'],
+                    ['DH', 'Curve25519'],
+                    ['Encryption', 'ChaCha20-Poly1305'],
+                    ['Hash', 'BLAKE2s'],
+                  ].map(([k, v]) => (
+                    <div key={k} className="contents">
+                      <dt className="text-muted-foreground">{k}</dt>
+                      <dd className="font-mono text-foreground/90">{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </CardContent>
+            </Card>
+          </motion.div>
+
+          <Separator />
+          <p className="text-xs text-muted-foreground">
+            The private key is stored in{' '}
+            <code className="rounded bg-secondary px-1 py-0.5 font-mono">~/.config/umbra/keys/</code>{' '}
+            and never exposed via the API. To rotate keys run{' '}
+            <code className="rounded bg-secondary px-1 py-0.5 font-mono">umbra keys generate</code>.
           </p>
         </div>
       ) : null}
-    </div>
+    </motion.div>
   );
 }

@@ -1,14 +1,25 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Users, Clock, ArrowDown, ArrowUp, Activity } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { Users, Clock, ArrowDown, ArrowUp, Activity, Search, Fingerprint } from 'lucide-react';
 import { api, type Session } from '@/lib/api';
 import { formatBytes, formatDuration } from '@/lib/utils';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+
+const item = {
+  hidden: { opacity: 0, y: 8 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.25 } },
+  exit: { opacity: 0, scale: 0.97, transition: { duration: 0.15 } },
+};
 
 export default function SessionsPage() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     const load = async () => {
@@ -26,61 +37,125 @@ export default function SessionsPage() {
     return () => clearInterval(t);
   }, []);
 
+  const filtered = sessions.filter(
+    (s) =>
+      !search ||
+      s.session_id.includes(search) ||
+      s.client_fingerprint.includes(search) ||
+      s.transport.includes(search) ||
+      s.remote_addr.includes(search),
+  );
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-100">Sessions</h1>
-        <p className="mt-0.5 text-sm text-slate-500">Active authenticated tunnel sessions</p>
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
+      className="space-y-6"
+    >
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Sessions</h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Active authenticated tunnel sessions
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Badge variant="secondary" className="gap-1">
+            <Users className="h-3 w-3" />
+            {sessions.length} session{sessions.length !== 1 ? 's' : ''}
+          </Badge>
+        </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-400">
+        <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive">
           {error}
         </div>
       )}
 
+      {/* Search */}
+      <div className="relative">
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          placeholder="Search by ID, fingerprint, transport…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="pl-9"
+        />
+      </div>
+
       {loading ? (
-        <div className="flex items-center gap-2 text-slate-500">
+        <div className="flex items-center gap-2 text-muted-foreground">
           <Activity className="h-4 w-4 animate-spin" /> Loading…
         </div>
-      ) : sessions.length === 0 ? (
-        <div className="card p-12 text-center text-slate-500">
-          <Users className="h-10 w-10 mx-auto mb-3 opacity-30" />
-          <p>No active sessions</p>
-        </div>
+      ) : filtered.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center py-14 text-center">
+            <Users className="mb-3 h-10 w-10 text-muted-foreground/30" />
+            <p className="text-sm text-muted-foreground">
+              {search ? 'No sessions match your search' : 'No active sessions'}
+            </p>
+          </CardContent>
+        </Card>
       ) : (
-        <div className="space-y-3">
-          {sessions.map((s) => (
-            <div key={s.session_id} className="card card-hover p-4 flex flex-col sm:flex-row sm:items-center gap-4">
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="status-dot running" />
-                  <span className="font-mono text-sm text-slate-200">{s.session_id}</span>
-                </div>
-                <div className="mt-1 text-xs text-slate-500 space-x-3">
-                  <span>Fingerprint: <span className="font-mono text-slate-400">{s.client_fingerprint.slice(0, 16)}…</span></span>
-                  <span>Transport: <span className="text-umbra-400">{s.transport}</span></span>
-                  <span>From: {s.remote_addr}</span>
-                </div>
-              </div>
-              <div className="flex items-center gap-6 text-xs text-slate-500 shrink-0">
-                <span className="flex items-center gap-1">
-                  <Activity className="h-3 w-3" /> {s.active_streams} streams
-                </span>
-                <span className="flex items-center gap-1">
-                  <ArrowUp className="h-3 w-3 text-umbra-400" /> {formatBytes(s.bytes_sent)}
-                </span>
-                <span className="flex items-center gap-1">
-                  <ArrowDown className="h-3 w-3 text-emerald-400" /> {formatBytes(s.bytes_received)}
-                </span>
-                <span className="flex items-center gap-1">
-                  <Clock className="h-3 w-3" /> {formatDuration(s.uptime)}
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
+        <AnimatePresence mode="popLayout">
+          <motion.div
+            key="session-list"
+            initial="hidden"
+            animate="show"
+            className="space-y-3"
+          >
+            {filtered.map((s) => (
+              <motion.div key={s.session_id} variants={item} layout>
+                <Card className="group transition-all duration-200 hover:border-umbra-500/30">
+                  <CardContent className="py-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                      {/* Left: ID + meta */}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="status-dot running" />
+                          <span className="font-mono text-sm text-foreground">{s.session_id}</span>
+                          <Badge variant="info" className="text-[10px]">{s.transport}</Badge>
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          <span className="flex items-center gap-1">
+                            <Fingerprint className="h-3 w-3" />
+                            <span className="font-mono">{s.client_fingerprint.slice(0, 16)}…</span>
+                          </span>
+                          <span className="text-border">·</span>
+                          <span>{s.remote_addr}</span>
+                        </div>
+                      </div>
+
+                      {/* Right: stats */}
+                      <div className="flex items-center gap-5 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1">
+                          <Activity className="h-3 w-3 text-umbra-400" />
+                          {s.active_streams} streams
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <ArrowUp className="h-3 w-3 text-umbra-400" />
+                          {formatBytes(s.bytes_sent)}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <ArrowDown className="h-3 w-3 text-emerald-400" />
+                          {formatBytes(s.bytes_received)}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <Clock className="h-3 w-3" />
+                          {formatDuration(s.uptime)}
+                        </span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              </motion.div>
+            ))}
+          </motion.div>
+        </AnimatePresence>
       )}
-    </div>
+    </motion.div>
   );
 }

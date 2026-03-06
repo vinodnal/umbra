@@ -4,22 +4,57 @@
 
 @layer base {
   :root {
+    /* Light mode (unused — app is always dark, but keeping for completeness) */
     --background: 222 47% 11%;
     --foreground: 213 31% 91%;
-    --card: 222 47% 14%;
+    --card: 222 47% 13%;
     --card-foreground: 213 31% 91%;
+    --popover: 222 47% 11%;
+    --popover-foreground: 213 31% 91%;
+    --primary: 238 74% 64%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 222 47% 18%;
+    --secondary-foreground: 213 31% 91%;
     --muted: 223 47% 18%;
-    --muted-foreground: 215 16% 57%;
-    --border: 215 28% 17%;
+    --muted-foreground: 215 20% 50%;
     --accent: 238 74% 64%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 63% 55%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 215 28% 17%;
+    --input: 215 28% 17%;
+    --ring: 238 74% 64%;
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    --background: 222 47% 7%;
+    --foreground: 213 31% 91%;
+    --card: 222 47% 10%;
+    --card-foreground: 213 31% 91%;
+    --popover: 222 47% 9%;
+    --popover-foreground: 213 31% 91%;
+    --primary: 238 74% 64%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 222 40% 14%;
+    --secondary-foreground: 213 31% 80%;
+    --muted: 222 40% 14%;
+    --muted-foreground: 215 20% 50%;
+    --accent: 238 74% 64%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 63% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 215 28% 13%;
+    --input: 215 28% 13%;
+    --ring: 238 74% 64%;
   }
 
   * {
-    @apply border-[hsl(var(--border))];
+    @apply border-border;
   }
 
   body {
-    @apply bg-[hsl(var(--background))] text-[hsl(var(--foreground))];
+    @apply bg-background text-foreground;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }
@@ -28,21 +63,31 @@
   .text-gradient {
     @apply bg-gradient-to-r from-umbra-400 to-umbra-600 bg-clip-text text-transparent;
   }
-  
-  .card {
-    @apply rounded-xl border border-white/5 bg-white/[0.02] backdrop-blur-sm;
+
+  /* Legacy card helpers kept for compatibility */
+  .card-surface {
+    @apply rounded-xl border border-border bg-card;
   }
   
   .card-hover {
-    @apply transition-all duration-200 hover:border-umbra-500/30 hover:bg-white/[0.04];
+    @apply transition-all duration-200 hover:border-umbra-500/30 hover:bg-white/[0.03];
   }
   
+  /* Status indicator dots */
   .status-dot {
-    @apply inline-block h-2 w-2 rounded-full;
+    @apply inline-block h-2 w-2 rounded-full shrink-0;
   }
-  
   .status-dot.running   { @apply bg-emerald-400 shadow-[0_0_6px_theme(colors.emerald.400)]; }
   .status-dot.stopped   { @apply bg-slate-500; }
   .status-dot.starting  { @apply bg-amber-400 animate-pulse; }
-  .status-dot.error     { @apply bg-red-400; }
+  .status-dot.error     { @apply bg-red-400 shadow-[0_0_6px_theme(colors.red.400)]; }
+
+  /* Scrollbar */
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+  .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 3px; }
 }

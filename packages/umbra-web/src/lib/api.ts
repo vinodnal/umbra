@@ -60,14 +60,10 @@ export interface Transport {
 export interface LogEntry {
   timestamp: string;
   level: string;
+  source?: string;
   message: string;
   event: string;
   extra: Record<string, unknown>;
-}
-
-export interface LogsResponse {
-  logs: LogEntry[];
-  total: number;
 }
 
 export interface Stats {
@@ -82,6 +78,18 @@ export interface Stats {
   bytes_received_human: string;
 }
 
+export interface Config {
+  raw: string;
+  sections: Record<string, Record<string, unknown>>;
+}
+
+export interface PublicKeyInfo {
+  public_key_b64: string;
+  fingerprint: string;
+  key_type: string;
+  allowed_clients: string[];
+}
+
 // ── API methods ──────────────────────────────────────────────────────────────
 
 export const api = {
@@ -89,10 +97,19 @@ export const api = {
   stats: () => apiFetch<Stats>('/stats'),
   sessions: () => apiFetch<Session[]>('/sessions'),
   transports: () => apiFetch<Transport[]>('/transports'),
-  logs: (n = 100, level = 'info') =>
-    apiFetch<LogsResponse>(`/logs?n=${n}&level=${level}`),
+  logs: async (n = 100, level?: string, source?: string): Promise<LogEntry[]> => {
+    const params = new URLSearchParams({ n: String(n) });
+    if (level && level !== 'all') params.set('level', level);
+    if (source) params.set('source', source);
+    const res = await apiFetch<{ logs: LogEntry[]; total: number } | LogEntry[]>(`/logs?${params.toString()}`);
+    return Array.isArray(res) ? res : (res.logs ?? []);
+  },
+  config: () => apiFetch<Config>('/config'),
+  validateConfig: () => apiFetch<{ valid: boolean; message?: string }>('/config/validate', { method: 'POST' }),
+  publicKey: () => apiFetch<PublicKeyInfo>('/keys/public'),
   stop: () => apiFetch<{ ok: boolean; message: string }>('/stop', { method: 'POST' }),
-  health: () => fetch('/api/umbra/../health').then(r => r.json()),
+  start: () => apiFetch<{ ok: boolean; message: string }>('/start', { method: 'POST' }),
+  health: () => fetch('/api/umbra/../health').then((r) => r.json() as Promise<Record<string, unknown>>),
 };
 
 // ── WebSocket event stream ────────────────────────────────────────────────────
@@ -101,15 +118,16 @@ export function connectEventStream(
   onEvent: (event: Record<string, unknown>) => void,
   onClose?: () => void,
 ): () => void {
-  const wsUrl = (window.location.protocol === 'https:' ? 'wss://' : 'ws://')
-    + window.location.host
-    + '/api/umbra/../ws/events';
+  const wsUrl =
+    (window.location.protocol === 'https:' ? 'wss://' : 'ws://') +
+    window.location.host +
+    '/api/umbra/../ws/events';
 
   const ws = new WebSocket(wsUrl);
 
   ws.addEventListener('message', (e) => {
     try {
-      onEvent(JSON.parse(e.data as string));
+      onEvent(JSON.parse(e.data as string) as Record<string, unknown>);
     } catch {
       // ignore non-JSON
     }

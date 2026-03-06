@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Menu, Radio } from 'lucide-react';
 import { Sidebar } from './sidebar';
 
@@ -8,11 +9,6 @@ interface DashboardShellProps {
   children: React.ReactNode;
 }
 
-/**
- * Client shell that owns mobile sidebar toggle state.
- * On mobile (<md): sidebar is hidden by default, toggled via hamburger.
- * On desktop (≥md): sidebar is always visible.
- */
 export function DashboardShell({ children }: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -23,11 +19,11 @@ export function DashboardShell({ children }: DashboardShellProps) {
     <>
       <Sidebar isMobileOpen={sidebarOpen} onMobileClose={closeSidebar} />
 
-      {/* ── Mobile top bar (hidden on md+) ─────────────────────────── */}
-      <div className="fixed top-0 inset-x-0 z-30 flex h-14 items-center gap-3 border-b border-white/5 bg-[#0b0d13] px-4 md:hidden">
+      {/* Mobile top bar */}
+      <div className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background/80 px-4 backdrop-blur-md md:hidden">
         <button
           onClick={openSidebar}
-          className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-white/5 hover:text-slate-200"
+          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
           aria-label="Open navigation menu"
         >
           <Menu className="h-5 w-5" />
@@ -40,10 +36,19 @@ export function DashboardShell({ children }: DashboardShellProps) {
         </div>
       </div>
 
-      {/* ── Main content ───────────────────────────────────────────── */}
-      {/*  mt-14 on mobile accounts for the fixed top bar             */}
+      {/* Main content */}
       <main className="min-h-screen flex-1 overflow-y-auto pt-14 md:ml-64 md:pt-0">
-        <div className="mx-auto max-w-6xl p-4 md:p-8">{children}</div>
+        <AnimatePresence mode="wait">
+          <motion.div
+            key="page-content"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25, ease: 'easeOut' }}
+            className="mx-auto max-w-6xl p-4 md:p-8"
+          >
+            {children}
+          </motion.div>
+        </AnimatePresence>
       </main>
     </>
   );

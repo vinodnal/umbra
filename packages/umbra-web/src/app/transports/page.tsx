@@ -1,9 +1,31 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Zap, CheckCircle, XCircle, Activity } from 'lucide-react';
+import { motion } from 'framer-motion';
+import {
+  Zap,
+  CheckCircle,
+  XCircle,
+  Activity,
+  ArrowUp,
+  ArrowDown,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
 import { api, type Transport, type TunnelStatus } from '@/lib/api';
 import { formatBytes } from '@/lib/utils';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Separator } from '@/components/ui/separator';
+
+const container = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.07 } },
+};
+const item = {
+  hidden: { opacity: 0, y: 12 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: 'easeOut' } },
+};
 
 export default function TransportsPage() {
   const [transports, setTransports] = useState<Transport[]>([]);
@@ -32,81 +54,105 @@ export default function TransportsPage() {
   const activeMap = new Map(status?.transports.map((t) => [t.name, t]) ?? []);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-100">Transports</h1>
-        <p className="mt-0.5 text-sm text-slate-500">Installed transport plugins</p>
-      </div>
+    <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
+      <motion.div variants={item}>
+        <h1 className="text-2xl font-bold text-foreground">Transports</h1>
+        <p className="mt-0.5 text-sm text-muted-foreground">Installed transport plugins</p>
+      </motion.div>
 
       {error && (
-        <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-4 text-sm text-red-400">
+        <motion.div
+          variants={item}
+          className="rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive"
+        >
           {error}
-        </div>
+        </motion.div>
       )}
 
       {loading ? (
-        <div className="flex items-center gap-2 text-slate-500">
+        <div className="flex items-center gap-2 text-muted-foreground">
           <Activity className="h-4 w-4 animate-spin" /> Loading…
         </div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <motion.div
+          variants={container}
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        >
           {transports.map((t) => {
             const active = activeMap.get(t.name);
             return (
-              <div key={t.name} className="card card-hover p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Zap className="h-4 w-4 text-umbra-400" />
-                    <span className="font-mono text-sm font-semibold text-slate-200">{t.name}</span>
-                  </div>
-                  {t.installed ? (
-                    <CheckCircle className="h-4 w-4 text-emerald-400" />
-                  ) : (
-                    <XCircle className="h-4 w-4 text-slate-600" />
-                  )}
-                </div>
-
-                {t.description && (
-                  <p className="text-xs text-slate-500">{t.description}</p>
-                )}
-
-                {active ? (
-                  <div className="rounded-lg bg-white/[0.02] px-3 py-2 text-xs space-y-1">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Status</span>
-                      <span className="text-emerald-400 font-medium">{active.status}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Sent</span>
-                      <span className="text-slate-300">{formatBytes(active.bytes_sent)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500">Received</span>
-                      <span className="text-slate-300">{formatBytes(active.bytes_received)}</span>
-                    </div>
-                    {active.latency_ms !== null && (
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">Latency</span>
-                        <span className="text-slate-300">{active.latency_ms.toFixed(1)} ms</span>
+              <motion.div key={t.name} variants={item}>
+                <Card className="group h-full transition-all duration-200 hover:border-umbra-500/30 hover:shadow-[0_0_20px_rgba(77,107,240,0.06)]">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-umbra-600/20">
+                          <Zap className="h-3.5 w-3.5 text-umbra-400" />
+                        </span>
+                        <CardTitle className="font-mono text-sm">{t.name}</CardTitle>
                       </div>
+                      {t.installed ? (
+                        <Badge variant="success" className="shrink-0 gap-1 text-[10px]">
+                          <CheckCircle className="h-2.5 w-2.5" /> Installed
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary" className="shrink-0 gap-1 text-[10px]">
+                          <XCircle className="h-2.5 w-2.5" /> Not installed
+                        </Badge>
+                      )}
+                    </div>
+                    {t.description && (
+                      <CardDescription className="mt-1.5 text-xs">{t.description}</CardDescription>
                     )}
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-600">Not currently active</p>
-                )}
-              </div>
+                  </CardHeader>
+
+                  <CardContent>
+                    <Separator className="mb-3" />
+                    {active ? (
+                      <div className="space-y-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-muted-foreground">Status</span>
+                          <span className="flex items-center gap-1 font-medium text-emerald-400">
+                            <Wifi className="h-3 w-3" /> {active.status}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="flex items-center gap-1 text-muted-foreground">
+                            <ArrowUp className="h-3 w-3 text-umbra-400" /> Sent
+                          </span>
+                          <span className="font-mono text-foreground">
+                            {formatBytes(active.bytes_sent)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="flex items-center gap-1 text-muted-foreground">
+                            <ArrowDown className="h-3 w-3 text-emerald-400" /> Received
+                          </span>
+                          <span className="font-mono text-foreground">
+                            {formatBytes(active.bytes_received)}
+                          </span>
+                        </div>
+                        {active.latency_ms !== null && (
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">Latency</span>
+                            <span className="font-mono text-amber-400">
+                              {active.latency_ms.toFixed(1)} ms
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <WifiOff className="h-3.5 w-3.5" /> Not currently active
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              </motion.div>
             );
           })}
-
-          {transports.length === 0 && (
-            <div className="col-span-full card p-12 text-center text-slate-500">
-              <Zap className="h-10 w-10 mx-auto mb-3 opacity-30" />
-              <p>No transports installed</p>
-              <p className="mt-1 text-xs">Install <code className="font-mono">umbra-transport-raw</code> to get started</p>
-            </div>
-          )}
-        </div>
+        </motion.div>
       )}
-    </div>
+    </motion.div>
   );
 }

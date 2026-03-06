@@ -1,41 +1,72 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { Activity, ArrowDown, ArrowUp, Cpu, Users, Zap } from 'lucide-react';
+import { motion } from 'framer-motion';
+import {
+  Activity,
+  ArrowDown,
+  ArrowUp,
+  Cpu,
+  Users,
+  Zap,
+  RefreshCw,
+  ShieldCheck,
+  Clock,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { api, type TunnelStatus, type Stats } from '@/lib/api';
 import { formatBytes, formatDuration, statusDotClass, statusColor } from '@/lib/utils';
 import { StatCard } from '@/components/stat-card';
 import { BandwidthChart } from '@/components/bandwidth-chart';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
+
+const container = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.06 } },
+};
+const item = {
+  hidden: { opacity: 0, y: 10 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: 'easeOut' } },
+};
 
 export default function DashboardPage() {
   const [status, setStatus] = useState<TunnelStatus | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState<string>('');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
     try {
       const [s, st] = await Promise.all([api.status(), api.stats()]);
       setStatus(s);
       setStats(st);
       setError('');
+      if (manual) toast.success('Dashboard refreshed');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Cannot reach Umbra API');
+      const msg = e instanceof Error ? e.message : 'Cannot reach Umbra API';
+      setError(msg);
+      if (manual) toast.error(msg);
     } finally {
       setLoading(false);
+      if (manual) setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
     void refresh();
-    const timer = setInterval(refresh, 5000);
+    const timer = setInterval(() => void refresh(), 5000);
     return () => clearInterval(timer);
   }, [refresh]);
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64 text-slate-500">
-        <Activity className="h-5 w-5 animate-spin mr-2" />
+      <div className="flex h-64 items-center justify-center gap-2 text-muted-foreground">
+        <Activity className="h-5 w-5 animate-spin" />
         Connecting to Umbra API…
       </div>
     );
@@ -43,107 +74,210 @@ export default function DashboardPage() {
 
   if (error) {
     return (
-      <div className="rounded-xl border border-red-500/20 bg-red-500/5 p-6 text-center">
-        <p className="text-red-400 font-medium">Connection Error</p>
-        <p className="mt-1 text-sm text-slate-500">{error}</p>
-        <button
-          onClick={() => void refresh()}
-          className="mt-4 rounded-lg bg-red-500/20 hover:bg-red-500/30 px-4 py-2 text-sm text-red-300 transition-colors"
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="rounded-xl border border-destructive/20 bg-destructive/5 p-8 text-center"
+      >
+        <ShieldCheck className="mx-auto mb-3 h-8 w-8 text-destructive/60" />
+        <p className="font-medium text-destructive">Connection Error</p>
+        <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void refresh(true)}
+          className="mt-4 border-destructive/20 text-destructive hover:bg-destructive/10"
         >
-          Retry
-        </button>
-      </div>
+          <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Retry
+        </Button>
+      </motion.div>
     );
   }
 
   const state = status?.state ?? 'stopped';
 
+  const stateBadgeVariant = (s: string) => {
+    switch (s.toLowerCase()) {
+      case 'running': return 'success' as const;
+      case 'starting': return 'warning' as const;
+      case 'failed': return 'destructive' as const;
+      default: return 'secondary' as const;
+    }
+  };
+
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex items-center justify-between">
+    <motion.div variants={container} initial="hidden" animate="show" className="space-y-8">
+      {/* Page header */}
+      <motion.div variants={item} className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-100">Dashboard</h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Real-time Umbra tunnel overview
-          </p>
+          <h1 className="text-2xl font-bold text-foreground">Dashboard</h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">Real-time Umbra tunnel overview</p>
         </div>
-        <div className="flex items-center gap-2 rounded-full border border-white/5 bg-white/[0.02] px-4 py-2">
-          <span className={statusDotClass(state)} />
-          <span className={`text-sm font-medium capitalize ${statusColor(state)}`}>
-            {state}
-          </span>
-          {stats?.uptime_seconds ? (
-            <span className="ml-1 text-xs text-slate-500">
-              · {formatDuration(stats.uptime_seconds)}
-            </span>
-          ) : null}
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm">
+            <span className={statusDotClass(state)} />
+            <span className={`font-medium capitalize ${statusColor(state)}`}>{state}</span>
+            {stats?.uptime_seconds ? (
+              <>
+                <Separator orientation="vertical" className="h-3.5" />
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Clock className="h-3 w-3" />
+                  {formatDuration(stats.uptime_seconds)}
+                </span>
+              </>
+            ) : null}
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refresh(true)}
+            disabled={refreshing}
+            className="gap-1.5"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
         </div>
-      </div>
+      </motion.div>
 
       {/* Stat cards */}
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <motion.div variants={item} className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <StatCard
           title="Active Sessions"
           value={status?.active_sessions ?? 0}
           sub="authenticated clients"
           icon={Users}
+          index={0}
         />
         <StatCard
           title="Active Streams"
           value={status?.active_streams ?? 0}
           sub="multiplexed flows"
           icon={Activity}
+          index={1}
         />
         <StatCard
           title="Data Sent"
           value={stats ? formatBytes(stats.bytes_sent) : '—'}
-          sub={`total outbound`}
+          sub="total outbound"
           icon={ArrowUp}
           iconColor="bg-emerald-500/10 text-emerald-400"
+          index={2}
         />
         <StatCard
           title="Data Received"
           value={stats ? formatBytes(stats.bytes_received) : '—'}
-          sub={`total inbound`}
+          sub="total inbound"
           icon={ArrowDown}
           iconColor="bg-blue-500/10 text-blue-400"
+          index={3}
         />
-      </div>
+      </motion.div>
 
       {/* Bandwidth chart */}
-      <div className="card p-5">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-slate-300">Bandwidth Over Time</h2>
-          <span className="text-xs text-slate-500">Updates every 5 s</span>
-        </div>
-        <BandwidthChart stats={stats} />
-      </div>
+      <motion.div variants={item}>
+        <Card className="hover:border-border/80">
+          <CardHeader className="pb-2">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-sm font-semibold">Bandwidth Over Time</CardTitle>
+              <span className="text-xs text-muted-foreground">Updates every 5s</span>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <BandwidthChart stats={stats} />
+          </CardContent>
+        </Card>
+      </motion.div>
 
-      {/* Transport status */}
-      {(status?.transports?.length ?? 0) > 0 && (
-        <div className="card p-5">
-          <h2 className="text-sm font-semibold text-slate-300 mb-4">Active Transports</h2>
-          <div className="space-y-3">
-            {status!.transports.map((t) => (
-              <div key={t.name} className="flex items-center gap-4 rounded-lg bg-white/[0.02] px-4 py-3">
-                <Zap className="h-4 w-4 text-umbra-400 shrink-0" />
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-slate-200 font-mono">{t.name}</p>
-                  <p className="text-xs text-slate-500">{t.status}</p>
-                </div>
-                <div className="text-right text-xs text-slate-500">
-                  <div>↑ {formatBytes(t.bytes_sent)}</div>
-                  <div>↓ {formatBytes(t.bytes_received)}</div>
-                </div>
-                {t.latency_ms !== null && (
-                  <Cpu className="h-4 w-4 text-slate-600 ml-2" />
-                )}
+      {/* Transports + Quick stats row */}
+      <motion.div variants={item} className="grid gap-4 lg:grid-cols-3">
+        {/* Active transports */}
+        <div className="lg:col-span-2">
+          <Card className="h-full">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm font-semibold">Active Transports</CardTitle>
+                <Badge variant="secondary" className="text-[10px]">
+                  {status?.transports?.length ?? 0} active
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {(status?.transports?.length ?? 0) === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  No active transports
+                </p>
+              ) : (
+                status!.transports.map((t, i) => (
+                  <motion.div
+                    key={t.name}
+                    initial={{ opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: i * 0.05 }}
+                    className="flex items-center gap-4 rounded-lg border border-border/50 bg-secondary/30 px-4 py-3 transition-colors hover:bg-secondary/50"
+                  >
+                    <Zap className="h-4 w-4 shrink-0 text-umbra-400" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-mono text-sm font-medium text-foreground">
+                        {t.name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{t.status}</p>
+                    </div>
+                    <div className="shrink-0 text-right text-xs text-muted-foreground">
+                      <div className="flex items-center gap-1">
+                        <ArrowUp className="h-3 w-3 text-umbra-400" />
+                        {formatBytes(t.bytes_sent)}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <ArrowDown className="h-3 w-3 text-emerald-400" />
+                        {formatBytes(t.bytes_received)}
+                      </div>
+                    </div>
+                    {t.latency_ms !== null && (
+                      <div className="shrink-0 text-right text-xs">
+                        <span className="text-amber-400 font-mono">
+                          {t.latency_ms.toFixed(1)}ms
+                        </span>
+                      </div>
+                    )}
+                  </motion.div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* System info */}
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold flex items-center gap-2">
+              <Cpu className="h-4 w-4 text-umbra-400" />
+              System Info
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {[
+              { label: 'State', value: state, el: (
+                <Badge variant={stateBadgeVariant(state)} className="capitalize text-xs">
+                  {state}
+                </Badge>
+              )},
+              { label: 'Total Sessions', value: String(stats?.total_sessions ?? 0) },
+              { label: 'Uptime', value: stats?.uptime_seconds ? formatDuration(stats.uptime_seconds) : '—' },
+              { label: 'Sent (total)', value: stats?.bytes_sent_human ?? '—' },
+              { label: 'Received (total)', value: stats?.bytes_received_human ?? '—' },
+            ].map(({ label, value, el }) => (
+              <div
+                key={label}
+                className="flex items-center justify-between rounded-md px-1 py-1.5 text-sm"
+              >
+                <span className="text-muted-foreground">{label}</span>
+                {el ?? <span className="font-mono text-foreground">{value}</span>}
               </div>
             ))}
-          </div>
-        </div>
-      )}
-    </div>
+          </CardContent>
+        </Card>
+      </motion.div>
+    </motion.div>
   );
 }

@@ -1,15 +1,27 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Filter, Download, ScrollText } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Download, ScrollText, ChevronDown, Pause, Play } from 'lucide-react';
 import { api, type LogEntry } from '@/lib/api';
+import { cn } from '@/lib/utils';
+import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
-const LEVEL_COLORS: Record<string, string> = {
-  debug: 'text-slate-500',
-  info: 'text-slate-300',
-  warning: 'text-amber-400',
-  error: 'text-red-400',
-  critical: 'text-red-500',
+const LEVEL_STYLES: Record<string, { text: string; badge: 'secondary' | 'warning' | 'destructive' | 'info' }> = {
+  debug:    { text: 'text-muted-foreground', badge: 'secondary' },
+  info:     { text: 'text-foreground',       badge: 'info' },
+  warning:  { text: 'text-amber-400',        badge: 'warning' },
+  error:    { text: 'text-red-400',          badge: 'destructive' },
+  critical: { text: 'text-red-500',          badge: 'destructive' },
 };
 
 const LEVELS = ['all', 'debug', 'info', 'warning', 'error', 'critical'];
@@ -56,97 +68,116 @@ export default function LogsPage() {
   };
 
   return (
-    <div className="flex h-full flex-col gap-4">
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.3 }}
+      className="flex h-[calc(100vh-8rem)] flex-col gap-4"
+    >
+      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-100">Logs</h1>
-          <p className="mt-0.5 text-sm text-slate-500">Real-time log viewer</p>
+          <h1 className="text-2xl font-bold text-foreground">Logs</h1>
+          <p className="mt-0.5 text-sm text-muted-foreground">Real-time log viewer</p>
         </div>
-
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2 py-1.5">
-            <Filter className="h-3.5 w-3.5 text-slate-500" />
-            <select
-              value={level}
-              onChange={(e) => setLevel(e.target.value)}
-              className="bg-transparent text-xs text-slate-300 outline-none"
-            >
+          {/* Level filter */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="gap-1.5 capitalize">
+                {level} <ChevronDown className="h-3.5 w-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
               {LEVELS.map((l) => (
-                <option key={l} value={l} className="bg-slate-900">
+                <DropdownMenuItem
+                  key={l}
+                  className={cn('capitalize', level === l && 'text-umbra-400')}
+                  onClick={() => setLevel(l)}
+                >
                   {l}
-                </option>
+                </DropdownMenuItem>
               ))}
-            </select>
-          </div>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
-          <input
-            type="text"
-            placeholder="Filter by source…"
+          {/* Source filter */}
+          <Input
+            placeholder="Filter source…"
             value={source}
             onChange={(e) => setSource(e.target.value)}
-            className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-xs text-slate-300 placeholder-slate-600 outline-none focus:border-umbra-500/50"
+            className="h-9 w-36 text-xs"
           />
 
-          <button
+          {/* Auto-scroll toggle */}
+          <Button
+            variant={autoScroll ? 'umbra' : 'outline'}
+            size="sm"
             onClick={() => setAutoScroll((a) => !a)}
-            className={`rounded-lg border px-2.5 py-1.5 text-xs ${
-              autoScroll
-                ? 'border-umbra-500/40 bg-umbra-500/10 text-umbra-400'
-                : 'border-white/[0.08] bg-white/[0.03] text-slate-500'
-            }`}
+            className="gap-1.5"
           >
-            Auto-scroll
-          </button>
+            {autoScroll ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+            {autoScroll ? 'Live' : 'Paused'}
+          </Button>
 
-          <button
-            onClick={exportLogs}
-            className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200"
-          >
+          {/* Export */}
+          <Button variant="outline" size="sm" onClick={exportLogs} className="gap-1.5">
             <Download className="h-3.5 w-3.5" /> Export
-          </button>
+          </Button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto rounded-xl border border-white/[0.06] bg-black/40 font-mono text-xs">
-        {loading ? (
-          <div className="flex h-full items-center justify-center text-slate-500">
-            <ScrollText className="h-5 w-5 mr-2 animate-pulse" /> Loading…
+      {/* Log pane */}
+      <Card className="flex-1 overflow-hidden">
+        <CardContent className="h-full p-0">
+          <div className="scrollbar-thin h-full overflow-y-auto font-mono text-xs">
+            {loading ? (
+              <div className="flex h-full items-center justify-center gap-2 text-muted-foreground">
+                <ScrollText className="h-5 w-5 animate-pulse" /> Loading…
+              </div>
+            ) : logs.length === 0 ? (
+              <div className="flex h-full items-center justify-center text-muted-foreground">
+                No log entries found
+              </div>
+            ) : (
+              <table className="w-full border-collapse">
+                <tbody>
+                  {logs.map((log, i) => {
+                    const style = LEVEL_STYLES[log.level] ?? LEVEL_STYLES.info;
+                    return (
+                      <tr
+                        key={i}
+                        className="group border-b border-border/30 hover:bg-secondary/30"
+                      >
+                        <td className="select-none whitespace-nowrap py-1 pl-4 pr-3 text-muted-foreground/60">
+                          {new Date(log.timestamp).toLocaleTimeString('en-US', {
+                            hour12: false,
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                          })}
+                        </td>
+                        <td className="w-16 whitespace-nowrap py-1 pr-3">
+                          <Badge variant={style.badge} className="text-[9px] uppercase">
+                            {log.level}
+                          </Badge>
+                        </td>
+                        {log.source && (
+                          <td className="whitespace-nowrap py-1 pr-3 text-umbra-400/80">
+                            {log.source}
+                          </td>
+                        )}
+                        <td className={cn('py-1 pr-4', style.text)}>{log.message}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+            <div ref={bottomRef} />
           </div>
-        ) : logs.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-slate-600">
-            No log entries found
-          </div>
-        ) : (
-          <table className="w-full border-collapse">
-            <tbody>
-              {logs.map((log, i) => (
-                <tr
-                  key={i}
-                  className="border-b border-white/[0.03] hover:bg-white/[0.02]"
-                >
-                  <td className="whitespace-nowrap py-1 pl-3 pr-4 text-slate-600">
-                    {new Date(log.timestamp).toLocaleTimeString()}
-                  </td>
-                  <td
-                    className={`w-16 whitespace-nowrap py-1 pr-4 text-right font-semibold uppercase ${
-                      LEVEL_COLORS[log.level] ?? 'text-slate-400'
-                    }`}
-                  >
-                    {log.level}
-                  </td>
-                  {log.source && (
-                    <td className="whitespace-nowrap py-1 pr-4 text-slate-600">
-                      {log.source}
-                    </td>
-                  )}
-                  <td className="py-1 pr-3 text-slate-300">{log.message}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <div ref={bottomRef} />
-      </div>
-    </div>
+        </CardContent>
+      </Card>
+    </motion.div>
   );
 }
