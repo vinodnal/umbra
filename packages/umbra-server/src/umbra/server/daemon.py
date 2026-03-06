@@ -99,8 +99,13 @@ class ServerDaemon:
         if not available:
             raise TransportError("No transports installed. Install umbra-transport-raw.")
 
-        transport_name = available[0]
-        transport = registry.create(transport_name)
+        # Pick the first transport that is both installed and enabled in config
+        enabled_in_config = [
+            name for name in available
+            if name in self._config.transport
+            and getattr(self._config.transport[name], "enabled", True)
+        ]
+        transport_name = enabled_in_config[0] if enabled_in_config else available[0]
 
         # Start TCP listener
         from umbra.transport.raw.tcp import TcpTransport, _TcpListenerTransport
@@ -181,9 +186,12 @@ def _load_allowed_keys(keys_dir: str) -> set[bytes]:
             if len(data) == 32:
                 keys.add(data)
             else:
-                # Try base64 decode
+                # Try base64 decode — strip optional "base64:" prefix written by dev_setup.py
                 import base64 as _b64
-                decoded = _b64.b64decode(data.strip())
+                text = data.strip()
+                if text.startswith(b"base64:"):
+                    text = text[len(b"base64:"):]
+                decoded = _b64.b64decode(text)
                 if len(decoded) == 32:
                     keys.add(decoded)
         except Exception as exc:

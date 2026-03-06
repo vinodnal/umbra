@@ -104,15 +104,27 @@ class ClientDaemon:
 
     async def _connect_once(self) -> None:
         """Connect to server, start proxy, run until disconnected."""
-        # Pick transport
+        # Pick transport — only use transports that are both installed and enabled in config
         registry = get_registry()
-        transport_cfg = self._config.client
         available = registry.available()
 
         if not available:
             raise TransportError("No transports installed. Install umbra-transport-raw.")
 
-        transport_name = available[0]
+        # Filter to transports that have a config entry and are enabled
+        enabled_in_config = [
+            name for name in available
+            if name in self._config.transport
+            and getattr(self._config.transport[name], "enabled", True)
+        ]
+        if not enabled_in_config:
+            raise TransportError(
+                f"No configured+enabled transport found. "
+                f"Installed: {available}. "
+                f"Add a matching [transport.<name>] section with enabled=true to your config."
+            )
+
+        transport_name = enabled_in_config[0]
         log.info("client.using_transport", transport=transport_name)
         transport = registry.create(transport_name)
 

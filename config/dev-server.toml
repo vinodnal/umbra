@@ -3,6 +3,7 @@
 
 [general]
 mode = "server"
+private_key = "keys/server.key"
 log_level = "debug"
 log_format = "console"
 
