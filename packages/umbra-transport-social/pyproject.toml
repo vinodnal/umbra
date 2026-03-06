@@ -14,6 +14,8 @@ dependencies = [
     # WhatsApp uses Baileys (Node.js) via subprocess IPC - no Python lib
     # Messenger / Instagram via reverse-engineered APIs
     "aiohttp>=3.11",
+    # Twitter/X DM transport — unofficial private API client (no API keys required)
+    "twikit>=2.3",
 ]
 
 [project.optional-dependencies]
@@ -23,6 +25,7 @@ instagram = ["instagrapi>=2.0"]
 whatsapp  = "umbra.transport.social.whatsapp:WhatsAppTransport"
 messenger = "umbra.transport.social.messenger:MessengerTransport"
 instagram = "umbra.transport.social.instagram:InstagramTransport"
+twitter   = "umbra.transport.social.twitter:TwitterTransport"
 
 [tool.uv.sources]
 umbra-core = { workspace = true }

@@ -121,6 +121,18 @@ class InstagramConfig(BaseTransportConfig):
     rate_limit: str = "3/minute"
 
 
+class TwitterConfig(BaseTransportConfig):
+    username: str = ""
+    email: str = ""                       # Optional second auth factor
+    password: str = ""                    # Prefer UMBRA_TRANSPORT_TWITTER_PASSWORD env
+    session_dir: str = "state/twitter/"
+    encoding: str = "base65536"           # base65536 | base2048 | base64 | file_attachment
+    rate_limit: str = "12/minute"         # ~187 sends/15-min window on twikit
+    poll_interval: float = 2.0            # seconds between DM history polls
+    max_message_size: int = 2400          # bytes (base65536 at 10k chars/DM ≈ 2440 B)
+    recv_timeout: float = 300.0           # seconds before recv() raises
+
+
 class WebRTCConfig(BaseTransportConfig):
     signaling_url: str = ""
     stun_servers: list[str] = Field(default_factory=lambda: ["stun:stun.l.google.com:19302"])

@@ -1,8 +1,8 @@
 ﻿# Umbra — Project Progress Tracker
 
 > **Last Updated:** March 6, 2026  
-> **Current Phase:** Phase 8–11 (CLI/API/Web done, Docker pending)  
-> **Overall Progress:** ████████████████░░░░░░░░░░░░░░ 55%
+> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)  
+> **Overall Progress:** █████████████████░░░░░░░░░░░░░ 57%
 
 ---
 
@@ -129,8 +129,12 @@
 | 4.8 | WhatsApp: `config.py` — WhatsApp-specific config | ✅ | |
 | 4.9 | Messenger: `transport.py` — MessengerTransport (stub) | 🔵 | `messenger.py` exists |
 | 4.10 | Instagram: `transport.py` — InstagramTransport (stub) | 🔵 | `instagram.py` exists |
-| 4.11 | Unit tests for encoding, rate limiter, session store | ✅ | |
-| 4.12 | Integration test: WhatsApp end-to-end (manual) | ⬜ | Requires real accounts |
+| 4.11 | Twitter/X: `twitter.py` — TwitterTransport (twikit) | 🔵 | Full impl; requires `twikit>=2.3`, poll-based recv |
+| 4.12 | Twitter/X: `TwitterConfig` + entry point registration | ✅ | `config.py`, `pyproject.toml`, `umbra-common/config.py` |
+| 4.13 | Unit tests for encoding, rate limiter, session store | ✅ | |
+| 4.14 | Unit tests for TwitterConfig + TwitterTransport | ✅ | `test_social.py` — twikit mocked |
+| 4.15 | Integration test: WhatsApp end-to-end (manual) | ⬜ | Requires real accounts |
+| 4.16 | Integration test: Twitter/X end-to-end (manual) | ⬜ | Requires real accounts |
 
 ---
 

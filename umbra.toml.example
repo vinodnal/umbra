@@ -96,6 +96,28 @@ rate_limit = "6/minute"
 # Path to the compiled Baileys bridge script
 bridge_script = "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
 
+[transport.twitter]
+# Twitter/X DM transport — tunnels data through Direct Messages via twikit
+# Two accounts needed: one for client, one for server/relay.
+# After first login cookies are saved; subsequent starts skip the password flow.
+enabled = false
+# Twitter/X username (without @)
+username = ""
+# Email address for the account (used as second auth info during login)
+email = ""
+# Account password.  Prefer: UMBRA_TRANSPORT_TWITTER_PASSWORD=<value>
+password = ""
+# Directory where session cookies are persisted
+session_dir = "state/twitter/"
+# Encoding: base65536 (default, ~2 440 B/DM) | base2048 | base64
+encoding = "base65536"
+# Rate limit for outgoing DMs (~12.5/min is the ~187/15-min API window)
+rate_limit = "12/minute"
+# Seconds between DM history polls on the receive path
+poll_interval = 2.0
+# Maximum binary payload per DM (bytes) — base65536 at 10 000 chars ≈ 2 440 B
+max_message_size = 2400
+
 [transport.dns]
 # DNS resolver to forward queries to
 resolver = "8.8.8.8:53"
