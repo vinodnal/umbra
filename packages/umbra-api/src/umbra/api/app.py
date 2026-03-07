@@ -340,8 +340,8 @@ def create_app(
     )
     async def update_config(body: ConfigUpdateRequest) -> OkResponse:
         """Write raw TOML to umbra.toml and validate it first."""
-        import tomllib
         from pathlib import Path
+        import tomllib
 
         # Validate TOML parses correctly.
         try:
@@ -359,7 +359,9 @@ def create_app(
             raise HTTPException(status_code=500, detail=f"Failed to write config: {exc}") from exc
 
         log.info("api.config_updated", path=config_path)
-        return OkResponse(message=f"Configuration saved to {config_path}. Restart the daemon to apply changes.")
+        return OkResponse(
+            message=f"Configuration saved to {config_path}. Restart the daemon to apply."
+        )
 
     @app.post(
         "/api/v1/config/validate",
@@ -516,9 +518,7 @@ def create_app(
         result: list[TransportInfoModel] = []
         for name in reg.available():
             tcfg = cfg.get_transport_config(name)
-            result.append(
-                TransportInfoModel(name=name, installed=True, enabled=tcfg.enabled)
-            )
+            result.append(TransportInfoModel(name=name, installed=True, enabled=tcfg.enabled))
         return result
 
     @app.get(
@@ -600,7 +600,9 @@ def create_app(
             raise HTTPException(status_code=404, detail=f"Transport '{name}' not found")
 
         if daemon is None:
-            return OkResponse(message=f"Daemon not running; transport '{name}' will start when daemon starts.")
+            return OkResponse(
+                message=f"Daemon not running; transport '{name}' will start when daemon starts."
+            )
 
         # Ask the daemon's transport manager to reconnect the named transport.
         tm = getattr(daemon, "_transport_manager", None)
@@ -609,7 +611,7 @@ def create_app(
             async def _do_restart() -> None:
                 try:
                     await tm.restart(name)
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     log.warning("api.transport_restart_failed", transport=name, error=str(exc))
 
             background_tasks.add_task(_do_restart)
@@ -657,8 +659,15 @@ def create_app(
             raise HTTPException(status_code=422, detail="config body must not be empty")
 
         config_path = _modify_transport_config(name, body.config)
-        log.info("api.transport_config_updated", transport=name, fields=list(body.config.keys()), config_path=config_path)
-        return OkResponse(message=f"Transport '{name}' config updated. Restart the daemon to apply.")
+        log.info(
+            "api.transport_config_updated",
+            transport=name,
+            fields=list(body.config.keys()),
+            config_path=config_path,
+        )
+        return OkResponse(
+            message=f"Transport '{name}' config updated. Restart the daemon to apply."
+        )
 
     # ── Logs ──────────────────────────────────────────────────────────────────
 

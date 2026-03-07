@@ -227,9 +227,9 @@ class UmbraConfig(BaseModel):
 
     def to_toml(self) -> str:
         """Serialize the current config to TOML format."""
-        import tomli_w  # type: ignore[import-untyped]
+        import tomli_w
 
-        def _ev(val: Any) -> Any:
+        def _ev(val: Any) -> Any:  # noqa: ANN401
             """Return the primitive value of an enum (or str fallback)."""
             return val.value if hasattr(val, "value") else str(val)
 
@@ -293,7 +293,7 @@ class UmbraConfig(BaseModel):
         if transport_data:
             data["transport"] = transport_data
 
-        return tomli_w.dumps(data)
+        return str(tomli_w.dumps(data))
 
     def save_to_toml(self, path: str | Path) -> None:
         """Write current config to a TOML file."""
@@ -317,7 +317,7 @@ def update_transport_in_toml(
     p = Path(path)
 
     try:
-        import tomli_w  # type: ignore[import-untyped]
+        import tomli_w
 
         existing_data: dict[str, Any] = {}
         if p.exists():

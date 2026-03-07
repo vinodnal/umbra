@@ -216,9 +216,12 @@ class TestTransportsConfigure:
             encoding="utf-8",
         )
         result = invoke(
-            "transports", "configure", "raw-tcp",
+            "transports",
+            "configure",
+            "raw-tcp",
             "address=relay.example.com:443",
-            "--config", str(cfg_file),
+            "--config",
+            str(cfg_file),
         )
         assert result.exit_code == 0, result.output
 
@@ -226,9 +229,12 @@ class TestTransportsConfigure:
         cfg_file = tmp_path / "umbra.toml"
         cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
         result = invoke(
-            "transports", "configure", "raw-tcp",
+            "transports",
+            "configure",
+            "raw-tcp",
             "not_a_kv_pair",
-            "--config", str(cfg_file),
+            "--config",
+            str(cfg_file),
         )
         assert result.exit_code != 0
 
@@ -240,9 +246,7 @@ class TestTransportsConfigure:
 
 class TestTransportsNoApi:
     def test_restart_without_api_exits_nonzero(self) -> None:
-        result = invoke(
-            "transports", "restart", "raw-tcp", "--api", "http://127.0.0.1:19999"
-        )
+        result = invoke("transports", "restart", "raw-tcp", "--api", "http://127.0.0.1:19999")
         assert result.exit_code != 0
 
     def test_stats_without_api_exits_nonzero(self) -> None:

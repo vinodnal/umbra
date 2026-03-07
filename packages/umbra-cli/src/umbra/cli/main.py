@@ -310,7 +310,7 @@ def _list_transports_table(config_file: str = "umbra.toml") -> None:
     table.add_column("Enabled", justify="center")
     for name in available:
         tcfg = cfg.get_transport_config(name)
-        enabled_str = "[green]✓[/green]" if tcfg.enabled else "[dim]–[/dim]"
+        enabled_str = "[green]✓[/green]" if tcfg.enabled else "[dim]-[/dim]"
         table.add_row(name, enabled_str)
     console.print(table)
 
@@ -430,7 +430,7 @@ def transports_stats(
             table.add_column("Field", style="cyan")
             table.add_column("Value")
             table.add_row("Status", str(d.get("status", "—")))
-            table.add_row("Enabled", "✓" if d.get("enabled") else "–")
+            table.add_row("Enabled", "✓" if d.get("enabled") else "-")
             table.add_row("Sent", _fmt_bytes(d.get("bytes_sent", 0)))
             table.add_row("Received", _fmt_bytes(d.get("bytes_received", 0)))
             table.add_row("Latency", _fmt_latency(d.get("latency_ms")))
@@ -466,7 +466,7 @@ def transports_stats(
 @transports_app.command("configure")
 def transports_configure(
     name: str = typer.Argument(..., help="Transport name to configure."),
-    settings: list[str] = typer.Argument(
+    settings: list[str] = typer.Argument(  # noqa: B008
         ..., help="Key=value pairs to set (e.g. address=relay.example.com:443 enabled=true)."
     ),
     config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
@@ -531,7 +531,9 @@ def _set_transport_enabled(name: str, enabled: bool, config_file: str = "umbra.t
     _modify_transport_file(name, {"enabled": enabled}, config_file)
 
 
-def _modify_transport_file(name: str, updates: dict[str, Any], config_file: str = "umbra.toml") -> None:
+def _modify_transport_file(
+    name: str, updates: dict[str, Any], config_file: str = "umbra.toml"
+) -> None:
     """Apply *updates* to [transport.<name>] section in a TOML file.
 
     Delegates to the shared ``update_transport_in_toml`` utility from umbra-common.
