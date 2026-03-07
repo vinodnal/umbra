@@ -27,7 +27,10 @@ cd umbra
 # 2. Install all workspace packages and their dependencies
 uv sync
 
-# 3. Install Node.js deps for the web dashboard (required for the full dev stack)
+# 3. Install pre-commit hooks (linting + type-checking run automatically on commit)
+uv run pre-commit install --install-hooks
+
+# 4. Install Node.js deps for the web dashboard (required for the full dev stack)
 pnpm install
 ```
 
@@ -153,6 +156,34 @@ umbra dev typecheck                   # mypy (Python) + tsc (TypeScript)
 umbra dev typecheck --python          # mypy only
 umbra dev typecheck --ts              # tsc only
 ```
+
+---
+
+## Pre-commit Hooks
+
+Pre-commit hooks run ruff (lint + format), mypy, and a set of file-hygiene
+checks **automatically on every `git commit`**, catching issues before they
+reach CI.
+
+They are installed automatically by `umbra dev setup`.  To install manually:
+
+```bash
+uv run pre-commit install --install-hooks
+```
+
+To run against all files without committing:
+
+```bash
+uv run pre-commit run --all-files
+```
+
+To update hook versions to the latest releases:
+
+```bash
+uv run pre-commit autoupdate
+```
+
+Hook config lives in `.pre-commit-config.yaml`.
 
 ---
 

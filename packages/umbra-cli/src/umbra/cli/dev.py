@@ -197,6 +197,19 @@ def dev_setup(
     # ── Twitter/X credentials ─────────────────────────────────────────────────
     _setup_twitter_credentials(root)
 
+    # ── pre-commit hooks ──────────────────────────────────────────────────────
+    console.print()
+    try:
+        subprocess.run(
+            ["uv", "run", "pre-commit", "install", "--install-hooks"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+        )
+        console.print("[green]pre-commit hooks installed[/green]")
+    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+        console.print(f"[yellow]pre-commit install skipped: {exc}[/yellow]")
+
     console.print()
     console.print("[bold green]Setup complete.[/bold green] Start the dev stack:")
     console.print("  [cyan]umbra dev up[/cyan]")

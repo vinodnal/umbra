@@ -47,6 +47,7 @@ we can assign it before you start work.
 git clone https://github.com/<your-fork>/umbra.git
 cd umbra
 uv sync
+uv run pre-commit install --install-hooks
 ```
 
 ### Create a branch
