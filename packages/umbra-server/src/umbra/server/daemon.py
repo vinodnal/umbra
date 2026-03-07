@@ -106,12 +106,18 @@ class ServerDaemon:
         key_path = config.general.private_key
         try:
             local_key = KeyPair.load(key_path)
+            log.info("server.loaded_key", path=key_path)
         except FileNotFoundError:
             log.info("server.generating_key", path=key_path)
             local_key = KeyPair.generate_and_save(key_path)
 
         # Load allowed client keys from directory
         allowed_keys = _load_allowed_keys(config.server.allowed_keys_dir)
+        log.info(
+            "server.allowed_keys_loaded",
+            directory=config.server.allowed_keys_dir,
+            count=len(allowed_keys),
+        )
         return cls(config, local_key, allowed_keys if allowed_keys else None)
 
     @property

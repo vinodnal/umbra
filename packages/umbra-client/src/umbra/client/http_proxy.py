@@ -94,11 +94,13 @@ class HttpConnectProxy:
         """Parse one CONNECT request and set up the relay."""
         headers_raw = await self._read_headers(client)
         if headers_raw is None:
+            log.warning("http_proxy.request_timeout")
             await client.send(b"HTTP/1.1 408 Request Timeout\r\n\r\n")
             return
 
         m = _CONNECT_RE.match(headers_raw)
         if not m:
+            log.warning("http_proxy.bad_request")
             await client.send(_HTTP_400)
             return
 
@@ -123,6 +125,7 @@ class HttpConnectProxy:
             async with anyio.create_task_group() as tg:
                 tg.start_soon(_relay, client, stream, "client→tunnel")
                 tg.start_soon(_relay_back, stream, client, "tunnel→client")
+        log.debug("http_proxy.relay_ended", destination=destination)
 
     async def _read_headers(self, stream: anyio.abc.ByteStream) -> bytes | None:
         """Read until ``\\r\\n\\r\\n`` or max header size exceeded."""

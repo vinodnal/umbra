@@ -84,6 +84,7 @@ class ClientDaemon:
         key_path = config.general.private_key
         try:
             local_key = KeyPair.load(key_path)
+            log.info("client.loaded_key", path=key_path)
         except FileNotFoundError:
             log.info("client.generating_key", path=key_path)
             local_key = KeyPair.generate_and_save(key_path)
@@ -169,7 +170,7 @@ class ClientDaemon:
             self._cancel_scope = tg.cancel_scope
             tg.start_soon(self._handle_signals)
             if self._config.api.enabled:
-                tg.start_soon(self._run_api)
+                tg.start_soon(self._run_api_safe)
             tg.start_soon(self._connect_loop)
 
     async def _handle_signals(self) -> None:
@@ -206,6 +207,18 @@ class ClientDaemon:
         log.info("api.starting", listen=self._config.api.listen)
         await server.serve()
 
+    async def _run_api_safe(self) -> None:
+        """Wrapper around ``_run_api`` that catches errors without crashing the daemon.
+
+        An API failure is non-fatal — the tunnel continues to serve clients
+        even if the management API goes down.
+        """
+        try:
+            await self._run_api()
+        except Exception as exc:
+            log.error("api.crashed", error=str(exc), exc_info=True)
+            log.warning("api.disabled", reason="see api.crashed log entry above")
+
     async def _connect_loop(self) -> None:
         """Connection loop with exponential back-off and jitter on failure.
 
@@ -225,6 +238,10 @@ class ClientDaemon:
             try:
                 await self._connect_once()
                 # Successful connection terminated gracefully — reset back-off.
+                log.debug(
+                    "client.backoff_reset",
+                    next_backoff=self._config.client.reconnect_base_delay,
+                )
                 backoff = self._config.client.reconnect_base_delay
             except (TransportError, HandshakeError, OSError) as exc:
                 log.warning("client.reconnecting", error=str(exc), backoff=round(backoff, 2))

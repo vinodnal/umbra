@@ -18,6 +18,9 @@ import importlib.metadata
 from typing import Any
 
 from umbra.common.errors import TransportNotFoundError
+from umbra.common.logging import get_logger
+
+log = get_logger(__name__)
 
 _ENTRY_POINT_GROUP = "umbra.transports"
 
@@ -39,6 +42,7 @@ class TransportRegistry:
         eps = importlib.metadata.entry_points(group=_ENTRY_POINT_GROUP)
         for ep in eps:
             result[ep.name] = ep.value
+        log.info("registry.transports_discovered", count=len(result), names=sorted(result))
         return result
 
     def _ensure_discovered(self) -> None:
@@ -75,10 +79,12 @@ class TransportRegistry:
         except Exception as exc:
             from umbra.common.errors import TransportError
 
+            log.error("registry.transport_load_failed", name=name, ep=ep_value, error=str(exc))
             raise TransportError(
                 f"Failed to load transport {name!r} from {ep_value!r}: {exc}"
             ) from exc
 
+        log.debug("registry.transport_loaded", name=name, ep=ep_value)
         self._loaded[name] = cls
         return cls  # type: ignore[no-any-return]
 

@@ -96,6 +96,7 @@ class Socks5Server:
 
         if _AUTH_NONE not in methods:
             await stream.send(bytes([_SOCKS5_VERSION, _AUTH_UNACCEPTABLE]))
+            log.warning("socks5.auth_rejected", reason="client requires authentication")
             raise ProtocolError("SOCKS5: client requires authentication")
         await stream.send(bytes([_SOCKS5_VERSION, _AUTH_NONE]))
 
@@ -105,6 +106,7 @@ class Socks5Server:
 
         if cmd != _CMD_CONNECT:
             await stream.send(_socks5_reply(_REP_CMD_NOT_SUPPORTED))
+            log.warning("socks5.cmd_rejected", cmd=f"{cmd:#x}")
             raise ProtocolError(f"SOCKS5: unsupported command {cmd:#x}")
 
         destination = await _read_destination(stream, atyp)
@@ -125,6 +127,7 @@ class Socks5Server:
         async with anyio.create_task_group() as tg:
             tg.start_soon(_relay_socks_to_tunnel, stream, tunnel_stream)
             tg.start_soon(_relay_tunnel_to_socks, tunnel_stream, stream)
+        log.debug("socks5.relay_ended", destination=destination)
 
 
 async def _relay_socks_to_tunnel(src: anyio.abc.ByteStream, dst: object) -> None:
@@ -171,6 +174,7 @@ async def _read_destination(stream: anyio.abc.ByteStream, atyp: int) -> str:
         addr_bytes = await _recv_exactly(stream, 16)
         host = f"[{ipaddress.IPv6Address(addr_bytes)}]"
     else:
+        log.warning("socks5.unknown_atyp", atyp=f"{atyp:#x}")
         raise ProtocolError(f"SOCKS5: unknown address type {atyp:#x}")
 
     port_bytes = await _recv_exactly(stream, 2)

@@ -27,6 +27,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from umbra.common.errors import HandshakeError, ProtocolError
+from umbra.common.logging import get_logger
 
 from .crypto import HandshakeState, KeyPair, NoiseSession
 from .mux import Multiplexer, MuxStream
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
     from umbra.common.types import StreamId
 
     from .transport import Transport
+
+log = get_logger(__name__)
 
 
 class TunnelStream:
@@ -102,6 +105,7 @@ class TunnelClient:
         """Open a new stream to ``destination`` ('host:port')."""
         if self._mux is None:
             raise ProtocolError("Not connected — call connect() first")
+        log.debug("tunnel.opening_stream", destination=destination)
         mux_stream = await self._mux.open_stream()
         # Send connect request
         await mux_stream.send(f"CONNECT {destination}\r\n".encode())
@@ -109,6 +113,11 @@ class TunnelClient:
         ack = await mux_stream.recv()
         if not ack.startswith(b"OK"):
             raise ProtocolError(f"Server rejected connect to {destination!r}: {ack!r}")
+        log.debug(
+            "tunnel.stream_opened",
+            destination=destination,
+            stream_id=int(mux_stream.stream_id),
+        )
         return TunnelStream(mux_stream, destination)
 
     async def run(self) -> None:
@@ -131,6 +140,7 @@ class TunnelClient:
             await self._mux.ping()
 
     async def close(self) -> None:
+        log.debug("tunnel.closing", role="client")
         if self._mux:
             await self._mux.close()
         if self._transport:
@@ -154,6 +164,7 @@ class TunnelServer:
 
         Returns a ``TunnelServerSession`` that yields inbound streams.
         """
+        log.debug("tunnel.handshake_starting", role="server")
         hs = HandshakeState.responder(self._local_key)
 
         raw1 = await _recv_handshake(transport)
@@ -166,6 +177,7 @@ class TunnelServer:
             from umbra.common.utils import key_fingerprint
 
             fp = key_fingerprint(client_pub) if client_pub else "unknown"
+            log.warning("tunnel.auth_rejected", client_fp=fp)
             raise HandshakeError(f"Client key not authorised: {fp}")
 
         msg2 = hs.write_message()
@@ -174,6 +186,11 @@ class TunnelServer:
         session = hs.finalize()
         encrypted_transport = _EncryptedTransport(transport, session)
         mux = Multiplexer(encrypted_transport, is_client=False)
+
+        from umbra.common.utils import key_fingerprint as _kfp
+
+        client_fp = _kfp(client_pub) if client_pub else "unknown"
+        log.info("tunnel.handshake_complete", role="server", client_fp=client_fp[:16])
         return TunnelServerSession(mux, transport, session, client_public=client_pub)
 
 
@@ -203,6 +220,11 @@ class TunnelServerSession:
         req_line = await stream.recv()
         destination = _parse_connect(req_line)
         await stream.send(b"OK\r\n")
+        log.debug(
+            "tunnel.stream_accepted",
+            destination=destination,
+            stream_id=int(stream.stream_id),
+        )
         return stream, destination
 
     async def run(self) -> None:
@@ -210,6 +232,7 @@ class TunnelServerSession:
         await self._mux.run()
 
     async def close(self) -> None:
+        log.debug("tunnel.closing", role="server")
         await self._mux.close()
         await self._transport.close()
 
