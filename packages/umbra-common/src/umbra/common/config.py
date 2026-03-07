@@ -302,6 +302,29 @@ class UmbraConfig(BaseModel):
         path.write_text(self.to_toml(), encoding="utf-8")
 
 
+# ─── Transport class registry ──────────────────────────────────────────────────
+
+_TRANSPORT_CONFIG_CLASSES: dict[str, type[BaseTransportConfig]] = {
+    "raw-tcp": RawTcpConfig,
+    "raw-tls": RawTlsConfig,
+    "raw-ws": RawWsConfig,
+    "whatsapp": WhatsAppConfig,
+    "messenger": MessengerConfig,
+    "instagram": InstagramConfig,
+    "twitter": TwitterConfig,
+    "webrtc": WebRTCConfig,
+    "dns": DnsConfig,
+}
+
+
+def get_transport_config_class(name: str) -> type[BaseTransportConfig]:
+    """Return the config Pydantic model class for the named transport.
+
+    Falls back to ``BaseTransportConfig`` for unknown/third-party transports.
+    """
+    return _TRANSPORT_CONFIG_CLASSES.get(name, BaseTransportConfig)
+
+
 def update_transport_in_toml(
     path: str | Path,
     transport_name: str,

@@ -459,3 +459,98 @@ class TestApiKeyVariants:
         c = TestClient(app)
         resp = c.get("/api/v1/status", headers={"X-Api-Key": ""})
         assert resp.status_code == 401
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Transport schema endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportSchemaEndpoint:
+    def test_schema_returns_200_for_installed_transport(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.get(f"/api/v1/transports/{name}/schema")
+        assert resp.status_code == 200
+
+    def test_schema_has_name_field(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.get(f"/api/v1/transports/{name}/schema")
+        data = resp.json()
+        assert data["name"] == name
+
+    def test_schema_has_fields_dict(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.get(f"/api/v1/transports/{name}/schema")
+        data = resp.json()
+        assert isinstance(data["fields"], dict)
+
+    def test_schema_fields_have_type_key(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.get(f"/api/v1/transports/{name}/schema")
+        data = resp.json()
+        for _field_name, field_def in data["fields"].items():
+            assert "type" in field_def, f"Field {_field_name!r} missing 'type'"
+
+    def test_schema_enabled_field_is_boolean(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.get(f"/api/v1/transports/{name}/schema")
+        data = resp.json()
+        if "enabled" in data["fields"]:
+            assert data["fields"]["enabled"]["type"] == "boolean"
+
+    def test_schema_404_for_unknown_transport(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/transports/no-such-transport-xyz/schema")
+        assert resp.status_code == 404
+
+    def test_schema_has_sensitive_flag(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.get(f"/api/v1/transports/{name}/schema")
+        data = resp.json()
+        for _field_name, field_def in data["fields"].items():
+            assert "sensitive" in field_def
+
+    def test_schema_known_transport_raw_tls(self, client: TestClient) -> None:
+        """raw-tls should expose address, sni, alpn, verify, ca_cert fields."""
+        transports_list = client.get("/api/v1/transports").json()
+        names = {t["name"] for t in transports_list}
+        if "raw-tls" not in names:
+            return
+        resp = client.get("/api/v1/transports/raw-tls/schema")
+        assert resp.status_code == 200
+        data = resp.json()
+        fields = data["fields"]
+        assert "enabled" in fields
+        assert "address" in fields
+        assert "sni" in fields
+        assert fields["enabled"]["type"] == "boolean"
+        assert fields["address"]["type"] == "string"
+
+    def test_schema_known_transport_raw_tcp(self, client: TestClient) -> None:
+        transports_list = client.get("/api/v1/transports").json()
+        names = {t["name"] for t in transports_list}
+        if "raw-tcp" not in names:
+            return
+        resp = client.get("/api/v1/transports/raw-tcp/schema")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "fields" in data
+        assert "enabled" in data["fields"]
+        assert "address" in data["fields"]

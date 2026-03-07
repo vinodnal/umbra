@@ -19,6 +19,7 @@ Endpoints:
     POST /api/v1/transports/{name}/restart     — restart live transport instance
     GET  /api/v1/transports/{name}/config      — transport-specific config fields
     PUT  /api/v1/transports/{name}/config      — update transport config fields
+    GET  /api/v1/transports/{name}/schema      — transport config field schema (UI form)
     WS   /ws/events                            — real-time event stream (JSON lines)
     GET  /health                               — liveness check
     GET  /metrics                              — Prometheus text format (if enabled)
@@ -61,7 +62,9 @@ from .models import (
     StatsResponse,
     TransportConfigRequest,
     TransportDetailModel,
+    TransportFieldSchema,
     TransportInfoModel,
+    TransportSchemaResponse,
     TransportStatusModel,
     TunnelStatusResponse,
     ValidateConfigResponse,
@@ -668,6 +671,59 @@ def create_app(
         return OkResponse(
             message=f"Transport '{name}' config updated. Restart the daemon to apply."
         )
+
+    @app.get(
+        "/api/v1/transports/{name}/schema",
+        response_model=TransportSchemaResponse,
+        tags=["transports"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def get_transport_schema(name: str) -> TransportSchemaResponse:
+        """Return a JSON-schema description of every config field for a transport.
+
+        The UI uses this to render a typed form instead of a raw JSON editor.
+        Fields are derived from the transport's Pydantic config model.
+        """
+        from umbra.common.config import get_transport_config_class
+        from umbra.core.registry import get_registry
+
+        reg = get_registry()
+        if name not in reg.available():
+            raise HTTPException(status_code=404, detail=f"Transport '{name}' not found")
+
+        config_cls = get_transport_config_class(name)
+        raw_schema = config_cls.model_json_schema()
+        properties: dict[str, Any] = raw_schema.get("properties", {})
+        required_list: list[str] = raw_schema.get("required", [])
+
+        # Fields whose values should be masked in the UI (passwords, secrets).
+        _SENSITIVE = frozenset({"password", "api_key", "api_secret", "token", "secret", "cookie"})
+
+        def _extract_type(field_def: dict[str, Any]) -> str:
+            """Resolve the primary JSON-schema type, handling anyOf/nullable."""
+            if "type" in field_def:
+                return str(field_def["type"])
+            if "anyOf" in field_def:
+                for sub in field_def["anyOf"]:
+                    t = sub.get("type", "")
+                    if t and t != "null":
+                        return str(t)
+            return "string"
+
+        fields: dict[str, TransportFieldSchema] = {}
+        for field_name, field_def in properties.items():
+            title = str(field_def.get("title", field_name.replace("_", " ").title()))
+            fields[field_name] = TransportFieldSchema(
+                type=_extract_type(field_def),
+                title=title,
+                description=str(field_def.get("description", "")),
+                default=field_def.get("default"),
+                enum=field_def.get("enum"),
+                required=field_name in required_list,
+                sensitive=any(tok in field_name.lower() for tok in _SENSITIVE),
+            )
+
+        return TransportSchemaResponse(name=name, fields=fields)
 
     # ── Logs ──────────────────────────────────────────────────────────────────
 

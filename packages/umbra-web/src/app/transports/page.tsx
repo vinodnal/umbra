@@ -15,9 +15,11 @@ import {
   PowerOff,
   Power,
   Settings,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { api, type Transport, type TunnelStatus } from '@/lib/api';
+import { api, type Transport, type TunnelStatus, type TransportSchema } from '@/lib/api';
 import { formatBytes } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -33,6 +35,116 @@ const item = {
   show: { opacity: 1, y: 0, transition: { duration: 0.3, ease: 'easeOut' } },
 };
 
+// ── Schema-driven config field renderer ────────────────────────────────────────
+
+function FieldInput({
+  fieldName,
+  schema,
+  value,
+  onChange,
+}: {
+  fieldName: string;
+  schema: { type: string; enum: unknown[] | null; sensitive: boolean; default: unknown };
+  value: unknown;
+  onChange: (v: unknown) => void;
+}) {
+  const [revealed, setRevealed] = useState(false);
+
+  if (schema.enum && schema.enum.length > 0) {
+    return (
+      <select
+        className="w-full rounded-lg border border-border bg-black/40 px-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-umbra-500"
+        value={String(value ?? '')}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {schema.enum.map((opt) => (
+          <option key={String(opt)} value={String(opt)}>
+            {String(opt)}
+          </option>
+        ))}
+      </select>
+    );
+  }
+
+  if (schema.type === 'boolean') {
+    return (
+      <button
+        type="button"
+        onClick={() => onChange(!value)}
+        className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus:ring-1 focus:ring-umbra-500 ${
+          value ? 'bg-umbra-600' : 'bg-muted'
+        }`}
+        aria-pressed={!!value}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+            value ? 'translate-x-4' : 'translate-x-0.5'
+          }`}
+        />
+      </button>
+    );
+  }
+
+  if (schema.type === 'integer' || schema.type === 'number') {
+    return (
+      <input
+        type="number"
+        className="w-full rounded-lg border border-border bg-black/40 px-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-umbra-500"
+        value={value === null || value === undefined ? '' : String(value)}
+        onChange={(e) => {
+          const n = schema.type === 'integer' ? parseInt(e.target.value, 10) : parseFloat(e.target.value);
+          onChange(isNaN(n) ? null : n);
+        }}
+      />
+    );
+  }
+
+  if (schema.type === 'array') {
+    const arrVal = Array.isArray(value) ? (value as unknown[]).join(', ') : String(value ?? '');
+    return (
+      <input
+        type="text"
+        placeholder="Comma-separated values"
+        className="w-full rounded-lg border border-border bg-black/40 px-3 py-1.5 text-xs font-mono text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-umbra-500"
+        value={arrVal}
+        onChange={(e) =>
+          onChange(
+            e.target.value
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+          )
+        }
+      />
+    );
+  }
+
+  // Default: string (with optional sensitive masking)
+  return (
+    <div className="relative">
+      <input
+        type={schema.sensitive && !revealed ? 'password' : 'text'}
+        className="w-full rounded-lg border border-border bg-black/40 px-3 py-1.5 pr-8 text-xs font-mono text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-umbra-500"
+        value={value === null || value === undefined ? '' : String(value)}
+        onChange={(e) => onChange(e.target.value || null)}
+        placeholder={fieldName}
+      />
+      {schema.sensitive && (
+        <button
+          type="button"
+          onClick={() => setRevealed((r) => !r)}
+          className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          tabIndex={-1}
+        >
+          {revealed ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ── Schema-driven config dialog ────────────────────────────────────────────────
+
 function ConfigDialog({
   name,
   onClose,
@@ -42,23 +154,31 @@ function ConfigDialog({
 }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [edited, setEdited] = useState('{}');
+  const [schema, setSchema] = useState<TransportSchema | null>(null);
+  const [values, setValues] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
-    void api.getTransportConfig(name).then((c) => {
-      setEdited(JSON.stringify(c, null, 2));
-      setLoading(false);
-    }).catch(() => {
-      setEdited('{}');
-      setLoading(false);
-    });
+    void Promise.all([api.transportSchema(name), api.getTransportConfig(name)])
+      .then(([s, c]) => {
+        setSchema(s);
+        setValues(c);
+        setLoading(false);
+      })
+      .catch(() => {
+        // Fall back to empty schema so user can still save raw values
+        setSchema({ name, fields: {} });
+        setLoading(false);
+      });
   }, [name]);
+
+  const setField = (key: string, val: unknown) => {
+    setValues((prev) => ({ ...prev, [key]: val }));
+  };
 
   const save = async () => {
     setSaving(true);
     try {
-      const parsed = JSON.parse(edited) as Record<string, unknown>;
-      await api.updateTransportConfig(name, parsed);
+      await api.updateTransportConfig(name, values);
       toast.success(`Transport '${name}' config updated. Restart daemon to apply.`);
       onClose();
     } catch (e) {
@@ -68,6 +188,12 @@ function ConfigDialog({
     }
   };
 
+  // Determine which fields to display: schema fields ∪ current config keys
+  const fieldEntries =
+    schema && Object.keys(schema.fields).length > 0
+      ? Object.entries(schema.fields)
+      : Object.keys(values).map((k) => [k, { type: 'string', title: k, description: '', default: null, enum: null, required: false, sensitive: false }] as [string, typeof schema.fields[string]]);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
       <motion.div
@@ -75,22 +201,44 @@ function ConfigDialog({
         animate={{ opacity: 1, scale: 1 }}
         className="w-full max-w-lg rounded-xl border border-border bg-card p-6 shadow-xl"
       >
-        <h2 className="mb-4 text-lg font-semibold text-foreground">
+        <h2 className="mb-1 text-lg font-semibold text-foreground">
           Configure: <span className="font-mono text-umbra-400">{name}</span>
         </h2>
+        <p className="mb-4 text-xs text-muted-foreground">
+          Changes are saved to <code className="font-mono">umbra.toml</code>. Restart the daemon to apply.
+        </p>
+
         {loading ? (
           <div className="flex items-center gap-2 text-muted-foreground text-sm">
-            <Activity className="h-4 w-4 animate-spin" /> Loading…
+            <Activity className="h-4 w-4 animate-spin" /> Loading schema…
           </div>
         ) : (
-          <textarea
-            className="h-56 w-full resize-none rounded-lg border border-border bg-black/40 p-3 font-mono text-xs text-foreground/90 focus:outline-none focus:ring-1 focus:ring-umbra-500"
-            value={edited}
-            onChange={(e) => setEdited(e.target.value)}
-            spellCheck={false}
-          />
+          <div className="max-h-96 space-y-3 overflow-y-auto pr-1">
+            {fieldEntries.map(([fieldName, fieldDef]) => (
+              <div key={fieldName}>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="text-xs font-medium text-foreground/80">
+                    {fieldDef.title || fieldName}
+                    {fieldDef.required && <span className="ml-0.5 text-destructive">*</span>}
+                  </label>
+                  {fieldDef.description && (
+                    <span className="text-right text-[10px] text-muted-foreground">
+                      {fieldDef.description}
+                    </span>
+                  )}
+                </div>
+                <FieldInput
+                  fieldName={fieldName}
+                  schema={fieldDef}
+                  value={values[fieldName] ?? fieldDef.default ?? ''}
+                  onChange={(v) => setField(fieldName, v)}
+                />
+              </div>
+            ))}
+          </div>
         )}
-        <div className="mt-4 flex justify-end gap-2">
+
+        <div className="mt-5 flex justify-end gap-2">
           <Button variant="outline" size="sm" onClick={onClose} disabled={saving}>
             Cancel
           </Button>

@@ -334,3 +334,52 @@ class TestConfigInitPathSafety:
         invoke("config", "init", "--output", str(out))
         text = out.read_text(encoding="utf-8")
         assert "mode" in text
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# transports show — file-based (no live daemon)
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsShow:
+    def test_show_installed_transport_exits_0(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text(
+            '[general]\nmode = "server"\n'
+            '[transport.raw-tcp]\nenabled = true\naddress = "127.0.0.1:9001"\n',
+            encoding="utf-8",
+        )
+        result = invoke("transports", "show", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+
+    def test_show_displays_transport_name(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("transports", "show", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+        assert "raw-tcp" in result.output
+
+    def test_show_outputs_enabled_state(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text(
+            '[general]\nmode = "server"\n[transport.raw-tcp]\nenabled = true\n',
+            encoding="utf-8",
+        )
+        result = invoke("transports", "show", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+        assert "Enabled" in result.output or "enabled" in result.output.lower()
+
+    def test_show_unknown_transport_exits_nonzero(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("transports", "show", "no-such-transport-xyz", "--config", str(cfg_file))
+        assert result.exit_code != 0
+
+    def test_show_without_api_exits_0_for_installed(self) -> None:
+        """No --api flag: reads config file directly. raw-tcp is always installed."""
+        result = invoke("transports", "show", "raw-tcp")
+        assert result.exit_code == 0, result.output
+
+    def test_show_without_api_exits_nonzero_for_unknown(self) -> None:
+        result = invoke("transports", "show", "totally-unknown-transport-xyz")
+        assert result.exit_code != 0

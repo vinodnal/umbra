@@ -154,6 +154,22 @@ export interface PublicKeyInfo {
   b64: string;
 }
 
+export interface TransportFieldSchema {
+  type: string; // "string" | "boolean" | "integer" | "number" | "array" | "object"
+  title: string;
+  description: string;
+  default: unknown;
+  enum: unknown[] | null;
+  required: boolean;
+  sensitive: boolean;
+}
+
+export interface TransportSchema {
+  name: string;
+  /** Map of field name → schema descriptor. */
+  fields: Record<string, TransportFieldSchema>;
+}
+
 // ── API methods ──────────────────────────────────────────────────────────────
 
 export const api = {
@@ -175,6 +191,8 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ config }),
     }),
+  transportSchema: (name: string) =>
+    apiFetch<TransportSchema>(`/transports/${encodeURIComponent(name)}/schema`),
   logs: async (n = 100, level?: string, source?: string): Promise<LogEntry[]> => {
     const params = new URLSearchParams({ n: String(n) });
     if (level && level !== 'all') params.set('level', level);

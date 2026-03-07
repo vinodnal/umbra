@@ -103,6 +103,25 @@ class LogsResponse(BaseModel):
     total: int = 0
 
 
+class TransportFieldSchema(BaseModel):
+    """Schema description of a single transport config field."""
+
+    type: str  # "string" | "boolean" | "integer" | "number" | "array" | "object"
+    title: str = ""
+    description: str = ""
+    default: Any = None
+    enum: list[Any] | None = None
+    required: bool = False
+    sensitive: bool = False  # Password-like fields that should be masked in the UI
+
+
+class TransportSchemaResponse(BaseModel):
+    """Full config schema for a transport — drives form generation in the UI."""
+
+    name: str
+    fields: dict[str, TransportFieldSchema] = {}
+
+
 class ErrorResponse(BaseModel):
     error: str
     message: str

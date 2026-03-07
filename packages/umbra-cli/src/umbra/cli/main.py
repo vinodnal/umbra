@@ -315,6 +315,111 @@ def _list_transports_table(config_file: str = "umbra.toml") -> None:
     console.print(table)
 
 
+@transports_app.command("show")
+def transports_show(
+    name: str = typer.Argument(..., help="Transport name to inspect (e.g. raw-tcp)."),
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+    api_url: str = typer.Option("", "--api", help="API URL (uses local config if empty)."),
+    role: str = typer.Option(
+        "", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."
+    ),
+) -> None:
+    """Show detailed info about a transport: config values and field schema."""
+    if api_url or role:
+        import httpx
+
+        url = _resolve_api_url(api_url or _DEFAULT_SERVER_API, role)
+        try:
+            r = httpx.get(f"{url}/api/v1/transports/{name}", timeout=5)
+            if r.status_code == 404:
+                err_console.print(f"Transport '{name}' not found.")
+                raise typer.Exit(1)
+            r.raise_for_status()
+            detail = r.json()
+
+            r_schema = httpx.get(f"{url}/api/v1/transports/{name}/schema", timeout=5)
+            schema: dict[str, Any] = r_schema.json() if r_schema.status_code == 200 else {}
+        except httpx.ConnectError:
+            err_console.print(f"Cannot connect to API at {url}.")
+            raise typer.Exit(1)  # noqa: B904
+
+        rprint(f"[bold cyan]Transport:[/bold cyan] {detail['name']}")
+        rprint(
+            f"[bold]Status:[/bold]   {detail.get('status', '—')}  "
+            f"| Enabled: {'[green]✓[/green]' if detail.get('enabled') else '[dim]-[/dim]'}"
+        )
+        rprint(
+            f"[bold]Sent:[/bold]     {_fmt_bytes(detail.get('bytes_sent', 0))}"
+            f"  Received: {_fmt_bytes(detail.get('bytes_received', 0))}"
+            f"  Latency: {_fmt_latency(detail.get('latency_ms'))}"
+        )
+        _print_transport_schema_table(name, detail.get("config", {}), schema)
+    else:
+        # File-based: read config directly
+        from umbra.common.config import get_transport_config_class, load_config_or_default
+        from umbra.core.registry import get_registry
+
+        reg = get_registry()
+        if name not in reg.available():
+            err_console.print(
+                f"Transport '{name}' is not installed. "
+                "Install its package or check the transport name."
+            )
+            raise typer.Exit(1)
+
+        cfg = load_config_or_default(config)
+        tcfg = cfg.get_transport_config(name)
+        rprint(f"[bold cyan]Transport:[/bold cyan] {name}")
+        rprint(f"[bold]Enabled:[/bold]   {'[green]✓[/green]' if tcfg.enabled else '[dim]-[/dim]'}")
+        rprint(f"[bold]Config file:[/bold] {config}")
+
+        config_dict = tcfg.model_dump()
+        config_cls = get_transport_config_class(name)
+        raw_schema = config_cls.model_json_schema()
+        _print_transport_schema_table(name, config_dict, raw_schema)
+
+
+def _print_transport_schema_table(
+    transport_name: str,
+    config_dict: dict[str, Any],
+    schema: dict[str, Any],
+) -> None:
+    """Render a Rich table showing config keys, values, types, and descriptions."""
+    properties: dict[str, Any] = schema.get("properties", schema.get("fields", {}))
+
+    table = Table(title=f"Config: {transport_name}")
+    table.add_column("Field", style="cyan", no_wrap=True)
+    table.add_column("Value")
+    table.add_column("Type", style="dim")
+    table.add_column("Description", style="dim")
+
+    all_keys = list(properties.keys()) or list(config_dict.keys())
+    _SENSITIVE = frozenset({"password", "api_key", "token", "secret", "cookie"})
+
+    for key in all_keys:
+        field_def: dict[str, Any] = properties.get(key, {})
+        val = config_dict.get(key, "—")
+
+        # Mask sensitive fields
+        if any(tok in key.lower() for tok in _SENSITIVE) and val and val != "—":
+            val_str = "***"
+        elif isinstance(val, list):
+            val_str = ", ".join(str(v) for v in val)
+        else:
+            val_str = str(val) if val is not None else "—"
+
+        # Extract type from anyOf (nullable) or plain type
+        ftype = field_def.get("type", "")
+        if not ftype and "anyOf" in field_def:
+            non_null = [x.get("type", "") for x in field_def["anyOf"] if x.get("type") != "null"]
+            ftype = non_null[0] if non_null else ""
+
+        desc = str(field_def.get("description", ""))
+        table.add_row(key, val_str, ftype, desc)
+
+    console.print(table)
+
+
 @transports_app.command("list")
 def transports_list(
     config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
