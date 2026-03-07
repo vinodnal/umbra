@@ -94,6 +94,23 @@ def _save_state(root: Path, state: dict[str, Any]) -> None:
 
 
 def _pid_alive(pid: int) -> bool:
+    if platform.system() == "Windows":
+        import ctypes
+        import ctypes.wintypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            exit_code = ctypes.wintypes.DWORD(0)
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return False
+            return int(exit_code.value) == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
         return True
@@ -116,6 +133,12 @@ def _kill_pid(pid: int) -> None:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            # taskkill is fire-and-forget; poll until the process is gone
+            # (up to 3 s) before returning so callers see the true state.
+            for _ in range(30):
+                time.sleep(0.1)
+                if not _pid_alive(pid):
+                    return
         else:
             os.kill(pid, signal.SIGTERM)
             # Give the async daemon time to flush / close connections.
