@@ -95,23 +95,37 @@ def _pid_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
         return True
-    except (ProcessLookupError, PermissionError, OSError):
+    except ProcessLookupError:
         return False
+    except (PermissionError, OSError):
+        # PermissionError: process exists but we lack permission to signal it
+        # (treat as alive so callers attempt a kill rather than silently skip)
+        return True
 
 
 def _kill_pid(pid: int) -> None:
     try:
         if platform.system() == "Windows":
+            # /T kills the entire process tree rooted at <pid>.
+            # Without /T only the direct PID (cmd.exe wrapper) is killed,
+            # leaving uv.exe and the Python daemon as orphaned processes.
             subprocess.call(  # noqa: S603
-                ["taskkill", "/F", "/PID", str(pid)],  # noqa: S607
+                ["taskkill", "/F", "/T", "/PID", str(pid)],  # noqa: S607
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
         else:
             os.kill(pid, signal.SIGTERM)
-            time.sleep(0.5)
+            # Give the async daemon time to flush / close connections.
+            # 2 s is long enough for anyio task-group teardown in practice.
+            for _ in range(20):
+                time.sleep(0.1)
+                if not _pid_alive(pid):
+                    return
+            # Still alive after 2 s — escalate to SIGKILL.
             if _pid_alive(pid):
                 os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+                time.sleep(0.5)
     except (ProcessLookupError, OSError):
         pass
 
@@ -435,12 +449,16 @@ def dev_down(
         pid = info.get("pid", -1)
         if _pid_alive(pid):
             _kill_pid(pid)
-            console.print(f"[red]{name:8s}[/red]  stopped (PID {pid})")
+            if _pid_alive(pid):
+                err_console.print(f"{name:8s}  WARNING: process still alive after kill (PID {pid})")
+            else:
+                console.print(f"[red]{name:8s}[/red]  stopped (PID {pid})")
         else:
             console.print(f"[dim]{name:8s}  was not running (PID {pid})[/dim]")
+        # Save state immediately after each kill so a Ctrl+C mid-shutdown
+        # never leaves already-killed entries in the state file.
         del state[name]
-
-    _save_state(root, state)
+        _save_state(root, state)
 
 
 # ── ps ────────────────────────────────────────────────────────────────────────
