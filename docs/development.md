@@ -216,6 +216,49 @@ Hook config lives in `.pre-commit-config.yaml`.
 
 ---
 
+## `umbra transports` Command Reference
+
+Manage installed transports at runtime, updating configuration files directly
+or delegating to a running daemon via the REST API (`--api`).
+
+| Command | Description |
+|---------|-------------|
+| `umbra transports list [--config FILE]` | List all installed transports with enabled/disabled status |
+| `umbra transports enable <name> [--config FILE] [--api URL]` | Enable a transport (`enabled = true` in config) |
+| `umbra transports disable <name> [--config FILE] [--api URL]` | Disable a transport (`enabled = false` in config) |
+| `umbra transports restart <name> [--api URL]` | Hot-restart a running transport without daemon restart |
+| `umbra transports stats [name] [--api URL]` | Show live traffic statistics for one or all transports |
+| `umbra transports configure <name> key=val… [--config FILE] [--api URL]` | Update one or more config keys for a transport |
+
+**Examples:**
+
+```bash
+# List all transports and their status
+umbra transports list
+
+# Enable the DNS transport in the default config file
+umbra transports enable dns
+
+# Disable Twitter transport via a running daemon's API
+umbra transports disable twitter --api http://127.0.0.1:8081
+
+# Update the raw-tcp listen address directly in the config file
+umbra transports configure raw-tcp listen=0.0.0.0:9001
+
+# Restart a transport after a config change (no daemon restart needed)
+umbra transports restart raw-tcp --api http://127.0.0.1:8081
+
+# Show live stats for all transports
+umbra transports stats --api http://127.0.0.1:8081
+```
+
+> When `--api` is provided, commands call the REST API of the running daemon
+> (changes take effect immediately).  Without `--api`, commands edit the config
+> file on disk directly (changes take effect after the next daemon restart or
+> hot-reload).
+
+---
+
 ## Project Layout
 
 ```

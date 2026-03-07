@@ -164,6 +164,35 @@ Exposes a `/metrics` endpoint compatible with Prometheus scraping.
 
 Each transport section lives under `[transport.<name>]`.
 
+The `enabled` key controls whether a transport is active.  You can toggle it:
+
+- **Directly** — edit `umbra.toml`, then restart or send a SIGHUP to the daemon.
+- **Via CLI** — `umbra transports enable <name>` / `umbra transports disable <name>` (edits the file for you).
+- **Via REST API** — `POST /api/v1/transports/<name>/enable` or `/disable` (takes effect on next reload).
+- **Via web dashboard** — use the Enable / Disable toggle on the Transports page; the dashboard calls the REST API.
+
+Individual transport config keys can be updated without hand-editing TOML:
+
+```bash
+# CLI — writes directly to the config file
+umbra transports configure raw-tcp listen=0.0.0.0:9001
+
+# REST API — via running daemon
+curl -X PUT http://127.0.0.1:8081/api/v1/transports/raw-tcp/config \
+  -H "X-API-Key: secret" \
+  -H "Content-Type: application/json" \
+  -d '{"config": {"listen": "0.0.0.0:9001"}}'
+```
+
+The full config file can also be replaced in one request:
+
+```bash
+curl -X PUT http://127.0.0.1:8081/api/v1/config \
+  -H "X-API-Key: secret" \
+  -H "Content-Type: application/json" \
+  -d '{"config_toml": "[server]\nlisten = \"0.0.0.0:9000\"\n"}'
+```
+
 ### `[transport.raw-tcp]`
 
 ```toml
