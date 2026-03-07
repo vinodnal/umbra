@@ -192,9 +192,14 @@ umbra dev lint
 umbra dev lint --fix
 umbra dev typecheck
 
-# Install git hooks
-uv run pre-commit install
+# Install git hooks (linting + type-checking + Conventional Commits enforcement)
+uv run pre-commit install --install-hooks
+uv run pre-commit install --hook-type commit-msg
 ```
+
+All commits must follow **[Conventional Commits](https://www.conventionalcommits.org/)**.
+Run `uv run cz commit` for an interactive prompt. Releases are automated via `cz bump` +
+git-cliff — see [`CONTRIBUTING.md`](CONTRIBUTING.md#release-process).
 
 See [`docs/development.md`](docs/development.md) for the full developer guide.
 

@@ -131,23 +131,63 @@ uv run git-cliff --output CHANGELOG.md  # regenerate full changelog
 
 ## Build & Dev Commands
 
-```bash
-git checkout dev                     # Always work on dev, never main
-uv sync                              # Install all workspace packages
-uv run pytest tests/unit/            # Run unit tests
-uv run pytest tests/integration/     # Integration tests
-uv run ruff check .                  # Lint
-uv run ruff format .                 # Format
-uv run mypy --strict packages/       # Type check
-docker compose up                    # Full stack (server, API, web, monitoring)
-docker compose -f docker-compose.dev.yml up  # Dev mode with hot reload
+### First-time setup (run once after clone)
 
-# Versioning / release
-uv run cz commit                     # Interactive Conventional Commit helper
-uv run cz bump --dry-run             # Preview next version without committing
-uv run cz bump --yes                 # Bump version, commit, and tag
-uv run git-cliff --output CHANGELOG.md  # Regenerate CHANGELOG.md from full history
+```bash
+git checkout dev
+uv sync
+uv run pre-commit install --install-hooks
+uv run pre-commit install --hook-type commit-msg   # ← required for commit validation
+pnpm install
+uv run umbra dev setup                             # generate keys, patch dev configs
 ```
+
+### Daily dev workflow (`umbra dev` — preferred over raw commands)
+
+```bash
+uv run umbra dev up                  # start server + client + web in background
+uv run umbra dev ps                  # show PID/status/port per component
+uv run umbra dev logs                # follow all logs combined
+uv run umbra dev logs server         # follow server only
+uv run umbra dev down                # stop everything
+
+uv run umbra dev test                # run all tests
+uv run umbra dev test --unit         # unit tests only (fast, no network)
+uv run umbra dev lint                # ruff check + format check
+uv run umbra dev lint --fix          # auto-fix all lint issues
+uv run umbra dev typecheck           # mypy + tsc
+uv run umbra dev doctor              # check tools, keys, ports
+```
+
+### Direct commands (low-level / CI)
+
+```bash
+uv run pytest tests/unit/            # unit tests
+uv run pytest tests/integration/     # integration tests
+uv run ruff check .                  # lint
+uv run ruff format .                 # format
+uv run mypy --strict packages/       # type check
+docker compose up                    # full stack (server, API, web, monitoring)
+docker compose -f docker-compose.dev.yml up  # dev mode with hot reload
+```
+
+### Commit & release commands
+
+```bash
+uv run cz commit                     # interactive Conventional Commit prompt
+uv run cz bump --dry-run             # preview next version (no changes)
+uv run cz bump --yes                 # bump all versions, commit, tag (maintainers only)
+uv run git-cliff --output CHANGELOG.md  # regenerate CHANGELOG.md from full history
+```
+
+## CI Pipeline
+
+| Trigger | Jobs that run |
+|---------|---------------|
+| Push to `dev` or `main` | `lint` (ruff), `typecheck` (mypy), `test` (pytest unit), `build-packages` |
+| Pull request → `dev` or `main` | All of the above + `commitlint` (validates all PR commit messages) |
+| Tag `v*.*.*` pushed | `release` — tests → build all packages → GitHub Release with artifacts |
+| Manual: "Bump Version" workflow | `bump` — `cz bump` → `git-cliff` → amend + retag → push dev → triggers Release |
 
 ## Code Style
 
@@ -162,6 +202,45 @@ uv run git-cliff --output CHANGELOG.md  # Regenerate CHANGELOG.md from full hist
 
 Before implementing, check `PROGRESS.md` for current phase and task status. Update task status (`⬜` → `🔵` → `✅`) when starting/completing work. Follow the phase ordering — earlier phases are prerequisites for later ones.
 
+## Current Implementation State
+
+| Area | Status |
+|------|--------|
+| `umbra-common` — config, logging, errors, types, utils | ✅ Complete |
+| `umbra-core` — Noise IK, yamux, framing, transport ABC, registry, PT adapter | ✅ Complete |
+| `umbra-client` — SOCKS5/HTTP proxy daemon | ✅ Complete |
+| `umbra-server` — relay daemon, access control | ✅ Complete |
+| `umbra-transport-raw` — TCP, TLS, WebSocket | ✅ Complete |
+| `umbra-transport-webrtc` — WebRTC data channel (aiortc) | ✅ Complete |
+| `umbra-transport-dns` — DNS tunneling (dnspython) | ✅ Complete |
+| `umbra-transport-social` — WhatsApp (bridge scaffold + IPC), Twitter/X (twikit) | 🔵 In Progress |
+| `umbra-transport-social` — Messenger, Instagram | 🔵 Stubs only |
+| `umbra-cli` — all commands including `umbra dev` | ✅ Complete |
+| `umbra-api` — FastAPI REST + WebSocket | ✅ Complete |
+| `umbra-web` — Next.js dashboard (all 6 pages) | ✅ Complete |
+| Docker / Compose / Prometheus / Grafana | ✅ Complete |
+| Automated versioning (commitizen + git-cliff) | ✅ Complete |
+
+## New Transport Scaffold
+
+```bash
+# 1. Create the package
+mkdir -p packages/umbra-transport-myproto/src/umbra/transport/myproto
+```
+
+Minimal `packages/umbra-transport-myproto/pyproject.toml`:
+```toml
+[project]
+name = "umbra-transport-myproto"
+version = "0.1.0"    # kept in sync by `cz bump` — do not edit manually
+dependencies = ["umbra-core"]
+
+[project.entry-points."umbra.transports"]
+myproto = "umbra.transport.myproto:MyProtoTransport"
+```
+
+Implement `BaseTransport` from `umbra.core.transport` — override `connect`, `accept`, `send`, `recv`, `close`, and the `transport_id` property. Use `anyio` throughout. Lazy-import optional third-party libs and raise `TransportError` if they are missing. Add your package to `[tool.uv.sources]` in the root `pyproject.toml`, then run `uv run umbra dev build --python`.
+
 ## Key Design Decisions
 
 - **Noise IK** (not TLS) for tunnel encryption — 1-RTT mutual auth, lighter, same foundation as WireGuard
@@ -170,3 +249,14 @@ Before implementing, check `PROGRESS.md` for current phase and task status. Upda
 - **Entry points** for transport discovery — enables third-party transport packages
 - **Tor PT 2.1 spec** compliance — every transport is automatically a Tor pluggable transport
 - **GPL-3.0** license
+
+## Hard Rules (never violate)
+
+- **Never commit directly to `main`** — pre-commit hook blocks it; always use `dev` or a topic branch.
+- **Never manually edit `CHANGELOG.md`** — it is owned by `git-cliff`. Run `uv run git-cliff --output CHANGELOG.md`.
+- **Never manually edit version numbers** in any `pyproject.toml` — use `uv run cz bump`. All 11 files update atomically.
+- **Never use `asyncio` directly** in transport or protocol code — use `anyio` only.
+- **Never use `print()` or stdlib `logging`** — use `structlog` via `umbra.common.logging`.
+- **Never raise bare `Exception`** — subclass `UmbraError` from `umbra.common.errors`.
+- **Never guess at config** — all config is Pydantic-validated; read `umbra.common.config` first.
+- **Never write a WhatsApp transport in Python** — the Baileys (TypeScript) bridge is intentional; Python WA libs are abandoned.

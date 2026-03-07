@@ -1,7 +1,7 @@
 ﻿# Umbra — Project Progress Tracker
 
-> **Last Updated:** March 7, 2026  
-> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)  
+> **Last Updated:** March 7, 2026
+> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)
 > **Overall Progress:** █████████████████░░░░░░░░░░░░░ 57%
 
 ---
@@ -61,6 +61,13 @@
 | 0.35 | Create sample `umbra.toml` config | ✅ | `umbra.toml.example` |
 | 0.36 | Create `docs/development.md` (developer guide) | ✅ | |
 | 0.37 | Create `docs/deployment.md` (Docker guide) | ✅ | |
+| 0.38 | Add `cliff.toml` (git-cliff changelog config) | ✅ | Maps Conventional Commit types to Keep-a-Changelog sections |
+| 0.39 | Add `[tool.commitizen]` to root `pyproject.toml` | ✅ | semver, `major_version_zero`, `version_files` for all 11 packages |
+| 0.40 | Add `commitizen>=4.1` to dev deps + `uv sync` | ✅ | `cz bump`, `cz commit`, `cz check` available |
+| 0.41 | Add commitizen `commit-msg` hook to `.pre-commit-config.yaml` | ✅ | Validates every local commit against Conventional Commits |
+| 0.42 | Create `.github/workflows/bump.yml` (Bump Version workflow) | ✅ | Manual trigger: cz bump → git-cliff → amend + tag → push |
+| 0.43 | Rewrite `.github/workflows/release.yml` | ✅ | Tests → build all packages → GitHub Release with artifacts |
+| 0.44 | Add `commitlint` job to `.github/workflows/ci.yml` | ✅ | Validates all PR commit messages via `cz check --rev-range` | |
 
 ---
 
@@ -276,10 +283,11 @@
 | 12.2 | `docs/deployment.md` — Production deployment guide | ✅ | |
 | 12.3 | `docs/transports/` — Per-transport docs | ✅ | README + tcp/tls/ws/webrtc/dns/whatsapp.md |
 | 12.4 | `docs/configuration.md` — Config reference | ✅ | All sections + env vars + security notes |
-| 12.5 | `CONTRIBUTING.md` | ✅ | |
-| 12.6 | `CHANGELOG.md` | ✅ | |
+| 12.5 | `CONTRIBUTING.md` | ✅ | Rewritten Commit Messages + Release Process sections with full automation guide |
+| 12.6 | `CHANGELOG.md` | ✅ | Footer fixed; owned by git-cliff going forward — never edit manually |
 | 12.7 | API reference (auto-generated OpenAPI) | ✅ | docs/api-reference.md — all endpoints, WebSocket events, examples |
 | 12.8 | README badges (CI status, license, PyPI) | ✅ | CI, Docker, GPL, Python, Ruff, mypy, Codecov |
+| 12.9 | `docs/development.md` versioning & commit sections | ✅ | Conventional Commits guide, cz/cliff command reference, release flow diagram |
 
 ---
 
@@ -314,6 +322,10 @@
 | 2026-03-05 | Root pyproject.toml `[tool.uv.sources]` with workspace refs | `uv sync` now installs all workspace members via dev dep group |
 | 2026-03-05 | Frame decoder uses `msgpack.Unpacker` not `unpackb` | `unpackb` raises ExtraData on bucket-padded frames; Unpacker handles trailing bytes |
 | 2026-03-06 | Unified `umbra dev` subcommand group | Replaces scripts/dev.ps1 + scripts/dev_setup.py; handles setup/start/stop/logs/test/lint/build from one entry point |
+| 2026-03-07 | Commitizen + git-cliff for automated releases | Eliminates manual version bumps and changelog edits; `cz bump` + `git-cliff` keep all 11 version files in sync from a single command |
+| 2026-03-07 | `major_version_zero = true` in commitizen config | Breaking changes bump MINOR (not MAJOR) while project is 0.x; remove when promoting to 1.0.0 |
+| 2026-03-07 | `update_changelog_on_bump = false` in commitizen config | git-cliff owns CHANGELOG.md exclusively; avoids dual-tool conflicts |
+| 2026-03-07 | Bump Version workflow amends bump commit with changelog | Single atomic commit contains both version bump + changelog; tag always points to the augmented commit |
 
 ---
 

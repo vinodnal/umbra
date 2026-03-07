@@ -21,7 +21,7 @@ building new transport plugins for Umbra.
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/your-org/umbra.git
+git clone https://github.com/vinodnal/umbra.git
 cd umbra
 
 # 2. Switch to the development branch
@@ -30,8 +30,9 @@ git checkout dev
 # 3. Install all workspace packages and their dependencies
 uv sync
 
-# 4. Install pre-commit hooks (linting + type-checking run automatically on commit)
+# 4. Install pre-commit hooks (linting, type-checking, and commit-msg validation)
 uv run pre-commit install --install-hooks
+uv run pre-commit install --hook-type commit-msg   # enforces Conventional Commits
 
 # 5. Install Node.js deps for the web dashboard (required for the full dev stack)
 pnpm install
@@ -175,12 +176,14 @@ umbra dev typecheck --ts              # tsc only
 
 Pre-commit hooks run ruff (lint + format), mypy, and a set of file-hygiene
 checks **automatically on every `git commit`**, catching issues before they
-reach CI.
+reach CI.  The `commit-msg` hook validates commit messages against the
+[Conventional Commits](https://www.conventionalcommits.org/) specification.
 
 They are installed automatically by `umbra dev setup`.  To install manually:
 
 ```bash
 uv run pre-commit install --install-hooks
+uv run pre-commit install --hook-type commit-msg
 ```
 
 To run against all files without committing:
@@ -196,6 +199,98 @@ uv run pre-commit autoupdate
 ```
 
 Hook config lives in `.pre-commit-config.yaml`.
+
+---
+
+## Commit Messages
+
+All commits must follow **[Conventional Commits v1.0](https://www.conventionalcommits.org/)**.
+This is enforced locally by the `commit-msg` pre-commit hook and validated again
+by the `commitlint` job in CI on every pull request.
+
+```
+<type>(<scope>): <short description>      ← subject, max 72 chars
+
+[optional body — wrap at 100 chars]
+
+[optional footer(s)]
+```
+
+| Type | Changelog section | When to use |
+|------|-------------------|--------------|
+| `feat` | Added | New user-visible feature |
+| `fix` | Fixed | Bug fix |
+| `perf` / `refactor` | Changed | Performance or code improvement |
+| `docs` | Documentation | Docs only |
+| `revert` | Reverted | Reverts a previous commit |
+| `test` / `chore` / `build` / `ci` / `style` | *(hidden)* | Maintenance, no user impact |
+
+**Breaking changes** — append `!` to the type or add a `BREAKING CHANGE:` footer:
+
+```
+feat(core)!: replace Noise IK with TLS 1.3
+
+BREAKING CHANGE: Existing key pairs are incompatible. Re-run `umbra keys generate`.
+```
+
+**Interactive helper** — if you are unsure about the format:
+
+```bash
+uv run cz commit
+```
+
+This prompts you through type, scope, subject, body, and breaking-change fields
+and writes the correctly formatted message for you.
+
+---
+
+## Versioning & Releases
+
+Releases are **fully automated** — maintainers trigger one GitHub Actions workflow;
+no manual version editing or changelog authoring is needed.
+
+### Tooling
+
+| Tool | Purpose |
+|------|---------|
+| [commitizen](https://commitizen-tools.github.io/commitizen/) | `cz bump` — auto-detects next semver, updates all `pyproject.toml` `version` fields atomically |
+| [git-cliff](https://git-cliff.org/) | Regenerates `CHANGELOG.md` from the full commit history using `cliff.toml` |
+
+### Release flow
+
+```
+Conventional commits accumulate on dev
+         ↓
+Maintainer triggers "Bump Version" workflow (GitHub Actions → manual)
+         ↓   auto-detects: feat → MINOR bump, fix → PATCH bump, ! → MINOR (major_version_zero)
+cz bump → all pyproject.toml versions updated → git-cliff regenerates CHANGELOG.md
+         ↓   amend + retag + push dev
+Tag pushed (e.g. v0.2.0) → "Release" workflow fires automatically
+         ↓   unit tests → build all packages → GitHub Release with artifacts
+Open PR: dev → main   (keeps main = latest stable tag)
+```
+
+### Useful local commands
+
+```bash
+# Preview what the next version bump would be (no changes made)
+uv run cz bump --dry-run
+
+# Bump version, commit, and tag (maintainers only)
+uv run cz bump --yes
+
+# Force a specific increment
+uv run cz bump --increment MINOR --yes
+
+# Create a pre-release
+uv run cz bump --prerelease rc --yes
+
+# Regenerate CHANGELOG.md in full from scratch
+uv run git-cliff --output CHANGELOG.md
+```
+
+See [CONTRIBUTING.md](../CONTRIBUTING.md#release-process) for the full
+step-by-step release walkthrough.
 
 ---
 
@@ -304,7 +399,7 @@ Create `packages/umbra-transport-myproto/pyproject.toml`:
 ```toml
 [project]
 name = "umbra-transport-myproto"
-version = "0.1.0"
+version = "0.1.0"   # kept in sync automatically by `cz bump`
 dependencies = ["umbra-core"]
 
 [project.entry-points."umbra.transports"]
