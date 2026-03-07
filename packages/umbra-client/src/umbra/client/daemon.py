@@ -28,7 +28,7 @@ from __future__ import annotations
 import contextlib
 import random
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import anyio
 
@@ -69,7 +69,7 @@ class ClientDaemon:
         self._server_public = server_public_key
         self._tunnel: TunnelClient | None = None
         self._stats = TunnelStats(state=TunnelState.STOPPED)
-        self._active_transport: object | None = None
+        self._active_transport: Any = None
         self._active_transport_id: str = ""
         self._cancel_scope: anyio.CancelScope | None = None
         self._connection_scope: anyio.CancelScope | None = None
@@ -383,7 +383,7 @@ class ClientDaemon:
         """
         tcfg = self._config.transport.get(transport_name)
         if tcfg and hasattr(tcfg, "address") and getattr(tcfg, "address", None):
-            return str(tcfg.address)
+            return str(getattr(tcfg, "address", None))
         return self._config.server.listen
 
 

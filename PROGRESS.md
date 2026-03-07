@@ -1,8 +1,8 @@
 ﻿# Umbra — Project Progress Tracker
 
 > **Last Updated:** March 7, 2026
-> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)
-> **Overall Progress:** █████████████████░░░░░░░░░░░░░ 57%
+> **Current Phase:** Phase 4 (Messenger/Instagram stubs), completed: WhatsApp, Twitter, Docker scripts, health checks
+> **Overall Progress:** ██████████████████████░░░░░░░ 65%
 
 ---
 
@@ -131,8 +131,8 @@
 | 4.3 | `rate_limiter.py` — Token bucket with platform presets | ✅ | In umbra-common utils.py |
 | 4.4 | `session_store.py` — Persistent session storage | ✅ | |
 | 4.5 | WhatsApp: Baileys TypeScript bridge (`bridge/whatsapp/`) | ✅ | package.json, tsconfig, bridge.ts, types.ts |
-| 4.6 | WhatsApp: `whatsapp.py` — WhatsAppTransport | 🔵 | subprocess IPC scaffold; bridge RPC in progress |
-| 4.7 | WhatsApp: `bridge.py` — Bridge subprocess manager | 🔵 | Part of whatsapp.py |
+| 4.6 | WhatsApp: `whatsapp.py` — WhatsAppTransport | ✅ | subprocess IPC + full request/response correlation via anyio.Event |
+| 4.7 | WhatsApp: `bridge.py` — Bridge subprocess manager | ✅ | Integrated into whatsapp.py |
 | 4.8 | WhatsApp: `config.py` — WhatsApp-specific config | ✅ | |
 | 4.9 | Messenger: `messenger.py` — MessengerTransport (stub) | 🔵 | `messenger.py` exists; all methods raise TransportError |
 | 4.10 | Instagram: `instagram.py` — InstagramTransport (stub) | 🔵 | `instagram.py` exists; all methods raise TransportError |
@@ -268,8 +268,8 @@
 | 11.6 | `docker-compose.dev.yml` (development) | ✅ | |
 | 11.7 | Prometheus config (`deploy/prometheus.yml`) | ✅ | Scrapes server + api every 15s |
 | 11.8 | Grafana dashboard JSON (pre-provisioned) | ✅ | umbra-overview.json auto-provisioned |
-| 11.9 | Health check scripts | ⬜ | `scripts/healthcheck-{api,server,web,all}.sh` — not yet created |
-| 11.10 | Docker build verification | ⬜ | `scripts/verify-docker-builds.sh` + `.ps1` — not yet created |
+| 11.9 | Health check scripts | ✅ | `scripts/healthcheck-{api,server,web,all}.sh` |
+| 11.10 | Docker build verification | ✅ | `scripts/verify-docker-builds.sh` + `.ps1` |
 
 ---
 
@@ -298,7 +298,7 @@
 | **M0: Scaffold** | Phase 0 done | ✅ | All packages created, CI/CD, Docker, tooling configured |
 | **M1: Core Protocol** | Phase 1-2 done | ✅ | Noise crypto, yamux mux, framing, transport interface |
 | **M2: TCP Tunnel** | Phase 3, 7 done | ✅ | End-to-end TCP/TLS tunnel with SOCKS5 proxy and integration tests completeng) |
-| **M3: WhatsApp MVP** | Phase 4 (WA only) | 🔵 | Bridge scaffolded, transport stub done |
+| **M3: WhatsApp MVP** | Phase 4 (WA only) | ✅ | Bridge functional; IPC response tracking complete |
 | **M4: CLI & API** | Phase 8-9 done | ✅ | Full CLI + REST API implemented |
 | **M5: Web Dashboard** | Phase 10 done | ✅ | All 6 pages complete (dashboard, sessions, transports, logs, config, keys) |
 | **M6: All Transports** | Phase 5-6 done | 🔵 | Stubs done, full implementation pending |

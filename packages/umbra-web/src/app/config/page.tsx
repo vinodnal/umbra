@@ -101,7 +101,9 @@ function ConfigSectionCard({
                   <div className="flex items-center gap-1.5">
                     <span className="font-mono text-xs font-medium text-foreground/80">{key}</span>
                     {isHotReload && (
-                      <Zap className="h-2.5 w-2.5 shrink-0 text-amber-400/70" title="Hot-reloadable" />
+                      <span title="Hot-reloadable">
+                        <Zap className="h-2.5 w-2.5 shrink-0 text-amber-400/70" />
+                      </span>
                     )}
                   </div>
                   {fieldDef?.title && fieldDef.title !== key && (
