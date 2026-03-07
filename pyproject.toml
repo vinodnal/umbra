@@ -48,6 +48,7 @@ dev = [
     "mypy>=1.14",
     "ruff>=0.9",
     "pre-commit>=4.0",
+    "commitizen>=4.1",
     "testcontainers>=4.8",
     # Workspace packages — editable installs for development
     "umbra-api",
@@ -151,3 +152,27 @@ show_missing = true
 skip_covered = false
 # TODO: raise back to 80 once Phase 4 (social transports) is complete
 fail_under = 55
+
+# ─── Commitizen ────────────────────────────────────────────────
+# Automated version bumping via `uv run cz bump`.
+# Run `uv run cz bump --help` for options.
+[tool.commitizen]
+name              = "cz_conventional_commits"
+version           = "0.1.0"
+version_scheme    = "semver"
+tag_format        = "v$version"
+update_changelog_on_bump = false   # git-cliff owns CHANGELOG.md
+major_version_zero       = true    # 0.x.y — breaking changes bump minor
+version_files = [
+    "pyproject.toml:^version",
+    "packages/umbra-api/pyproject.toml:^version",
+    "packages/umbra-cli/pyproject.toml:^version",
+    "packages/umbra-client/pyproject.toml:^version",
+    "packages/umbra-common/pyproject.toml:^version",
+    "packages/umbra-core/pyproject.toml:^version",
+    "packages/umbra-server/pyproject.toml:^version",
+    "packages/umbra-transport-dns/pyproject.toml:^version",
+    "packages/umbra-transport-raw/pyproject.toml:^version",
+    "packages/umbra-transport-social/pyproject.toml:^version",
+    "packages/umbra-transport-webrtc/pyproject.toml:^version",
+]

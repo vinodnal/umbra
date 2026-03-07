@@ -1,5 +1,9 @@
 name: Release
 
+# Triggered automatically when bump.yml pushes a version tag to dev.
+# Builds all Python packages, generates the per-release changelog fragment,
+# and publishes a GitHub Release with the built artifacts attached.
+
 on:
   push:
     tags:
@@ -11,8 +15,9 @@ permissions:
 
 jobs:
   release:
-    name: Create GitHub Release
+    name: Build & publish GitHub Release
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,29 +28,54 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
 
-      - name: Build all packages
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      # ── Run tests before publishing ─────────────────────────────────────────
+      - name: Run unit tests
+        run: uv run pytest tests/unit/ -v --tb=short
+
+      # ── Build all workspace packages ─────────────────────────────────────────
+      - name: Build packages
         run: |
-          uv sync --frozen
+          mkdir -p dist
           for pkg in packages/*/; do
             [[ -f "${pkg}pyproject.toml" ]] || continue
-            uv build "$pkg"
+            uv build "$pkg" --out-dir dist/
           done
 
-      - name: Generate changelog
-        id: changelog
+      # ── Generate the changelog body for THIS release only ────────────────────
+      - name: Generate release notes
+        id: notes
         uses: orhun/git-cliff-action@v3
         with:
           config: cliff.toml
           args: --latest --strip header
-        continue-on-error: true   # cliff.toml optional
 
+      # ── Extract version from tag ──────────────────────────────────────────────
+      - name: Parse version
+        id: ver
+        run: |
+          TAG="${{ github.ref_name }}"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          # Determine pre-release flag
+          if [[ "$TAG" =~ -(alpha|beta|rc) ]]; then
+            echo "prerelease=true"  >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ── Create the GitHub Release ─────────────────────────────────────────────
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          body: ${{ steps.changelog.outputs.content }}
-          files: dist/*
-          draft: false
-          prerelease: ${{ contains(github.ref, '-rc') || contains(github.ref, '-alpha') || contains(github.ref, '-beta') }}
+          tag_name:   ${{ github.ref_name }}
+          name:       "Umbra ${{ steps.ver.outputs.version }}"
+          body:       ${{ steps.notes.outputs.content }}
+          files:      dist/*
+          draft:      false
+          prerelease: ${{ steps.ver.outputs.prerelease }}

@@ -80,7 +80,54 @@ WhatsApp transport uses **Baileys (TypeScript)** via a Node.js subprocess commun
 
 Flow: `topic → dev (PR) → main (PR/release)`
 
-Pre-commit blocks direct commits to `main`. CI runs on every push to `dev` and every PR targeting `main`.
+Pre-commit blocks direct commits to `main`. CI runs on every push to `dev` and every PR targeting `main` or `dev`.
+
+## Commit Message Conventions (Conventional Commits)
+
+**Every commit must follow [Conventional Commits v1.0](https://www.conventionalcommits.org/).** This is enforced by a
+`commit-msg` pre-commit hook (commitizen) and validated in CI for every PR.
+
+```
+<type>(<scope>): <short description>   ← max 72 chars
+
+[optional body — wrap at 100 chars]
+
+[optional footer(s)]
+```
+
+**Types that appear in CHANGELOG.md:** `feat` → Added, `fix` → Fixed, `perf`/`refactor` → Changed, `docs` → Documentation, `revert` → Reverted.
+
+**Types that are hidden from changelog:** `test`, `chore`, `build`, `ci`, `style`.
+
+**Scopes:** use the package/area name: `common`, `core`, `client`, `server`, `transport-raw`, `transport-dns`,
+`transport-webrtc`, `transport-social`, `cli`, `api`, `web`, `docker`, `ci`.
+
+**Breaking changes** — append `!` after the type or add `BREAKING CHANGE:` footer. Always appear in changelog.
+
+Examples:
+```
+feat(transport-dns): implement HELO handshake and session tokens
+fix(core): handle yamux window exhaustion (#42)
+refactor(client): simplify SOCKS5 state machine
+chore(deps): bump anyio from 4.3 to 4.5
+feat(core)!: replace yamux with smux multiplexer
+
+BREAKING CHANGE: Existing tunnel protocol is incompatible. Update both client and server.
+```
+
+## Versioning & Release Flow
+
+- **Versioning:** Semantic Versioning (`MAJOR.MINOR.PATCH`). While `major_version_zero = true`, breaking changes bump MINOR not MAJOR.
+- **Tooling:** `commitizen` for version bumping (`uv run cz bump`), `git-cliff` for `CHANGELOG.md` generation (`cliff.toml`).
+- **Release:** Triggered by running the **Bump Version** GitHub Actions workflow (manually). It bumps all `pyproject.toml` files, regenerates `CHANGELOG.md`, commits, tags, and pushes. The pushed tag then auto-fires the **Release** workflow which builds packages and creates a GitHub Release.
+- **Tags:** Always `v<MAJOR>.<MINOR>.<PATCH>` (e.g. `v0.2.0`). Pre-releases use `v0.2.0-rc.1`.
+- **Never** manually edit version numbers or `CHANGELOG.md`. Use `cz bump` + `git-cliff`.
+
+```bash
+uv run cz bump --dry-run   # preview next version
+uv run cz bump --yes       # bump, commit, tag
+uv run git-cliff --output CHANGELOG.md  # regenerate full changelog
+```
 
 ## Build & Dev Commands
 
@@ -94,6 +141,12 @@ uv run ruff format .                 # Format
 uv run mypy --strict packages/       # Type check
 docker compose up                    # Full stack (server, API, web, monitoring)
 docker compose -f docker-compose.dev.yml up  # Dev mode with hot reload
+
+# Versioning / release
+uv run cz commit                     # Interactive Conventional Commit helper
+uv run cz bump --dry-run             # Preview next version without committing
+uv run cz bump --yes                 # Bump version, commit, and tag
+uv run git-cliff --output CHANGELOG.md  # Regenerate CHANGELOG.md from full history
 ```
 
 ## Code Style

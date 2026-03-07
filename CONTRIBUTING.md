@@ -65,6 +65,7 @@ cd umbra
 git checkout dev          # always start from dev
 uv sync
 uv run pre-commit install --install-hooks
+uv run pre-commit install --hook-type commit-msg   # enables Conventional Commit enforcement
 ```
 
 ### Create a topic branch from dev
@@ -165,36 +166,172 @@ the full walkthrough.  Short checklist:
 
 ## Commit Messages
 
-Follow [Conventional Commits](https://www.conventionalcommits.org/):
+All commits **must** follow [Conventional Commits v1.0](https://www.conventionalcommits.org/).
+This is enforced by a `commit-msg` pre-commit hook (commitizen) and validated again in
+CI for every pull request.
+
+### Format
 
 ```
-<type>(<scope>): <short description>
+<type>(<scope>): <short description>      ← subject, max 72 chars
 
-[optional body]
+[optional body — wrap at 100 chars]
 
 [optional footer(s)]
 ```
 
-Examples:
+### Types
+
+| Type       | When to use                                         | Changelog section |
+|------------|-----------------------------------------------------|-------------------|
+| `feat`     | New user-visible feature                            | **Added**         |
+| `fix`      | Bug fix                                             | **Fixed**         |
+| `perf`     | Performance improvement                             | **Changed**       |
+| `refactor` | Code change with no behaviour change                | **Changed**       |
+| `docs`     | Documentation only                                  | **Documentation** |
+| `revert`   | Reverts a previous commit                           | **Reverted**      |
+| `test`     | Tests only — _not_ shown in changelog               | —                 |
+| `chore`    | Tooling, deps, CI — _not_ shown in changelog        | —                 |
+| `build`    | Build system changes — _not_ shown in changelog     | —                 |
+| `ci`       | CI/CD changes — _not_ shown in changelog            | —                 |
+| `style`    | Formatting/whitespace — _not_ shown in changelog    | —                 |
+
+### Scopes (optional but encouraged)
+
+Use the package/area name as the scope:
+`common`, `core`, `client`, `server`, `transport-raw`, `transport-dns`,
+`transport-webrtc`, `transport-social`, `cli`, `api`, `web`, `docker`, `ci`.
+
+### Breaking changes
+
+Append `!` to the type **or** add a `BREAKING CHANGE:` footer:
+
+```
+feat(core)!: replace Noise IK with TLS 1.3
+
+BREAKING CHANGE: Existing key pairs are no longer compatible.
+                 Run `umbra keygen` to create new keys.
+```
+
+Breaking changes always appear in the changelog regardless of type.
+
+### Examples
 
 ```
 feat(transport-dns): implement HELO handshake and session tokens
-fix(core): handle yamux window exhaustion under high load
-docs: add deployment guide
+fix(core): handle yamux window exhaustion under high load (#42)
+refactor(client): simplify SOCKS5 handshake state machine
+docs: add WebRTC transport configuration guide
+chore(deps): bump anyio from 4.3 to 4.5
+ci: parallelize unit and integration test jobs
 ```
 
-Allowed types: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`, `perf`, `ci`.
+### Interactive helper
+
+Not sure about the format? Run the commitizen helper:
+
+```bash
+uv run cz commit
+```
+
+This prompts you through type, scope, subject, body, and breaking-change fields.
 
 ---
 
 ## Release Process
 
-Releases are managed by maintainers:
+Releases are **fully automated** — maintainers trigger a single GitHub Actions workflow.
+No manual version editing or changelog authoring required.
 
-1. Update `CHANGELOG.md` under `[Unreleased]`.
-2. Bump version in all `pyproject.toml` files.
-3. Tag: `git tag v0.x.y && git push --tags`.
-4. CI publishes packages to PyPI and builds Docker images.
+### Overview
+
+```
+feat/fix commits on dev
+        │
+        ▼
+  Bump Version workflow (manual trigger)
+        │  runs: cz bump → git-cliff → amend + tag → push
+        │
+        ▼
+   Tag pushed to dev (e.g. v0.2.0)
+        │
+        ▼
+  Release workflow (tag-triggered)
+        │  runs: tests → build packages → GitHub Release
+        │
+        ▼
+  GitHub Release published with packages + release notes
+        │
+        ▼
+  Open PR: dev → main  (merge to keep main = latest stable)
+```
+
+### Step-by-step for maintainers
+
+1. **Ensure `dev` is clean and all CI is green.**
+
+2. **Trigger the Bump Version workflow** via GitHub Actions → *Bump Version* →
+   *Run workflow*:
+   - Leave *increment* blank to auto-detect from unreleased commits (recommended).
+   - Or choose `PATCH`, `MINOR`, or `MAJOR` to force a specific bump.
+   - Optionally set a `prerelease` identifier (`alpha`, `beta`, `rc`).
+
+   The workflow will:
+   - Run `cz bump` to update all `version` fields across all `pyproject.toml` files.
+   - Run `git-cliff` to regenerate `CHANGELOG.md` from the full commit history.
+   - Amend the bump commit with the updated changelog and re-tag.
+   - Push the commit + tag to `dev`.
+
+3. **The Release workflow fires automatically** when the tag is pushed.
+   It runs unit tests, builds all packages, generates release notes for this
+   version only, and creates a GitHub Release with the built `.whl`/`.tar.gz`
+   artifacts attached.
+
+4. **Merge `dev` → `main`** via a PR once the release looks good.
+
+### Local bump (maintainers only)
+
+If you need to bump locally (e.g., testing the tooling):
+
+```bash
+git checkout dev
+git pull --rebase origin dev
+
+# Auto-detect bump from commits:
+uv run cz bump --yes
+
+# Force a specific increment:
+uv run cz bump --increment MINOR --yes
+
+# Pre-release:
+uv run cz bump --prerelease rc --yes
+
+# Preview without committing:
+uv run cz bump --dry-run
+```
+
+After bumping locally, regenerate the full changelog:
+
+```bash
+uv run git-cliff --output CHANGELOG.md
+git add CHANGELOG.md
+git commit --amend --no-edit
+git tag -f "$(uv run cz version --project | sed 's/^/v/')"
+git push origin dev --follow-tags --force-with-lease
+```
+
+### Version scheme
+
+| Condition | Bump |
+|-----------|------|
+| Commits contain `feat` | MINOR |
+| Commits contain only `fix`/`perf`/`refactor` | PATCH |
+| Any commit has `!` or `BREAKING CHANGE` footer | MINOR (while `major_version_zero = true`) |
+| First stable: set manually to `1.0.0` | MAJOR |
+
+> **Note:** `major_version_zero = true` is set in `[tool.commitizen]` — this means breaking
+> changes bump MINOR (not MAJOR) while the project is still in `0.x`. Remove that setting
+> when the project reaches `1.0.0`.
 
 ---
 
