@@ -306,3 +306,232 @@ class TestUtils:
         with pytest.raises(RuntimeError, match="always fails"):
             await retry_async(fn, max_attempts=3, base_delay=0.001)
         assert len(calls) == 3
+
+    def test_token_bucket_parse_per_hour(self) -> None:
+        from umbra.common.utils import TokenBucket
+
+        tb = TokenBucket.from_rate_string("3600/hour")
+        assert tb._rate == pytest.approx(1.0)
+        assert tb._burst == 3600
+
+    def test_token_bucket_parse_per_second_variants(self) -> None:
+        from umbra.common.utils import TokenBucket
+
+        for unit in ("second", "sec", "seconds"):
+            tb = TokenBucket.from_rate_string(f"5/{unit}")
+            assert tb._rate == pytest.approx(5.0)
+
+    def test_token_bucket_burst_minimum_one(self) -> None:
+        """Burst must be at least 1 even for fractional rates."""
+        from umbra.common.utils import TokenBucket
+
+        tb = TokenBucket.from_rate_string("1/hour")
+        assert tb._burst >= 1
+
+    @pytest.mark.asyncio
+    async def test_retry_async_only_catches_specified_exceptions(self) -> None:
+        from umbra.common.utils import retry_async
+
+        calls: list[int] = []
+
+        async def fn() -> None:
+            calls.append(1)
+            raise TypeError("wrong type")
+
+        with pytest.raises(TypeError):
+            await retry_async(fn, max_attempts=5, base_delay=0.001, exceptions=(ValueError,))
+        # TypeError is not retried; only one attempt
+        assert len(calls) == 1
+
+
+# ─── Logging ───────────────────────────────────────────────────────────────────
+
+
+class TestLogging:
+    def test_get_logger_returns_bound_logger(self) -> None:
+        from umbra.common.logging import get_logger
+
+        log = get_logger("test.module")
+        assert log is not None
+
+    def test_configure_logging_console_does_not_raise(self) -> None:
+        from umbra.common.logging import configure_logging
+
+        configure_logging(level="info", fmt="console")
+
+    def test_configure_logging_json_does_not_raise(self) -> None:
+        from umbra.common.logging import configure_logging
+
+        configure_logging(level="debug", fmt="json")
+
+    def test_configure_logging_unknown_level_defaults_to_info(self) -> None:
+        from umbra.common.logging import configure_logging
+
+        # Should not raise with an unknown level
+        configure_logging(level="unknown_level", fmt="console")
+
+
+# ─── Extra error types ─────────────────────────────────────────────────────────
+
+
+class TestAdditionalErrors:
+    def test_crypto_error_code(self) -> None:
+        from umbra.common.errors import CryptoError
+
+        e = CryptoError("bad key")
+        assert e.code == "crypto_error"
+        assert isinstance(e, Exception)
+
+    def test_handshake_error_is_crypto(self) -> None:
+        from umbra.common.errors import CryptoError, HandshakeError, UmbraError
+
+        e = HandshakeError("handshake failed")
+        assert isinstance(e, CryptoError)
+        assert isinstance(e, UmbraError)
+        assert e.code == "handshake_failed"
+
+    def test_decryption_error(self) -> None:
+        from umbra.common.errors import CryptoError, DecryptionError
+
+        e = DecryptionError("tampered data")
+        assert isinstance(e, CryptoError)
+        assert e.code == "decryption_failed"
+
+    def test_transport_disconnected_error(self) -> None:
+        from umbra.common.errors import TransportDisconnectedError, TransportError
+
+        e = TransportDisconnectedError("no connection")
+        assert isinstance(e, TransportError)
+        assert e.code == "transport_disconnected"
+
+    def test_transport_timeout_error(self) -> None:
+        from umbra.common.errors import TransportError, TransportTimeoutError
+
+        e = TransportTimeoutError("timed out")
+        assert isinstance(e, TransportError)
+        assert e.code == "transport_timeout"
+
+    def test_auth_error(self) -> None:
+        from umbra.common.errors import AuthError, UmbraError
+
+        e = AuthError("not allowed")
+        assert isinstance(e, UmbraError)
+        assert e.code == "auth_error"
+
+    def test_protocol_error(self) -> None:
+        from umbra.common.errors import ProtocolError, UmbraError
+
+        e = ProtocolError("bad frame")
+        assert isinstance(e, UmbraError)
+        assert e.code == "protocol_error"
+
+    def test_framing_error_is_protocol(self) -> None:
+        from umbra.common.errors import FramingError, ProtocolError
+
+        e = FramingError("bad length")
+        assert isinstance(e, ProtocolError)
+        assert e.code == "framing_error"
+
+    def test_multiplexer_error_is_protocol(self) -> None:
+        from umbra.common.errors import MultiplexerError, ProtocolError
+
+        e = MultiplexerError("go away")
+        assert isinstance(e, ProtocolError)
+        assert e.code == "mux_error"
+
+    def test_config_not_found_error(self) -> None:
+        from umbra.common.errors import ConfigError, ConfigNotFoundError
+
+        e = ConfigNotFoundError("/path/to/file")
+        assert isinstance(e, ConfigError)
+        assert e.code == "config_not_found"
+        assert e.path == "/path/to/file"
+        assert "/path/to/file" in str(e)
+
+    def test_to_dict_uses_code(self) -> None:
+        from umbra.common.errors import HandshakeError
+
+        e = HandshakeError("fail")
+        d = e.to_dict()
+        assert d["error"] == "handshake_failed"
+        assert d["message"] == "fail"
+
+    def test_custom_code_override(self) -> None:
+        from umbra.common.errors import UmbraError
+
+        e = UmbraError("oops", code="my_custom_code")
+        assert e.code == "my_custom_code"
+        assert e.to_dict()["error"] == "my_custom_code"
+
+
+# ─── Extra types ───────────────────────────────────────────────────────────────
+
+
+class TestAdditionalTypes:
+    def test_transport_status_all_values(self) -> None:
+        from umbra.common.types import TransportStatus
+
+        assert TransportStatus.IDLE == "idle"
+        assert TransportStatus.CONNECTING == "connecting"
+        assert TransportStatus.CONNECTED == "connected"
+        assert TransportStatus.DEGRADED == "degraded"
+        assert TransportStatus.DISCONNECTED == "disconnected"
+        assert TransportStatus.BANNED == "banned"
+
+    def test_log_level_enum(self) -> None:
+        from umbra.common.types import LogLevel
+
+        assert LogLevel.TRACE == "trace"
+        assert LogLevel.DEBUG == "debug"
+        assert LogLevel.INFO == "info"
+        assert LogLevel.WARN == "warn"
+        assert LogLevel.ERROR == "error"
+
+    def test_tunnel_stats_uptime_with_started_at(self) -> None:
+        import time
+
+        from umbra.common.types import TunnelState, TunnelStats
+
+        stats = TunnelStats(state=TunnelState.RUNNING, started_at=time.time() - 5)
+        uptime = stats.uptime_seconds
+        assert uptime is not None
+        assert 4 < uptime < 10
+
+    def test_tunnel_stats_default_state(self) -> None:
+        from umbra.common.types import TunnelState, TunnelStats
+
+        stats = TunnelStats()
+        assert stats.state == TunnelState.STOPPED
+        assert stats.bytes_sent == 0
+        assert stats.active_sessions == 0
+
+    def test_stream_info_fields(self) -> None:
+        from umbra.common.types import SessionId, StreamId, StreamInfo, TransportId
+
+        info = StreamInfo(
+            stream_id=StreamId(1),
+            session_id=SessionId("sess-abc"),
+            transport_id=TransportId("raw-tcp"),
+            destination="example.com:443",
+        )
+        assert info.destination == "example.com:443"
+        assert info.bytes_sent == 0
+        assert info.bytes_received == 0
+
+    def test_transport_stats_defaults(self) -> None:
+        from umbra.common.types import TransportId, TransportStats, TransportStatus
+
+        stats = TransportStats(transport_id=TransportId("tcp-1"))
+        assert stats.status == TransportStatus.IDLE
+        assert stats.messages_sent == 0
+        assert stats.messages_received == 0
+        assert stats.errors == 0
+        assert stats.latency_ms is None
+        assert stats.uptime_seconds is None
+
+    def test_transport_strategy_values(self) -> None:
+        from umbra.common.types import TransportStrategy
+
+        assert TransportStrategy.FAILOVER == "failover"
+        assert TransportStrategy.ROUND_ROBIN == "round-robin"
+        assert TransportStrategy.LOWEST_LATENCY == "lowest-latency"

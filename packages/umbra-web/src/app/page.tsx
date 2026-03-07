@@ -20,7 +20,7 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { api, type TunnelStatus, type Stats } from '@/lib/api';
+import { api, type TunnelStatus, type Stats, connectEventStream } from '@/lib/api';
 import { formatBytes, formatDuration, statusDotClass, statusColor } from '@/lib/utils';
 import { StatCard } from '@/components/stat-card';
 import { BandwidthChart } from '@/components/bandwidth-chart';
@@ -46,6 +46,8 @@ export default function DashboardPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [wsConnected, setWsConnected] = useState(false);
 
   const refresh = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
@@ -71,6 +73,34 @@ export default function DashboardPage() {
     return () => clearInterval(timer);
   }, [refresh]);
 
+  // WebSocket live updates — supplements the 5-second poll
+  useEffect(() => {
+    const disconnect = connectEventStream(
+      (event) => {
+        const type = event.type as string;
+        if (type === 'status_update') {
+          setStatus((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  state: (event.state as string) ?? prev.state,
+                  active_sessions: (event.active_sessions as number) ?? prev.active_sessions,
+                  active_streams: (event.active_streams as number) ?? prev.active_streams,
+                  bytes_sent: (event.bytes_sent as number) ?? prev.bytes_sent,
+                  bytes_received: (event.bytes_received as number) ?? prev.bytes_received,
+                }
+              : prev,
+          );
+        } else if (type === 'daemon_stopping' || type === 'daemon_restarting') {
+          setStatus((prev) => (prev ? { ...prev, state: 'stopping' } : prev));
+        }
+      },
+      () => setWsConnected(false),
+    );
+    setWsConnected(true);
+    return disconnect;
+  }, []);
+
   const stopDaemon = async () => {
     if (!confirm('Send stop signal to the Umbra daemon?')) return;
     setStopping(true);
@@ -82,6 +112,20 @@ export default function DashboardPage() {
       toast.error(e instanceof Error ? e.message : 'Failed to stop daemon');
     } finally {
       setStopping(false);
+    }
+  };
+
+  const restartDaemon = async () => {
+    if (!confirm('Restart the Umbra daemon? It will stop and must be restarted by the process manager.')) return;
+    setRestarting(true);
+    try {
+      const r = await api.restart();
+      toast.success(r.message ?? 'Restart signal sent');
+      setTimeout(() => void refresh(), 3000);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to restart daemon');
+    } finally {
+      setRestarting(false);
     }
   };
 
@@ -166,6 +210,15 @@ export default function DashboardPage() {
                 </span>
               </>
             ) : null}
+            {wsConnected && (
+              <>
+                <Separator orientation="vertical" className="h-3.5" />
+                <span className="flex items-center gap-1 text-xs text-emerald-400/80">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+                  Live
+                </span>
+              </>
+            )}
           </div>
           {isStopped && (
             <Button
@@ -180,16 +233,28 @@ export default function DashboardPage() {
             </Button>
           )}
           {isRunning && (
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => void stopDaemon()}
-              disabled={stopping}
-              className="gap-1.5"
-            >
-              <Square className="h-3.5 w-3.5" />
-              {stopping ? 'Stopping…' : 'Stop'}
-            </Button>
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void restartDaemon()}
+                disabled={restarting || stopping}
+                className="gap-1.5 border-amber-500/30 text-amber-400 hover:bg-amber-500/10"
+              >
+                <RotateCcw className={`h-3.5 w-3.5 ${restarting ? 'animate-spin' : ''}`} />
+                {restarting ? 'Restarting…' : 'Restart'}
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => void stopDaemon()}
+                disabled={stopping}
+                className="gap-1.5"
+              >
+                <Square className="h-3.5 w-3.5" />
+                {stopping ? 'Stopping…' : 'Stop'}
+              </Button>
+            </>
           )}
           <Button
             variant="outline"

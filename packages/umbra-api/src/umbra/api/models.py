@@ -16,6 +16,33 @@ class TransportStatusModel(BaseModel):
     connected_at: float | None = None
 
 
+class TransportDetailModel(BaseModel):
+    """Extended transport info including enabled state and live stats."""
+
+    name: str
+    description: str = ""
+    installed: bool = True
+    enabled: bool = True
+    status: str = "inactive"
+    bytes_sent: int = 0
+    bytes_received: int = 0
+    latency_ms: float | None = None
+    connected_at: float | None = None
+    config: dict[str, Any] = {}
+
+
+class TransportConfigRequest(BaseModel):
+    """Request body for updating a transport's config fields."""
+
+    config: dict[str, Any]
+
+
+class ConfigUpdateRequest(BaseModel):
+    """Request body for updating the full config (raw TOML)."""
+
+    raw: str
+
+
 class TunnelStatusResponse(BaseModel):
     state: str
     mode: str = "server"  # "server" | "client"
@@ -59,6 +86,7 @@ class TransportInfoModel(BaseModel):
     name: str
     description: str = ""
     installed: bool = True
+    enabled: bool = True
 
 
 class LogEntry(BaseModel):
@@ -73,6 +101,54 @@ class LogEntry(BaseModel):
 class LogsResponse(BaseModel):
     logs: list[LogEntry] = []
     total: int = 0
+
+
+class TransportFieldSchema(BaseModel):
+    """Schema description of a single transport config field."""
+
+    type: str  # "string" | "boolean" | "integer" | "number" | "array" | "object"
+    title: str = ""
+    description: str = ""
+    default: Any = None
+    enum: list[Any] | None = None
+    required: bool = False
+    sensitive: bool = False  # Password-like fields that should be masked in the UI
+
+
+class TransportSchemaResponse(BaseModel):
+    """Full config schema for a transport — drives form generation in the UI."""
+
+    name: str
+    fields: dict[str, TransportFieldSchema] = {}
+
+
+class ConfigFieldSchema(BaseModel):
+    """Schema description of a single top-level config field."""
+
+    type: str  # "string" | "boolean" | "integer" | "number" | "array" | "object"
+    title: str = ""
+    description: str = ""
+    default: Any = None
+    enum: list[Any] | None = None
+    required: bool = False
+    hot_reload: bool = False  # Can be changed without a full daemon restart
+    sensitive: bool = False
+
+
+class ConfigSectionSchema(BaseModel):
+    """Schema for one top-level config section (general, client, server, etc.)."""
+
+    section: str
+    title: str = ""
+    description: str = ""
+    fields: dict[str, ConfigFieldSchema] = {}
+    requires_restart: bool = True
+
+
+class FullConfigSchemaResponse(BaseModel):
+    """Schema for all core config sections — drives the config form UI."""
+
+    sections: dict[str, ConfigSectionSchema] = {}
 
 
 class ErrorResponse(BaseModel):

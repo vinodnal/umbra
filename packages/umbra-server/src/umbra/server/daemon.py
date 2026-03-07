@@ -190,11 +190,26 @@ class ServerDaemon:
 
         async with anyio.create_task_group() as tg:
             self._cancel_scope = tg.cancel_scope
+            tg.start_soon(self._handle_signals)
             if self._config.api.enabled:
                 tg.start_soon(self._run_api_safe)
             tg.start_soon(self._eviction_loop)
             async with listener:
                 await listener.serve(self._handle_connection)
+
+    async def _handle_signals(self) -> None:
+        """POSIX only: cancel the daemon on SIGTERM so teardown is graceful."""
+        import sys
+
+        if sys.platform == "win32":
+            return
+        import signal as _signal
+
+        with anyio.open_signal_receiver(_signal.SIGTERM) as sigiter:
+            async for _ in sigiter:
+                log.info("server.sigterm")
+                await self.close()
+                return
 
     async def _run_api(self) -> None:
         """Start the embedded API server with a reference to this daemon."""
@@ -427,14 +442,14 @@ def _get_remote_addr(transport: object) -> str:
             with contextlib.suppress(Exception):
                 peer = extra_fn("peername")
                 if peer:
-                    return f"{peer[0]}:{peer[1]}" if isinstance(peer, (list, tuple)) else str(peer)
+                    return f"{peer[0]}:{peer[1]}" if isinstance(peer, list | tuple) else str(peer)
     # Direct extra() method on the transport itself
     extra_fn = getattr(transport, "extra", None)
     if callable(extra_fn):
         with contextlib.suppress(Exception):
             peer = extra_fn("peername")
             if peer:
-                return f"{peer[0]}:{peer[1]}" if isinstance(peer, (list, tuple)) else str(peer)
+                return f"{peer[0]}:{peer[1]}" if isinstance(peer, list | tuple) else str(peer)
     return "unknown"
 
 

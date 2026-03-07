@@ -35,6 +35,7 @@ from umbra.common.types import (
     TunnelStats,
 )
 from umbra.common.utils import TokenBucket, format_bytes, format_duration, key_fingerprint
+from umbra.common.version import get_version
 
 __all__ = [
     "AuthError",
@@ -71,11 +72,12 @@ __all__ = [
     # errors
     "UmbraError",
     "UnknownClientError",
-    # logging
+    # logging / utils / version
     "configure_logging",
     "format_bytes",
     "format_duration",
     "get_logger",
+    "get_version",
     "key_fingerprint",
     "load_config_or_default",
 ]

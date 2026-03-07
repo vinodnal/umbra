@@ -2,14 +2,36 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, dev]
   pull_request:
-    branches: [main, develop]
+    branches: [main, dev]
 
 env:
   UV_FROZEN: "1"
 
 jobs:
+  # ── Commit message lint (PRs only) ──────────────────────────────────────────
+  commitlint:
+    name: Commit message lint
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Validate commit messages (Conventional Commits)
+        run: |
+          uv run cz check \
+            --rev-range "origin/${{ github.base_ref }}..HEAD"
+
   # ── Lint ────────────────────────────────────────────────────────────────────
   lint:
     name: Lint (ruff)

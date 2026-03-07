@@ -35,6 +35,7 @@ import anyio
 from umbra.common.errors import HandshakeError, ProtocolError, TransportError
 from umbra.common.logging import configure_logging, get_logger
 from umbra.common.types import TransportId, TunnelState, TunnelStats
+from umbra.common.version import get_version
 from umbra.core.crypto import KeyPair
 from umbra.core.registry import get_registry
 from umbra.core.tunnel import TunnelClient
@@ -71,6 +72,7 @@ class ClientDaemon:
         self._active_transport: object | None = None
         self._active_transport_id: str = ""
         self._cancel_scope: anyio.CancelScope | None = None
+        self._connection_scope: anyio.CancelScope | None = None
         self._reconnect_attempts: int = 0
 
     @classmethod
@@ -135,21 +137,47 @@ class ClientDaemon:
         if self._cancel_scope is not None:
             self._cancel_scope.cancel()
 
+    async def reconnect_transport(self, transport_name: str) -> None:
+        """Drop the active connection so the reconnect loop reconnects immediately.
+
+        Cancels the inner connection scope for the current ``_connect_once`` run
+        without stopping the daemon.  The ``_connect_loop`` will immediately pick
+        a fresh connection using the highest-priority enabled transport.
+        """
+        log.info("client.reconnect_requested", transport=transport_name)
+        if self._connection_scope is not None:
+            self._connection_scope.cancel()
+
     async def run(self) -> None:
         """Start the daemon. Blocks until cancelled."""
         configure_logging(
             level=self._config.general.log.level.value,
             fmt=self._config.general.log.format,
         )
-        log.info("client.starting", version="0.1.0")
+        log.info("client.starting", version=get_version())
         self._stats.state = TunnelState.STARTING
         self._stats.started_at = time.time()
 
         async with anyio.create_task_group() as tg:
             self._cancel_scope = tg.cancel_scope
+            tg.start_soon(self._handle_signals)
             if self._config.api.enabled:
                 tg.start_soon(self._run_api)
             tg.start_soon(self._connect_loop)
+
+    async def _handle_signals(self) -> None:
+        """POSIX only: cancel the daemon on SIGTERM so teardown is graceful."""
+        import sys
+
+        if sys.platform == "win32":
+            return
+        import signal as _signal
+
+        with anyio.open_signal_receiver(_signal.SIGTERM) as sigiter:
+            async for _ in sigiter:
+                log.info("client.sigterm")
+                await self.close()
+                return
 
     async def _run_api(self) -> None:
         """Start the embedded API server with a reference to this daemon."""
@@ -268,12 +296,14 @@ class ClientDaemon:
         # hang forever on a dead connection.
         try:
             async with anyio.create_task_group() as tg:
+                self._connection_scope = tg.cancel_scope
                 tg.start_soon(self._run_mux, tg.cancel_scope)
                 tg.start_soon(self._serve_socks5)
                 if self._config.client.http_listen:
                     tg.start_soon(self._serve_http)
                 tg.start_soon(self._keepalive, tg.cancel_scope)
         finally:
+            self._connection_scope = None
             self._tunnel = None
             await _close_silent(transport)
             self._active_transport = None

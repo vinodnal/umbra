@@ -17,6 +17,7 @@ Usage::
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sys
 from typing import Any
@@ -31,6 +32,14 @@ def configure_logging(level: str = "info", fmt: str = "console") -> None:
         level: Logging level (trace/debug/info/warn/error).
         fmt: Output format — "console" for human-readable, "json" for machine-readable.
     """
+    # On Windows the default console codec (cp1252) cannot encode the box-drawing
+    # characters emitted by structlog's ConsoleRenderer.  Reconfigure stdout/stderr
+    # to UTF-8 so those characters are always printable.
+    for _stream in (sys.stdout, sys.stderr):
+        if _stream is not None and hasattr(_stream, "reconfigure"):
+            with contextlib.suppress(Exception):
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+
     log_level = _parse_level(level)
 
     shared_processors: list[Any] = [

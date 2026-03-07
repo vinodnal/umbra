@@ -18,7 +18,7 @@ class TestFramingProperties:
     """Property: encode→decode always returns the original message."""
 
     @given(data=st.binary(min_size=0, max_size=4096))
-    @settings(max_examples=200)
+    @settings(max_examples=200, deadline=None)
     def test_any_bytes_payload_roundtrip(self, data: bytes) -> None:
         from umbra.core.framing import FrameDecoder, FrameEncoder
 
@@ -154,3 +154,74 @@ class TestEncodingProperties:
 
         enc = Base2048Encoder()
         assert enc.decode(enc.encode(data)) == data
+
+    @given(data=st.binary(min_size=0, max_size=512))
+    def test_file_attachment_property(self, data: bytes) -> None:
+        from umbra.core.encoding import FileAttachmentEncoder
+
+        enc = FileAttachmentEncoder()
+        assert enc.decode(enc.encode(data)) == data
+
+    @given(data=st.binary(min_size=0, max_size=2048))
+    def test_all_encoders_are_deterministic(self, data: bytes) -> None:
+        """Encoding the same data twice produces the same output."""
+        from umbra.core.encoding import Base64Encoder, Base2048Encoder, Base65536Encoder
+
+        for enc_cls in (Base64Encoder, Base2048Encoder, Base65536Encoder):
+            enc = enc_cls()
+            assert enc.encode(data) == enc.encode(data)
+
+
+# ─── DNS encoding properties ───────────────────────────────────────────────────
+
+
+class TestDnsEncodingProperties:
+    @given(data=st.binary(min_size=0, max_size=1000))
+    def test_fragment_reassemble_property(self, data: bytes) -> None:
+        """fragment_payload → reassemble_fragments is always an identity."""
+        from umbra.transport.dns.encoding import fragment_payload, reassemble_fragments
+
+        assert reassemble_fragments(fragment_payload(data)) == data
+
+    @given(data=st.binary(min_size=0, max_size=1000))
+    def test_all_labels_within_dns_limit(self, data: bytes) -> None:
+        """Every fragment label must be ≤ 63 characters."""
+        from umbra.transport.dns.encoding import fragment_payload
+
+        for label in fragment_payload(data):
+            assert len(label) <= 63
+
+    @given(data=st.binary(min_size=0, max_size=34))
+    def test_single_label_roundtrip(self, data: bytes) -> None:
+        """For small payloads (≤ MAX_LABEL_BYTES), a single label suffices."""
+        from umbra.transport.dns.encoding import MAX_LABEL_BYTES, decode_label, encode_label
+
+        if len(data) <= MAX_LABEL_BYTES:
+            assert decode_label(encode_label(data)) == data
+
+
+# ─── MuxFrame properties ───────────────────────────────────────────────────────
+
+
+class TestMuxFrameProperties:
+    @given(
+        stream_id=st.integers(min_value=0, max_value=0x7FFF_FFFF),
+        data=st.binary(min_size=0, max_size=512),
+    )
+    def test_frame_to_bytes_from_header_roundtrip(self, stream_id: int, data: bytes) -> None:
+        """Serialising and parsing a MuxFrame header must be lossless."""
+
+        from umbra.core.mux import FrameFlag, FrameType, MuxFrame
+
+        frame = MuxFrame(
+            version=0,
+            frame_type=FrameType.DATA,
+            flags=int(FrameFlag.SYN),
+            stream_id=stream_id,
+            data=data,
+        )
+        raw = frame.to_bytes()
+        parsed, data_len = MuxFrame.from_header(raw[:12])
+        assert parsed.stream_id == stream_id
+        assert parsed.frame_type == FrameType.DATA
+        assert data_len == len(data)

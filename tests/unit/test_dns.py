@@ -119,6 +119,81 @@ class TestDnsConfig:
         assert cfg.listen == "0.0.0.0:5053"
         assert cfg.max_sessions == 256
 
+    def test_dns_config_timeout_fields(self) -> None:
+        from umbra.transport.dns.config import DnsConfig
+
+        cfg = DnsConfig()
+        assert cfg.connect_timeout == pytest.approx(10.0)
+        assert cfg.session_timeout == pytest.approx(300.0)
+        assert cfg.max_retries == 3
+
+    def test_dns_server_config_custom(self) -> None:
+        from umbra.transport.dns.config import DnsServerConfig
+
+        cfg = DnsServerConfig(
+            domain="t.example.com",
+            listen="127.0.0.1:5053",
+            max_sessions=64,
+            session_ttl=120.0,
+        )
+        assert cfg.domain == "t.example.com"
+        assert cfg.listen == "127.0.0.1:5053"
+        assert cfg.max_sessions == 64
+        assert cfg.session_ttl == pytest.approx(120.0)
+
+    def test_dns_config_disabled(self) -> None:
+        from umbra.transport.dns.config import DnsConfig
+
+        cfg = DnsConfig(enabled=False)
+        assert cfg.enabled is False
+
+    def test_dns_config_custom_poll_interval(self) -> None:
+        from umbra.transport.dns.config import DnsConfig
+
+        cfg = DnsConfig(poll_interval=1.0)
+        assert cfg.poll_interval == pytest.approx(1.0)
+
+
+# ─── DnsTransport initial state ────────────────────────────────────────────────
+
+
+class TestDnsTransportInit:
+    def test_initial_state(self) -> None:
+        from umbra.transport.dns.dns import DnsTransport
+
+        t = DnsTransport()
+        assert not t.is_connected
+        assert str(t.transport_id) == "dns"
+
+    async def test_send_without_connect_raises(self) -> None:
+        from umbra.common.errors import TransportError
+        from umbra.transport.dns.dns import DnsTransport
+
+        t = DnsTransport()
+        with pytest.raises(TransportError):
+            await t.send(b"data")
+
+    async def test_recv_without_connect_raises(self) -> None:
+        from umbra.common.errors import TransportError
+        from umbra.transport.dns.dns import DnsTransport
+
+        t = DnsTransport()
+        with pytest.raises(TransportError):
+            await t.recv()
+
+    async def test_close_unconnected_no_raise(self) -> None:
+        from umbra.transport.dns.dns import DnsTransport
+
+        t = DnsTransport()
+        await t.close()  # Should not raise
+
+    def test_satisfies_transport_protocol(self) -> None:
+        from umbra.core.transport import Transport
+        from umbra.transport.dns.dns import DnsTransport
+
+        t = DnsTransport()
+        assert isinstance(t, Transport)
+
 
 # ─── WebRTC config ─────────────────────────────────────────────────────────────
 

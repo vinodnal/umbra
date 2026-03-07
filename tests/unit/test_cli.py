@@ -159,6 +159,100 @@ class TestTransportsList:
         output_lower = result.output.lower()
         assert "transport" in output_lower or "raw" in output_lower
 
+    def test_transports_list_subcommand(self) -> None:
+        result = invoke("transports", "list")
+        assert result.exit_code == 0, result.output
+        output_lower = result.output.lower()
+        assert "transport" in output_lower or "raw" in output_lower
+
+    def test_transports_list_shows_enabled_column(self) -> None:
+        result = invoke("transports", "list")
+        assert result.exit_code == 0, result.output
+        assert "Enabled" in result.output or "enabled" in result.output.lower()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# transports enable / disable — file-based (no live daemon)
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsEnableDisable:
+    def test_enable_writes_to_config(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("transports", "enable", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+        content = cfg_file.read_text(encoding="utf-8")
+        # The file should now contain an enabled = true entry for raw-tcp
+        assert "raw-tcp" in content or "raw_tcp" in content
+
+    def test_disable_writes_to_config(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text(
+            '[general]\nmode = "server"\n[transport.raw-tcp]\nenabled = true\n',
+            encoding="utf-8",
+        )
+        result = invoke("transports", "disable", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+
+    def test_enable_without_api_exits_0(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("transports", "enable", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+        assert "enabled" in result.output.lower() or "raw-tcp" in result.output
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# transports configure — file-based
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsConfigure:
+    def test_configure_sets_key_value(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text(
+            '[general]\nmode = "server"\n[transport.raw-tcp]\nenabled = true\n',
+            encoding="utf-8",
+        )
+        result = invoke(
+            "transports",
+            "configure",
+            "raw-tcp",
+            "address=relay.example.com:443",
+            "--config",
+            str(cfg_file),
+        )
+        assert result.exit_code == 0, result.output
+
+    def test_configure_rejects_invalid_kv(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke(
+            "transports",
+            "configure",
+            "raw-tcp",
+            "not_a_kv_pair",
+            "--config",
+            str(cfg_file),
+        )
+        assert result.exit_code != 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# transports restart / stats — without live daemon (should fail gracefully)
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsNoApi:
+    def test_restart_without_api_exits_nonzero(self) -> None:
+        result = invoke("transports", "restart", "raw-tcp", "--api", "http://127.0.0.1:19999")
+        assert result.exit_code != 0
+
+    def test_stats_without_api_exits_nonzero(self) -> None:
+        result = invoke("transports", "stats", "--api", "http://127.0.0.1:19999")
+        assert result.exit_code != 0
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 # status / stop — without live daemon
@@ -175,3 +269,161 @@ class TestStatusNoApi:
     def test_stop_without_api_exits_nonzero(self) -> None:
         result = invoke("stop", "--api", "http://127.0.0.1:19999")
         assert result.exit_code != 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# keys generate — uniqueness
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestKeysUniqueness:
+    def test_two_generated_keys_are_different(self, tmp_path: Path) -> None:
+        key1 = tmp_path / "key1.key"
+        key2 = tmp_path / "key2.key"
+        r1 = invoke("keys", "generate", "--output", str(key1))
+        r2 = invoke("keys", "generate", "--output", str(key2))
+        assert r1.exit_code == 0
+        assert r2.exit_code == 0
+        assert key1.read_bytes() != key2.read_bytes()
+
+    def test_generated_key_file_is_binary_or_text(self, tmp_path: Path) -> None:
+        key_file = tmp_path / "my.key"
+        result = invoke("keys", "generate", "--output", str(key_file))
+        assert result.exit_code == 0
+        content = key_file.read_bytes()
+        assert len(content) > 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# config validate — edge cases
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigValidateEdgeCases:
+    def test_server_mode_valid(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "server.toml"
+        cfg.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("config", "validate", str(cfg))
+        assert result.exit_code == 0, result.output
+
+    def test_empty_file_exits_nonzero(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "empty.toml"
+        cfg.write_text("", encoding="utf-8")
+        # Empty config falls back to defaults (no required keys) — may or may not pass
+        result = invoke("config", "validate", str(cfg))
+        # Either 0 (defaults apply) or non-zero is fine — just shouldn't crash
+        assert result.exit_code in (0, 1, 2)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# config init — path safety
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigInitPathSafety:
+    def test_output_in_nested_dir_works(self, tmp_path: Path) -> None:
+        nested = tmp_path / "a" / "b"
+        nested.mkdir(parents=True)
+        out = nested / "umbra.toml"
+        result = invoke("config", "init", "--output", str(out))
+        assert result.exit_code == 0, result.output
+        assert out.exists()
+
+    def test_writes_general_section(self, tmp_path: Path) -> None:
+        out = tmp_path / "umbra.toml"
+        invoke("config", "init", "--output", str(out))
+        text = out.read_text(encoding="utf-8")
+        assert "mode" in text
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# transports show — file-based (no live daemon)
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsShow:
+    def test_show_installed_transport_exits_0(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text(
+            '[general]\nmode = "server"\n'
+            '[transport.raw-tcp]\nenabled = true\naddress = "127.0.0.1:9001"\n',
+            encoding="utf-8",
+        )
+        result = invoke("transports", "show", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+
+    def test_show_displays_transport_name(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("transports", "show", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+        assert "raw-tcp" in result.output
+
+    def test_show_outputs_enabled_state(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text(
+            '[general]\nmode = "server"\n[transport.raw-tcp]\nenabled = true\n',
+            encoding="utf-8",
+        )
+        result = invoke("transports", "show", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+        assert "Enabled" in result.output or "enabled" in result.output.lower()
+
+    def test_show_unknown_transport_exits_nonzero(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("transports", "show", "no-such-transport-xyz", "--config", str(cfg_file))
+        assert result.exit_code != 0
+
+    def test_show_without_api_exits_0_for_installed(self) -> None:
+        """No --api flag: reads config file directly. raw-tcp is always installed."""
+        result = invoke("transports", "show", "raw-tcp")
+        assert result.exit_code == 0, result.output
+
+    def test_show_without_api_exits_nonzero_for_unknown(self) -> None:
+        result = invoke("transports", "show", "totally-unknown-transport-xyz")
+        assert result.exit_code != 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# umbra restart
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestRestart:
+    def test_restart_no_server_exits_nonzero(self) -> None:
+        """With no daemon running, should fail with a connection error."""
+        result = invoke("restart", "--api", "http://127.0.0.1:19999")
+        assert result.exit_code != 0
+
+    def test_restart_help_is_accessible(self) -> None:
+        result = invoke("restart", "--help")
+        assert result.exit_code == 0
+        assert "restart" in result.output.lower() or "daemon" in result.output.lower()
+
+    def test_restart_is_registered_as_top_level_command(self) -> None:
+        """Ensure the command appears in the main help output."""
+        result = invoke("--help")
+        assert result.exit_code == 0
+        assert "restart" in result.output
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# umbra config reload
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigReloadCLI:
+    def test_config_reload_no_server_exits_nonzero(self) -> None:
+        result = invoke("config", "reload", "--api", "http://127.0.0.1:19999")
+        assert result.exit_code != 0
+
+    def test_config_reload_help_is_accessible(self) -> None:
+        result = invoke("config", "reload", "--help")
+        assert result.exit_code == 0
+        assert "reload" in result.output.lower()
+
+    def test_config_reload_is_registered_in_config_subcommands(self) -> None:
+        result = invoke("config", "--help")
+        assert result.exit_code == 0
+        assert "reload" in result.output

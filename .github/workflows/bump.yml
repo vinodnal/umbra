@@ -1,0 +1,87 @@
+name: Bump Version
+
+# Triggered manually by a maintainer.
+# Determines the next semver from unreleased commits (or an explicit override),
+# bumps all version files, regenerates CHANGELOG.md via git-cliff,
+# commits + tags, then pushes to dev.  The pushed tag then triggers release.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      increment:
+        description: "Version increment (leave blank to auto-detect from commits)"
+        required: false
+        default: ""
+        type: choice
+        options: ["", "PATCH", "MINOR", "MAJOR"]
+      prerelease:
+        description: "Pre-release identifier (e.g. alpha, beta, rc — leave blank for stable)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  bump:
+    name: Bump version & tag
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # Use a PAT so the pushed tag can trigger downstream workflows.
+          # Falls back to GITHUB_TOKEN (downstream workflows won't fire).
+          token: ${{ secrets.RELEASE_PAT || secrets.GITHUB_TOKEN }}
+
+      - name: Configure git identity
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - uses: astral-sh/setup-uv@v3
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      # ── Bump version files + create a bump commit & tag ──────────────────────
+      - name: Bump version (commitizen)
+        run: |
+          ARGS="--yes --no-verify"
+          [[ -n "${{ inputs.increment }}" ]] && ARGS="$ARGS --increment ${{ inputs.increment }}"
+          [[ -n "${{ inputs.prerelease }}" ]] && ARGS="$ARGS --prerelease ${{ inputs.prerelease }}"
+          uv run cz bump $ARGS
+
+      - name: Capture new tag
+        id: tag
+        run: echo "name=$(git describe --tags --abbrev=0)" >> "$GITHUB_OUTPUT"
+
+      # ── Regenerate CHANGELOG.md from full history using git-cliff ─────────────
+      - name: Generate CHANGELOG.md
+        uses: orhun/git-cliff-action@v3
+        with:
+          config: cliff.toml
+          args: --output CHANGELOG.md
+
+      # ── Amend the bump commit to include the updated changelog, then retag ────
+      - name: Amend bump commit with changelog
+        run: |
+          git add CHANGELOG.md
+          git commit --amend --no-edit --no-verify
+          git tag -f "${{ steps.tag.outputs.name }}"
+
+      # ── Push branch + tag (tag triggers release.yml) ─────────────────────────
+      - name: Push to dev and push tag
+        run: |
+          git push origin HEAD:dev
+          git push origin "${{ steps.tag.outputs.name }}" --force
+
+      - name: Summary
+        run: |
+          echo "## Release ${{ steps.tag.outputs.name }} queued" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Tag pushed to \`dev\`. The **Release** workflow will now build" \
+               "packages and publish a GitHub Release." >> "$GITHUB_STEP_SUMMARY"

@@ -27,3 +27,13 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=500]
+      - id: no-commit-to-branch
+        args: [--branch, main]
+
+  # Enforce Conventional Commits on every commit-msg.
+  # Activate with: pre-commit install --hook-type commit-msg
+  - repo: https://github.com/commitizen-tools/commitizen
+    rev: v4.1.0
+    hooks:
+      - id: commitizen
+        stages: [commit-msg]

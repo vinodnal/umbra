@@ -1,7 +1,7 @@
 ﻿# Umbra — Project Progress Tracker
 
-> **Last Updated:** March 6, 2026  
-> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)  
+> **Last Updated:** March 7, 2026
+> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)
 > **Overall Progress:** █████████████████░░░░░░░░░░░░░ 57%
 
 ---
@@ -61,6 +61,13 @@
 | 0.35 | Create sample `umbra.toml` config | ✅ | `umbra.toml.example` |
 | 0.36 | Create `docs/development.md` (developer guide) | ✅ | |
 | 0.37 | Create `docs/deployment.md` (Docker guide) | ✅ | |
+| 0.38 | Add `cliff.toml` (git-cliff changelog config) | ✅ | Maps Conventional Commit types to Keep-a-Changelog sections |
+| 0.39 | Add `[tool.commitizen]` to root `pyproject.toml` | ✅ | semver, `major_version_zero`, `version_files` for all 11 packages |
+| 0.40 | Add `commitizen>=4.1` to dev deps + `uv sync` | ✅ | `cz bump`, `cz commit`, `cz check` available |
+| 0.41 | Add commitizen `commit-msg` hook to `.pre-commit-config.yaml` | ✅ | Validates every local commit against Conventional Commits |
+| 0.42 | Create `.github/workflows/bump.yml` (Bump Version workflow) | ✅ | Manual trigger: cz bump → git-cliff → amend + tag → push |
+| 0.43 | Rewrite `.github/workflows/release.yml` | ✅ | Tests → build all packages → GitHub Release with artifacts |
+| 0.44 | Add `commitlint` job to `.github/workflows/ci.yml` | ✅ | Validates all PR commit messages via `cz check --rev-range` | |
 
 ---
 
@@ -124,11 +131,11 @@
 | 4.3 | `rate_limiter.py` — Token bucket with platform presets | ✅ | In umbra-common utils.py |
 | 4.4 | `session_store.py` — Persistent session storage | ✅ | |
 | 4.5 | WhatsApp: Baileys TypeScript bridge (`bridge/whatsapp/`) | ✅ | package.json, tsconfig, bridge.ts, types.ts |
-| 4.6 | WhatsApp: `transport.py` — WhatsAppTransport | 🔵 | `whatsapp.py` exists (stub) |
+| 4.6 | WhatsApp: `whatsapp.py` — WhatsAppTransport | 🔵 | subprocess IPC scaffold; bridge RPC in progress |
 | 4.7 | WhatsApp: `bridge.py` — Bridge subprocess manager | 🔵 | Part of whatsapp.py |
 | 4.8 | WhatsApp: `config.py` — WhatsApp-specific config | ✅ | |
-| 4.9 | Messenger: `transport.py` — MessengerTransport (stub) | 🔵 | `messenger.py` exists |
-| 4.10 | Instagram: `transport.py` — InstagramTransport (stub) | 🔵 | `instagram.py` exists |
+| 4.9 | Messenger: `messenger.py` — MessengerTransport (stub) | 🔵 | `messenger.py` exists; all methods raise TransportError |
+| 4.10 | Instagram: `instagram.py` — InstagramTransport (stub) | 🔵 | `instagram.py` exists; all methods raise TransportError |
 | 4.11 | Twitter/X: `twitter.py` — TwitterTransport (twikit) | 🔵 | Full impl; requires `twikit>=2.3`, poll-based recv |
 | 4.12 | Twitter/X: `TwitterConfig` + entry point registration | ✅ | `config.py`, `pyproject.toml`, `umbra-common/config.py` |
 | 4.13 | Unit tests for encoding, rate limiter, session store | ✅ | |
@@ -144,7 +151,7 @@
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 5.1 | `transport.py` — WebRTCTransport (aiortc) | ✅ | Full aiortc impl with lazy imports |
+| 5.1 | `webrtc.py` — WebRTCTransport (aiortc) | ✅ | Full aiortc impl with lazy imports |
 | 5.2 | `signaling.py` — WebSocket-based signaling | ✅ | aiohttp HTTP signaling server |
 | 5.3 | `config.py` — STUN/TURN configuration | ✅ | |
 | 5.4 | Unit tests | ✅ | 20 tests: config models, transport init, error paths |
@@ -158,7 +165,7 @@
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 6.1 | `transport.py` — DnsTransport (dnspython) | ✅ | HELO/upstream/downstream/poll impl |
+| 6.1 | `dns.py` — DnsTransport (dnspython) | ✅ | HELO/upstream/downstream/poll impl |
 | 6.2 | `server.py` — Authoritative DNS server | ✅ | asyncio UDP, session mgmt, reassembly |
 | 6.3 | `encoding.py` — Base32 subdomain encoding | ✅ | |
 | 6.4 | `config.py` — DNS transport config | ✅ | |
@@ -198,7 +205,7 @@
 | 8.3 | `server` commands (start, stop, status) | ✅ | start/stop/status with Rich output |
 | 8.4 | `keygen` command | ✅ | `keys generate` + `keys show` |
 | 8.5 | `config` commands (init, validate, show) | ✅ | `config init` + `config validate` |
-| 8.6 | `transports` commands (list, test) | ✅ | `transports` list command |
+| 8.6 | `transports` commands (list, enable, disable, restart, stats, configure) | ✅ | Full transport control subcommand group |
 | 8.7 | `bridge-line` command | ✅ | outputs Tor PT bridge line |
 | 8.8 | `status` command (via API) | ✅ | Rich table + `version` + `logs` commands |
 | 8.9 | Rich output formatting (tables, colors) | ✅ | Rich panels, tables, status indicators |
@@ -216,14 +223,14 @@
 | 9.1 | FastAPI app setup + CORS + auth middleware | ✅ | `app.py` + `models.py` complete |
 | 9.2 | `GET /api/v1/status` | ✅ | TunnelStatus response |
 | 9.3 | `GET /api/v1/stats` | ✅ | StatsResponse with counters |
-| 9.4 | `GET /api/v1/transports` + control endpoints | ✅ | list installed transports |
+| 9.4 | `GET /api/v1/transports` + control endpoints | ✅ | list, detail, enable, disable, restart, get/put config |
 | 9.5 | `GET /api/v1/sessions` + delete | ✅ | SessionInfo list |
-| 9.6 | `GET/PUT /api/v1/config` | ✅ | GET + validate endpoint |
+| 9.6 | `GET/PUT /api/v1/config` | ✅ | GET + PUT (edit & save to file) + validate |
 | 9.7 | `GET /api/v1/logs` | ✅ | with level + source filters |
 | 9.8 | `GET /api/v1/keys/public` | ✅ | public key + fingerprint |
 | 9.9 | `GET /api/v1/health` | ✅ | health check |
 | 9.10 | `WS /ws/events` — WebSocket events | ✅ | real-time event stream |
-| 9.11 | Unit tests for API endpoints | ✅ | test_api.py: all 10 endpoint groups + auth |
+| 9.11 | Unit tests for API endpoints | ✅ | test_api.py: all endpoint groups + auth + transport control + config update |
 
 ---
 
@@ -237,10 +244,10 @@
 | 10.2 | TailwindCSS + Recharts setup | ✅ | custom dark theme, CSS vars |
 | 10.3 | Layout: sidebar nav, header, dark theme | ✅ | fixed sidebar, active nav state |
 | 10.4 | Dashboard page (status, bandwidth chart, health) | ✅ | stat cards + area chart + transports |
-| 10.5 | Transports page (cards with controls) | ✅ | per-transport stats card grid |
+| 10.5 | Transports page (cards with controls) | ✅ | enable/disable/restart buttons + per-transport config dialog |
 | 10.6 | Sessions page (table with details) | ✅ | table with 5s auto-refresh |
 | 10.7 | Logs page (searchable, filterable) | ✅ | level/source filter, auto-scroll, export |
-| 10.8 | Config page (view, validate) | ✅ | JSON view per section, validate button |
+| 10.8 | Config page (view, validate, edit) | ✅ | JSON view + validate + inline TOML editor with save |
 | 10.9 | Keys page (public key, fingerprint) | ✅ | copy buttons, protocol info |
 | 10.10 | WebSocket integration for real-time updates | ✅ | `api.ts` event stream + BandwidthChart |
 | 10.11 | Responsive mobile layout | ✅ | DashboardShell: hamburger menu, slide-in sidebar, backdrop overlay |
@@ -261,8 +268,8 @@
 | 11.6 | `docker-compose.dev.yml` (development) | ✅ | |
 | 11.7 | Prometheus config (`deploy/prometheus.yml`) | ✅ | Scrapes server + api every 15s |
 | 11.8 | Grafana dashboard JSON (pre-provisioned) | ✅ | umbra-overview.json auto-provisioned |
-| 11.9 | Health check scripts | ✅ | scripts/healthcheck-{api,server,web,all}.sh |
-| 11.10 | Docker build verification | ✅ | scripts/verify-docker-builds.sh + .ps1 (4 images) |
+| 11.9 | Health check scripts | ⬜ | `scripts/healthcheck-{api,server,web,all}.sh` — not yet created |
+| 11.10 | Docker build verification | ⬜ | `scripts/verify-docker-builds.sh` + `.ps1` — not yet created |
 
 ---
 
@@ -276,10 +283,11 @@
 | 12.2 | `docs/deployment.md` — Production deployment guide | ✅ | |
 | 12.3 | `docs/transports/` — Per-transport docs | ✅ | README + tcp/tls/ws/webrtc/dns/whatsapp.md |
 | 12.4 | `docs/configuration.md` — Config reference | ✅ | All sections + env vars + security notes |
-| 12.5 | `CONTRIBUTING.md` | ✅ | |
-| 12.6 | `CHANGELOG.md` | ✅ | |
+| 12.5 | `CONTRIBUTING.md` | ✅ | Rewritten Commit Messages + Release Process sections with full automation guide |
+| 12.6 | `CHANGELOG.md` | ✅ | Footer fixed; owned by git-cliff going forward — never edit manually |
 | 12.7 | API reference (auto-generated OpenAPI) | ✅ | docs/api-reference.md — all endpoints, WebSocket events, examples |
 | 12.8 | README badges (CI status, license, PyPI) | ✅ | CI, Docker, GPL, Python, Ruff, mypy, Codecov |
+| 12.9 | `docs/development.md` versioning & commit sections | ✅ | Conventional Commits guide, cz/cliff command reference, release flow diagram |
 
 ---
 
@@ -314,6 +322,10 @@
 | 2026-03-05 | Root pyproject.toml `[tool.uv.sources]` with workspace refs | `uv sync` now installs all workspace members via dev dep group |
 | 2026-03-05 | Frame decoder uses `msgpack.Unpacker` not `unpackb` | `unpackb` raises ExtraData on bucket-padded frames; Unpacker handles trailing bytes |
 | 2026-03-06 | Unified `umbra dev` subcommand group | Replaces scripts/dev.ps1 + scripts/dev_setup.py; handles setup/start/stop/logs/test/lint/build from one entry point |
+| 2026-03-07 | Commitizen + git-cliff for automated releases | Eliminates manual version bumps and changelog edits; `cz bump` + `git-cliff` keep all 11 version files in sync from a single command |
+| 2026-03-07 | `major_version_zero = true` in commitizen config | Breaking changes bump MINOR (not MAJOR) while project is 0.x; remove when promoting to 1.0.0 |
+| 2026-03-07 | `update_changelog_on_bump = false` in commitizen config | git-cliff owns CHANGELOG.md exclusively; avoids dual-tool conflicts |
+| 2026-03-07 | Bump Version workflow amends bump commit with changelog | Single atomic commit contains both version bump + changelog; tag always points to the augmented commit |
 
 ---
 

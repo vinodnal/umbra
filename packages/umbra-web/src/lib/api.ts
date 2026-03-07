@@ -98,6 +98,20 @@ export interface Transport {
   name: string;
   description: string;
   installed: boolean;
+  enabled: boolean;
+}
+
+export interface TransportDetail {
+  name: string;
+  description: string;
+  installed: boolean;
+  enabled: boolean;
+  status: string;
+  bytes_sent: number;
+  bytes_received: number;
+  latency_ms: number | null;
+  connected_at: number | null;
+  config: Record<string, unknown>;
 }
 
 export interface LogEntry {
@@ -140,6 +154,45 @@ export interface PublicKeyInfo {
   b64: string;
 }
 
+export interface TransportFieldSchema {
+  type: string; // "string" | "boolean" | "integer" | "number" | "array" | "object"
+  title: string;
+  description: string;
+  default: unknown;
+  enum: unknown[] | null;
+  required: boolean;
+  sensitive: boolean;
+}
+
+export interface TransportSchema {
+  name: string;
+  /** Map of field name → schema descriptor. */
+  fields: Record<string, TransportFieldSchema>;
+}
+
+export interface ConfigFieldSchema {
+  type: string;
+  title: string;
+  description: string;
+  default: unknown;
+  enum: unknown[] | null;
+  required: boolean;
+  hot_reload: boolean; // true ⟹ can apply via POST /config/reload (no restart needed)
+  sensitive: boolean;
+}
+
+export interface ConfigSectionSchema {
+  section: string;
+  title: string;
+  description: string;
+  fields: Record<string, ConfigFieldSchema>;
+  requires_restart: boolean;
+}
+
+export interface FullConfigSchema {
+  sections: Record<string, ConfigSectionSchema>;
+}
+
 // ── API methods ──────────────────────────────────────────────────────────────
 
 export const api = {
@@ -147,6 +200,22 @@ export const api = {
   stats: () => apiFetch<Stats>('/stats'),
   sessions: () => apiFetch<Session[]>('/sessions'),
   transports: () => apiFetch<Transport[]>('/transports'),
+  transportDetail: (name: string) => apiFetch<TransportDetail>(`/transports/${encodeURIComponent(name)}`),
+  enableTransport: (name: string) =>
+    apiFetch<{ ok: boolean; message: string }>(`/transports/${encodeURIComponent(name)}/enable`, { method: 'POST' }),
+  disableTransport: (name: string) =>
+    apiFetch<{ ok: boolean; message: string }>(`/transports/${encodeURIComponent(name)}/disable`, { method: 'POST' }),
+  restartTransport: (name: string) =>
+    apiFetch<{ ok: boolean; message: string }>(`/transports/${encodeURIComponent(name)}/restart`, { method: 'POST' }),
+  getTransportConfig: (name: string) =>
+    apiFetch<Record<string, unknown>>(`/transports/${encodeURIComponent(name)}/config`),
+  updateTransportConfig: (name: string, config: Record<string, unknown>) =>
+    apiFetch<{ ok: boolean; message: string }>(`/transports/${encodeURIComponent(name)}/config`, {
+      method: 'PUT',
+      body: JSON.stringify({ config }),
+    }),
+  transportSchema: (name: string) =>
+    apiFetch<TransportSchema>(`/transports/${encodeURIComponent(name)}/schema`),
   logs: async (n = 100, level?: string, source?: string): Promise<LogEntry[]> => {
     const params = new URLSearchParams({ n: String(n) });
     if (level && level !== 'all') params.set('level', level);
@@ -155,11 +224,20 @@ export const api = {
     return Array.isArray(res) ? res : (res.logs ?? []);
   },
   config: () => apiFetch<Config>('/config'),
+  updateConfig: (raw: string) =>
+    apiFetch<{ ok: boolean; message: string }>('/config', {
+      method: 'PUT',
+      body: JSON.stringify({ raw }),
+    }),
   validateConfig: () =>
     apiFetch<{ valid: boolean; message?: string }>('/config/validate', { method: 'POST' }),
   publicKey: () => apiFetch<PublicKeyInfo>('/keys/public'),
   start: () => apiFetch<{ ok: boolean; message: string }>('/start', { method: 'POST' }),
   stop: () => apiFetch<{ ok: boolean; message: string }>('/stop', { method: 'POST' }),
+  restart: () => apiFetch<{ ok: boolean; message: string }>('/restart', { method: 'POST' }),
+  reloadConfig: () =>
+    apiFetch<{ ok: boolean; message: string }>('/config/reload', { method: 'POST' }),
+  configSchema: () => apiFetch<FullConfigSchema>('/config/schema'),
   disconnectSession: (sessionId: string) =>
     apiFetch<{ ok: boolean; message: string }>(
       `/sessions/${encodeURIComponent(sessionId)}/disconnect`,

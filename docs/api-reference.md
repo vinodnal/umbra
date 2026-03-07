@@ -97,7 +97,7 @@ Returns the current tunnel state and per-transport statistics.
 }
 ```
 
-Possible `state` values: `stopped`, `starting`, `running`, `stopping`, `error`.
+Possible `state` values: `stopped`, `starting`, `running`, `reconnecting`, `failed`.
 
 ---
 
@@ -181,6 +181,29 @@ Returns the current running configuration (safe subset — no secrets).
 
 ---
 
+#### `PUT /api/v1/config`
+
+Validates and writes a new full TOML configuration to the active config file on
+disk. The supplied TOML is parsed and validated before being saved; the daemon
+must be restarted to pick up the changes.
+
+**Request body** — `ConfigUpdateRequest`
+```json
+{
+  "config_toml": "[server]\nlisten = \"0.0.0.0:9000\"\n"
+}
+```
+
+**Response 200** — `OkResponse`
+```json
+{ "message": "Configuration updated" }
+```
+
+**Response 422** — TOML parse error or config validation failure (detail contains
+the error message).
+
+---
+
 ### Keys
 
 #### `GET /api/v1/keys/public`
@@ -209,13 +232,130 @@ Lists all installed and registered transport plugins.
 **Response 200** — `TransportInfoModel[]`
 ```json
 [
-  { "name": "raw-tcp",     "installed": true },
-  { "name": "raw-tls",     "installed": true },
-  { "name": "raw-ws",      "installed": true },
-  { "name": "webrtc",      "installed": true },
-  { "name": "dns-tunnel",  "installed": true }
+  { "name": "raw-tcp",  "installed": true, "enabled": true  },
+  { "name": "raw-tls",  "installed": true, "enabled": true  },
+  { "name": "raw-ws",   "installed": true, "enabled": true  },
+  { "name": "webrtc",   "installed": true, "enabled": true  },
+  { "name": "dns",      "installed": true, "enabled": false },
+  { "name": "twitter",  "installed": true, "enabled": false }
 ]
 ```
+
+---
+
+#### `GET /api/v1/transports/{name}`
+
+Returns detailed information and live statistics for a single transport.
+
+**Path parameters**
+| Parameter | Description |
+|-----------|-------------|
+| `name` | Transport name, e.g. `raw-tcp` |
+
+**Response 200** — `TransportDetailModel`
+```json
+{
+  "name": "raw-tcp",
+  "installed": true,
+  "enabled": true,
+  "config": {
+    "listen": "0.0.0.0:9000"
+  },
+  "stats": {
+    "bytes_sent": 104857600,
+    "bytes_received": 52428800,
+    "latency_ms": 12.4
+  }
+}
+```
+
+**Response 404** — Transport not found.
+
+---
+
+#### `POST /api/v1/transports/{name}/enable`
+
+Enables the transport by setting `enabled = true` in the active config file.
+Takes effect after the next restart or when the daemon hot-reloads config.
+
+**Response 200** — `OkResponse`
+```json
+{ "message": "Transport raw-tcp enabled" }
+```
+
+**Response 404** — Transport not found.
+
+---
+
+#### `POST /api/v1/transports/{name}/disable`
+
+Disables the transport by setting `enabled = false` in the active config file.
+
+**Response 200** — `OkResponse`
+```json
+{ "message": "Transport raw-tcp disabled" }
+```
+
+**Response 404** — Transport not found.
+
+---
+
+#### `POST /api/v1/transports/{name}/restart`
+
+Hot-restarts a running transport without stopping the daemon. Useful after
+config changes.
+
+**Response 200** — `OkResponse`
+```json
+{ "message": "Transport raw-tcp restarted" }
+```
+
+**Response 404** — Transport not found.
+
+---
+
+#### `GET /api/v1/transports/{name}/config`
+
+Returns the current config key/value pairs for a single transport as recorded
+in the active `umbra.toml`.
+
+**Response 200** — `TransportConfigResponse`
+```json
+{
+  "name": "raw-tcp",
+  "config": {
+    "enabled": true,
+    "listen": "0.0.0.0:9000"
+  }
+}
+```
+
+**Response 404** — Transport not found.
+
+---
+
+#### `PUT /api/v1/transports/{name}/config`
+
+Merges the supplied key/value pairs into the transport's config block and
+writes the result back to `umbra.toml` on disk.
+
+**Request body** — `TransportConfigRequest`
+```json
+{
+  "config": {
+    "listen": "0.0.0.0:9999",
+    "enabled": true
+  }
+}
+```
+
+**Response 200** — `OkResponse`
+```json
+{ "message": "Transport raw-tcp configuration updated" }
+```
+
+**Response 404** — Transport not found.
+**Response 422** — Invalid config values.
 
 ---
 
@@ -229,7 +369,7 @@ Returns recent log entries from the in-memory ring buffer (last 1 000 entries).
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `n` | integer | `50` | Maximum entries to return |
-| `level` | string | `info` | Minimum log level (`debug`, `info`, `warning`, `error`, `critical`) |
+| `level` | string | `info` | Minimum log level (`trace`, `debug`, `info`, `warn`, `error`) |
 
 **Response 200** — `LogsResponse`
 ```json
@@ -317,6 +457,7 @@ All error responses follow a consistent `ErrorResponse` schema:
 | `400` | Bad request / validation error |
 | `401` | Missing or invalid API key |
 | `404` | Resource not found |
+| `422` | Unprocessable entity (TOML parse error, config validation failure) |
 | `500` | Internal server error |
 
 ---
@@ -360,6 +501,14 @@ print(status["state"], status.get("uptime"))
 umbra status      # calls GET /api/v1/status
 umbra stop        # calls POST /api/v1/stop
 umbra logs        # calls GET /api/v1/logs
+
+# Transport control
+umbra transports list                        # GET /api/v1/transports
+umbra transports enable raw-tcp --api http://127.0.0.1:8081   # POST .../enable
+umbra transports disable dns --api http://127.0.0.1:8081      # POST .../disable
+umbra transports restart raw-tcp --api http://127.0.0.1:8081  # POST .../restart
+umbra transports stats                        # GET /api/v1/transports/<name>
+umbra transports configure raw-tcp listen=0.0.0.0:9001        # PUT .../config
 ```
 
 ---

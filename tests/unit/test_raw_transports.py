@@ -274,3 +274,95 @@ class TestWebSocketTransport:
     async def test_close_unconnected_no_raise(self) -> None:
         ws = WebSocketTransport()
         await ws.close()  # Should not raise
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Transport Protocol conformance
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportProtocolConformance:
+    """Verify that all concrete transport types satisfy the Transport Protocol."""
+
+    def test_tcp_satisfies_transport_protocol(self) -> None:
+        from umbra.core.transport import Transport
+
+        t = TcpTransport()
+        assert isinstance(t, Transport)
+
+    def test_tls_satisfies_transport_protocol(self) -> None:
+        from umbra.core.transport import Transport
+
+        t = TlsTransport()
+        assert isinstance(t, Transport)
+
+    def test_websocket_satisfies_transport_protocol(self) -> None:
+        from umbra.core.transport import Transport
+
+        t = WebSocketTransport()
+        assert isinstance(t, Transport)
+
+    def test_tcp_stats_has_transport_id(self) -> None:
+        t = TcpTransport()
+        assert str(t.stats.transport_id) == "raw-tcp"
+
+    def test_tls_stats_has_transport_id(self) -> None:
+        t = TlsTransport()
+        assert str(t.stats.transport_id) == "raw-tls"
+
+    def test_ws_stats_has_transport_id(self) -> None:
+        t = WebSocketTransport()
+        assert str(t.stats.transport_id) == "raw-ws"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# TcpTransport — additional edge cases
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTcpTransportEdgeCases:
+    async def test_large_payload_roundtrip(self) -> None:
+        """16KB payload sends and receives without truncation."""
+        payload = bytes(range(256)) * 64  # 16 384 bytes
+
+        async def handle(stream: anyio.abc.ByteStream) -> None:
+            received_srv = bytearray()
+            while len(received_srv) < len(payload):
+                chunk = await stream.receive()
+                received_srv.extend(chunk)
+            await stream.send(received_srv)
+            await stream.aclose()
+
+        received: bytearray = bytearray()
+
+        async with anyio.create_task_group() as tg:
+            listener = await anyio.create_tcp_listener(local_port=0)
+            port = listener.extra(anyio.abc.SocketAttribute.local_port)
+            tg.start_soon(listener.serve, handle)
+            await anyio.sleep(0.05)
+
+            client = TcpTransport()
+            await client.connect(f"127.0.0.1:{port}")
+            await client.send(payload)
+
+            while len(received) < len(payload):
+                chunk = await client.recv()
+                received.extend(chunk)
+
+            await client.close()
+            tg.cancel_scope.cancel()
+
+        assert bytes(received) == payload
+
+    async def test_connect_count_increments_in_manager(self) -> None:
+        """Verify that stats connect_count reflects manager selects."""
+        from umbra.client.transport_manager import TransportManager
+        from umbra.common.types import TransportStrategy
+
+        mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
+        t = TcpTransport()
+        mgr.add(t, priority=0)  # type: ignore[arg-type]
+        for _ in range(3):
+            await mgr.select()
+        s = mgr.status()[0]
+        assert s["connect_count"] == 3

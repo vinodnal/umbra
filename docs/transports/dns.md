@@ -36,12 +36,9 @@ tunnel.example.com
 ```toml
 [transport.dns]
 domain        = "tunnel.example.com"
-resolver      = "8.8.8.8"        # DNS resolver IP
-port          = 53                # Resolver port
-poll_interval = 0.2               # Seconds between downstream polls
-connect_timeout  = 10.0
-session_timeout  = 300.0
-max_retries      = 3
+resolver      = "8.8.8.8"   # DNS resolver IP (no port)
+poll_interval = 200          # Milliseconds between downstream polls (integer)
+dns_listen    = "0.0.0.0:53" # Server only: UDP listen address
 ```
 
 ### Server-side config
@@ -94,7 +91,7 @@ not for high-throughput streaming.
 ## Usage
 
 ```python
-from umbra.transport.dns.transport import DnsTransport
+from umbra.transport.dns.dns import DnsTransport
 
 transport = DnsTransport()
 await transport.connect("tunnel.example.com")

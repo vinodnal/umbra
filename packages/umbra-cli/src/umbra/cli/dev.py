@@ -6,10 +6,12 @@ import json
 import os
 from pathlib import Path
 import platform
+import queue
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from typing import Annotated, Any
 
@@ -92,26 +94,74 @@ def _save_state(root: Path, state: dict[str, Any]) -> None:
 
 
 def _pid_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        import ctypes
+        import ctypes.wintypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return False
+        try:
+            exit_code = ctypes.wintypes.DWORD(0)
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return False
+            return int(exit_code.value) == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
         return True
-    except (ProcessLookupError, PermissionError, OSError):
+    except ProcessLookupError:
         return False
+    except (PermissionError, OSError):
+        # PermissionError: process exists but we lack permission to signal it
+        # (treat as alive so callers attempt a kill rather than silently skip)
+        return True
 
 
 def _kill_pid(pid: int) -> None:
     try:
-        if platform.system() == "Windows":
+        if sys.platform == "win32":
+            # Step 1 — ask the process to shut down gracefully.
+            # CTRL_BREAK_EVENT is delivered to every process in the group
+            # (the group was created with CREATE_NEW_PROCESS_GROUP in dev_up).
+            # Python's asyncio/anyio event loop translates it to
+            # KeyboardInterrupt → task-group cancellation → daemon.close().
+            import contextlib
+
+            with contextlib.suppress(OSError, PermissionError):
+                os.kill(pid, signal.CTRL_BREAK_EVENT)
+            # Give the daemon up to 5 s to complete graceful teardown.
+            for _ in range(50):
+                time.sleep(0.1)
+                if not _pid_alive(pid):
+                    return
+            # Step 2 — still alive: force-kill the whole process tree.
             subprocess.call(  # noqa: S603
-                ["taskkill", "/F", "/PID", str(pid)],  # noqa: S607
+                ["taskkill", "/F", "/T", "/PID", str(pid)],  # noqa: S607
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
+            # Poll until gone (up to 3 s) so callers see the true state.
+            for _ in range(30):
+                time.sleep(0.1)
+                if not _pid_alive(pid):
+                    return
         else:
             os.kill(pid, signal.SIGTERM)
-            time.sleep(0.5)
+            # Give the async daemon time to flush / close connections.
+            # 2 s is long enough for anyio task-group teardown in practice.
+            for _ in range(20):
+                time.sleep(0.1)
+                if not _pid_alive(pid):
+                    return
+            # Still alive after 2 s — escalate to SIGKILL.
             if _pid_alive(pid):
                 os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
+                time.sleep(0.5)
     except (ProcessLookupError, OSError):
         pass
 
@@ -203,13 +253,21 @@ def dev_setup(
     console.print()
     try:
         _uv = shutil.which("uv") or sys.executable
+        # Install standard hooks (pre-commit, pre-push, …)
         subprocess.run(  # noqa: S603
             [_uv, "run", "pre-commit", "install", "--install-hooks"],
             cwd=root,
             check=True,
             capture_output=True,
         )
-        console.print("[green]pre-commit hooks installed[/green]")
+        # Install the commit-msg hook that enforces Conventional Commits via commitizen
+        subprocess.run(  # noqa: S603
+            [_uv, "run", "pre-commit", "install", "--hook-type", "commit-msg"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+        )
+        console.print("[green]pre-commit hooks installed (incl. commit-msg)[/green]")
     except (subprocess.CalledProcessError, FileNotFoundError) as exc:
         console.print(f"[yellow]pre-commit install skipped: {exc}[/yellow]")
 
@@ -318,11 +376,20 @@ def dev_up(
     setup: Annotated[
         bool, typer.Option("--setup", "-s", help="Run 'dev setup' first if keys are missing.")
     ] = True,
+    follow: Annotated[
+        bool,
+        typer.Option("--follow", "-f", help="Follow combined logs immediately after starting."),
+    ] = False,
+    lines: Annotated[
+        int,
+        typer.Option("--lines", "-n", help="Historical lines per component when --follow is set."),
+    ] = 20,
 ) -> None:
     """Start dev stack components as background processes.
 
     Logs are written to .umbra-dev-logs/<component>.log.
-    Use 'umbra dev logs <component>' to follow output.
+    Use 'umbra dev logs' to follow combined output, or pass --follow/-f to
+    tail logs immediately after the stack starts.
     Use 'umbra dev down' to stop everything.
     """
     root = _find_root()
@@ -357,8 +424,8 @@ def dev_up(
         cfg = _COMPONENTS[name]
         log_file = log_dir / f"{name}.log"
 
-        with open(log_file, "a", encoding="utf-8") as lf:
-            lf.write(f"\n{'=' * 60}\nStarted at {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'=' * 60}\n")
+        with open(log_file, "w", encoding="utf-8") as lf:
+            lf.write(f"{'=' * 60}\nStarted at {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'=' * 60}\n")
             # On Windows use shell=True so .cmd wrappers (pnpm, etc.) resolve.
             # shell=True requires a string argument on Windows.
             is_windows = platform.system() == "Windows"
@@ -398,11 +465,18 @@ def dev_up(
         "[dim]  Use the endpoint switcher in the sidebar to switch to :8082 (client view).[/dim]"
     )
     console.print()
-    console.print("Follow logs:   [cyan]umbra dev logs <component>[/cyan]")
+    console.print(
+        "Follow logs:   [cyan]umbra dev logs[/cyan]  (all)  "
+        "or  [cyan]umbra dev logs server,client[/cyan]"
+    )
     console.print(
         "Status:        [cyan]umbra status[/cyan]  or  [cyan]umbra status --role client[/cyan]"
     )
     console.print("Stop:          [cyan]umbra dev down[/cyan]")
+
+    if follow:
+        console.print()
+        dev_logs(component=component, follow=True, lines=lines, no_prefix=False)
 
 
 # ── down ──────────────────────────────────────────────────────────────────────
@@ -435,12 +509,16 @@ def dev_down(
         pid = info.get("pid", -1)
         if _pid_alive(pid):
             _kill_pid(pid)
-            console.print(f"[red]{name:8s}[/red]  stopped (PID {pid})")
+            if _pid_alive(pid):
+                err_console.print(f"{name:8s}  WARNING: process still alive after kill (PID {pid})")
+            else:
+                console.print(f"[red]{name:8s}[/red]  stopped (PID {pid})")
         else:
             console.print(f"[dim]{name:8s}  was not running (PID {pid})[/dim]")
+        # Save state immediately after each kill so a Ctrl+C mid-shutdown
+        # never leaves already-killed entries in the state file.
         del state[name]
-
-    _save_state(root, state)
+        _save_state(root, state)
 
 
 # ── ps ────────────────────────────────────────────────────────────────────────
@@ -495,48 +573,166 @@ def dev_ps() -> None:
 
 # ── logs ──────────────────────────────────────────────────────────────────────
 
+# Per-component prefix colours (Rich markup colour names)
+_LOG_COLORS: dict[str, str] = {
+    "server": "cyan",
+    "client": "green",
+    "web": "magenta",
+}
+
+
+def _tail_file_into_queue(
+    name: str,
+    log_file: Path,
+    q: queue.Queue[tuple[str, str] | None],
+    lines: int,
+    stop: threading.Event,
+) -> None:
+    """Read the last *lines* of *log_file*, then stream new lines into *q*.
+
+    Each item pushed is ``(component_name, line_text)``.
+    Pushes ``None`` when done (only if ``stop`` is set before new data arrives).
+    """
+    try:
+        with open(log_file, encoding="utf-8", errors="replace") as f:
+            # Emit the last `lines` lines as historical context
+            content = f.read().splitlines()
+            for line in content[-lines:]:
+                q.put((name, line))
+            # Follow new lines until stop is requested
+            while not stop.is_set():
+                line = f.readline()
+                if line:
+                    q.put((name, line.rstrip("\n")))
+                else:
+                    time.sleep(0.15)
+    except OSError:
+        pass
+
 
 @dev_app.command("logs")
 def dev_logs(
-    component: Annotated[str, typer.Argument(help="Component to tail: server|client|api|web")],
+    component: Annotated[
+        str,
+        typer.Argument(
+            help=(
+                "Component(s) to tail: server|client|web|all, "
+                "or comma-separated list. Defaults to all running components."
+            )
+        ),
+    ] = "all",
     follow: Annotated[
         bool, typer.Option("--follow", "-f", help="Follow (tail -f) the log.")
     ] = True,
     lines: Annotated[
-        int, typer.Option("--lines", "-n", help="Number of lines to show initially.")
+        int, typer.Option("--lines", "-n", help="Number of historical lines to show per component.")
     ] = 50,
+    no_prefix: Annotated[
+        bool, typer.Option("--no-prefix", help="Omit the component-name prefix from each line.")
+    ] = False,
 ) -> None:
-    """Tail the log file of a dev component."""
-    root = _find_root()
-    log_file = root / _DEV_LOG_DIR / f"{component}.log"
+    """Tail logs from one or more dev components, merged into a single stream.
 
-    if not log_file.exists():
-        err_console.print(
-            f"No log file for {component!r}. Has it been started with 'umbra dev up'?"
-        )
+    Examples::
+
+      umbra dev logs            # follow all running components
+      umbra dev logs server     # follow server only
+      umbra dev logs server,web # follow server + web
+      umbra dev logs -n 100     # show last 100 lines per component then follow
+      umbra dev logs --no-follow server  # dump and exit
+    """
+    root = _find_root()
+
+    # Resolve target list
+    if component == "all":
+        targets = list(_COMPONENTS.keys())
+    else:
+        targets = [c.strip() for c in component.split(",")]
+        for name in targets:
+            if name not in _COMPONENTS:
+                err_console.print(
+                    f"Unknown component: {name!r}. Choose from: {', '.join(_COMPONENTS)}"
+                )
+                raise typer.Exit(1)
+
+    # Filter to only components that have a log file
+    valid: list[str] = []
+    for name in targets:
+        lf = root / _DEV_LOG_DIR / f"{name}.log"
+        if lf.exists():
+            valid.append(name)
+        else:
+            console.print(
+                f"[dim]{name}: no log file yet — skipping (start with 'umbra dev up')[/dim]"
+            )
+
+    if not valid:
+        err_console.print("No log files found. Start the stack with 'umbra dev up'.")
         raise typer.Exit(1)
 
-    if follow:
-        # Cross-platform tail -f using Python
-        with open(log_file, encoding="utf-8", errors="replace") as f:
-            # Seek to show last `lines` lines
-            content = f.read().splitlines()
-            for line in content[-lines:]:
-                console.print(line)
-            console.print(f"[dim]--- following {component}.log (Ctrl+C to stop) ---[/dim]")
-            try:
-                while True:
-                    line = f.readline()
-                    if line:
-                        console.print(line, end="")
-                    else:
-                        time.sleep(0.2)
-            except KeyboardInterrupt:
-                pass
-    else:
-        content = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    # ── single-component, no-follow: simple dump ──────────────────────────────
+    if not follow and len(valid) == 1:
+        name = valid[0]
+        content = (
+            (root / _DEV_LOG_DIR / f"{name}.log")
+            .read_text(encoding="utf-8", errors="replace")
+            .splitlines()
+        )
+        color = _LOG_COLORS.get(name, "white")
         for line in content[-lines:]:
-            console.print(line)
+            if no_prefix:
+                console.print(line)
+            else:
+                console.print(f"[{color}]{name:8s}[/{color}] │ {line}")
+        return
+
+    # ── multi-component or follow mode: merge streams via queue ──────────────
+    log_q: queue.Queue[tuple[str, str] | None] = queue.Queue()
+    stop_event = threading.Event()
+
+    threads: list[threading.Thread] = []
+    for name in valid:
+        lf = root / _DEV_LOG_DIR / f"{name}.log"
+        t = threading.Thread(
+            target=_tail_file_into_queue,
+            args=(name, lf, log_q, lines, stop_event),
+            daemon=True,
+        )
+        t.start()
+        threads.append(t)
+
+    label_width = max(len(n) for n in valid)
+    following_msg = ", ".join(valid)
+    if follow:
+        console.print(f"[dim]--- following: {following_msg}  │  Ctrl+C to stop ---[/dim]")
+
+    try:
+        while True:
+            try:
+                item = log_q.get(timeout=0.3)
+            except queue.Empty:
+                if not follow:
+                    # No more data expected — drain remaining items and exit
+                    while not log_q.empty():
+                        item = log_q.get_nowait()
+                        if item is None:
+                            break
+                        name, line = item
+                        color = _LOG_COLORS.get(name, "white")
+                        prefix = "" if no_prefix else f"[{color}]{name:<{label_width}}[/{color}] │ "
+                        console.print(f"{prefix}{line}")
+                    break
+                continue
+            if item is None:
+                break
+            name, line = item
+            color = _LOG_COLORS.get(name, "white")
+            prefix = "" if no_prefix else f"[{color}]{name:<{label_width}}[/{color}] │ "
+            console.print(f"{prefix}{line}")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_event.set()
 
 
 # ── test ──────────────────────────────────────────────────────────────────────

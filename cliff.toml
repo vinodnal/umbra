@@ -1,0 +1,100 @@
+# git-cliff configuration — https://git-cliff.org/docs/configuration
+# Generates CHANGELOG.md from Conventional Commits.
+
+[remote.github]
+owner = "vinodnal"
+repo  = "umbra"
+
+# ─── Changelog template ───────────────────────────────────────────────────────
+
+[changelog]
+header = """# Changelog
+
+All notable changes to Umbra are documented here.
+
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+"""
+
+# Tera template — https://tera.netlify.app/
+body = """
+{% if version -%}
+## [{{ version | trim_start_matches(pat="v") }}] — {{ timestamp | date(format="%Y-%m-%d") }}
+{% else -%}
+## [Unreleased]
+{% endif -%}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | upper_first }}
+{% for commit in commits -%}
+- {% if commit.scope %}**{{ commit.scope }}**: {% endif -%}
+{{ commit.message | upper_first -}}
+{% if commit.remote.username %} by @{{ commit.remote.username }}{% endif -%}
+{% if commit.remote.pr_number %} \
+([#{{ commit.remote.pr_number }}]({{ remote.github.url }}/pull/{{ commit.remote.pr_number }}))
+{%- else %} \
+([`{{ commit.id | truncate(length=7, end="") }}`]({{ remote.github.url }}/commit/{{ commit.id }}))
+{%- endif -%}
+{% if commit.breaking %} ⚠ **BREAKING CHANGE**: {{ commit.breaking_description }}{% endif %}
+{% endfor %}
+{% endfor %}
+"""
+
+footer = """
+{% for release in releases -%}
+    {% if loop.first -%}
+        {% if release.version -%}
+[Unreleased]: {{ remote.github.url }}/compare/{{ release.version }}...HEAD
+        {%- else -%}
+[Unreleased]: {{ remote.github.url }}/compare/v0.1.0...HEAD
+        {%- endif %}
+    {% endif -%}
+    {% if release.version -%}
+        {% if release.previous.version -%}
+[{{ release.version | trim_start_matches(pat="v") }}]: {{ remote.github.url }}/compare/{{ release.previous.version }}...{{ release.version }}
+        {%- else -%}
+[{{ release.version | trim_start_matches(pat="v") }}]: {{ remote.github.url }}/releases/tag/{{ release.version }}
+        {%- endif %}
+    {%- endif %}
+{% endfor %}
+"""
+
+trim = true
+
+# ─── Git parsing rules ────────────────────────────────────────────────────────
+
+[git]
+conventional_commits   = true
+filter_unconventional  = false
+split_commits          = false
+
+# Linkify bare issue references: (#42) → hyperlink
+commit_preprocessors = [
+    { pattern = '\(#(\d+)\)', replace = "([#${1}](https://github.com/vinodnal/umbra/issues/${1}))" },
+]
+
+commit_parsers = [
+    { message = "^feat",              group = "Added"         },
+    { message = "^fix",               group = "Fixed"         },
+    { message = "^perf",              group = "Changed"       },
+    { message = "^refactor",          group = "Changed"       },
+    { message = "^docs",              group = "Documentation" },
+    { message = "^revert",            group = "Reverted"      },
+    { body    = "(?i)security",       group = "Security"      },
+    # Skip noise — these don't belong in the user-facing changelog
+    { message = "^style",             skip = true },
+    { message = "^test",              skip = true },
+    { message = "^chore\\(release\\)", skip = true },
+    { message = "^chore",             skip = true },
+    { message = "^build",             skip = true },
+    { message = "^ci",                skip = true },
+    { message = "^bump:",             skip = true },
+]
+
+# Do not skip a breaking change even if its type would normally be skipped
+protect_breaking_commits = true
+filter_commits           = false
+
+tag_pattern  = "v[0-9].*"
+topo_order   = false
+sort_commits = "oldest"
