@@ -60,9 +60,7 @@ def _txt_rrset(name: str, *strings: str) -> dns.rrset.RRset:
     rrset = dns.rrset.RRset(rname, dns.rdataclass.IN, dns.rdatatype.TXT)
     for s in strings:
         [s.encode()]
-        rdata = dns.rdata.from_text(
-            dns.rdataclass.IN, dns.rdatatype.TXT, f'"{s}"'
-        )
+        rdata = dns.rdata.from_text(dns.rdataclass.IN, dns.rdatatype.TXT, f'"{s}"')
         rrset.add(rdata, ttl=1)
     return rrset
 

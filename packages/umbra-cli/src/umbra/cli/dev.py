@@ -347,9 +347,7 @@ def dev_up(
             # shell=True requires a string argument on Windows.
             is_windows = platform.system() == "Windows"
             cmd_list = list(cfg["cmd"])  # type: ignore[call-overload]
-            cmd_arg: list[str] | str = (
-                subprocess.list2cmdline(cmd_list) if is_windows else cmd_list
-            )
+            cmd_arg: list[str] | str = subprocess.list2cmdline(cmd_list) if is_windows else cmd_list
             proc = subprocess.Popen(  # noqa: S603
                 cmd_arg,
                 cwd=root,
