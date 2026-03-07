@@ -155,6 +155,7 @@ class MuxStream:
         """Send data to the remote end of this stream."""
         if self._closed_local:
             raise MultiplexerError(f"Stream {self.stream_id} is half-closed (local)")
+        log.trace("mux.stream.send", stream_id=int(self.stream_id), data_len=len(data))
         frame = MuxFrame(
             version=_PROTO_VERSION,
             frame_type=FrameType.DATA,
@@ -167,8 +168,11 @@ class MuxStream:
     async def recv(self) -> bytes:
         """Receive data from the remote end. Empty bytes means EOF."""
         try:
-            return await self._recv_ch.receive()
+            data = await self._recv_ch.receive()
+            log.trace("mux.stream.recv", stream_id=int(self.stream_id), data_len=len(data))
+            return data
         except anyio.EndOfStream:
+            log.trace("mux.stream.eof", stream_id=int(self.stream_id))
             return b""
 
     async def close(self) -> None:
@@ -186,6 +190,7 @@ class MuxStream:
 
     async def _deliver(self, data: bytes) -> None:
         """Called by Multiplexer to push received data into the buffer."""
+        log.trace("mux.stream.deliver", stream_id=int(self.stream_id), data_len=len(data))
         with contextlib.suppress(anyio.ClosedResourceError, anyio.BrokenResourceError):
             # Local side already closed this stream; discard the incoming data.
             # This is a normal race condition: the remote hasn't processed our
@@ -259,6 +264,7 @@ class Multiplexer:
 
     async def ping(self) -> None:
         """Send a PING keepalive frame."""
+        log.trace("mux.ping_sent", seq=self._ping_seq)
         frame = MuxFrame(
             version=_PROTO_VERSION,
             frame_type=FrameType.PING,
@@ -296,6 +302,7 @@ class Multiplexer:
                 log.debug("mux.run_transport_error", error=str(_exc))
                 break
 
+            log.trace("mux.recv_raw", raw_len=len(raw))
             if len(raw) < _MUX_HEADER_LEN:
                 log.debug(
                     "mux.run_short_frame",
@@ -329,6 +336,8 @@ class Multiplexer:
 
         if frame.frame_type == FrameType.PING:
             if frame.has_flag(FrameFlag.SYN):
+                seq = int.from_bytes(frame.data, "big") if len(frame.data) >= 4 else 0
+                log.trace("mux.ping_received", seq=seq)
                 pong = MuxFrame(
                     version=_PROTO_VERSION,
                     frame_type=FrameType.PING,
@@ -337,6 +346,10 @@ class Multiplexer:
                     data=frame.data,
                 )
                 await self._send_frame(pong)
+                log.trace("mux.pong_sent", seq=seq)
+            else:
+                seq = int.from_bytes(frame.data, "big") if len(frame.data) >= 4 else 0
+                log.trace("mux.pong_received", seq=seq)
             return
 
         sid = frame.stream_id
@@ -361,6 +374,7 @@ class Multiplexer:
             return
 
         if frame.data:
+            log.trace("mux.data_frame", stream_id=sid, data_len=len(frame.data))
             await stream._deliver(frame.data)
 
         if frame.has_flag(FrameFlag.FIN):
@@ -368,5 +382,12 @@ class Multiplexer:
             stream._remote_closed()
 
     async def _send_frame(self, frame: MuxFrame) -> None:
+        log.trace(
+            "mux.frame_sent",
+            frame_type=frame.frame_type.name,
+            stream_id=frame.stream_id,
+            flags=frame.flags,
+            data_len=len(frame.data),
+        )
         async with self._send_lock:
             await self._transport.send(frame.to_bytes())

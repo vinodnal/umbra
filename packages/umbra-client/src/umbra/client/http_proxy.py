@@ -135,6 +135,7 @@ class HttpConnectProxy:
             if not chunk:
                 return None
             buf += chunk
+            log.trace("http_proxy.header_buf", size=len(buf))
             if _HEADER_END in buf:
                 return buf
         return None
@@ -150,6 +151,7 @@ async def _relay(src: anyio.abc.ByteStream, dst: object, label: str) -> None:
             data = await src.receive(65536)
             if not data:
                 break
+            log.trace("http_proxy.relay", direction=label, data_len=len(data))
             await dst.send(data)  # type: ignore[attr-defined]
 
 
@@ -160,4 +162,5 @@ async def _relay_back(src: object, dst: anyio.abc.ByteStream, label: str) -> Non
             data = await src.recv(65536)  # type: ignore[attr-defined]
             if not data:
                 break
+            log.trace("http_proxy.relay_back", direction=label, data_len=len(data))
             await dst.send(data)

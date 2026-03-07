@@ -20,7 +20,10 @@ import time
 from typing import Protocol, runtime_checkable
 
 from umbra.common.errors import TransportDisconnectedError
+from umbra.common.logging import get_logger
 from umbra.common.types import TransportId, TransportStats, TransportStatus
+
+log = get_logger(__name__)
 
 
 @runtime_checkable
@@ -120,11 +123,13 @@ class BaseTransport(abc.ABC):
             )
 
     def _on_connected(self) -> None:
+        log.trace("transport.connected", transport_id=str(self._transport_id))
         self._status = TransportStatus.CONNECTED
         self._stats.status = TransportStatus.CONNECTED
         self._stats.connected_at = time.time()
 
     def _on_disconnected(self) -> None:
+        log.trace("transport.disconnected", transport_id=str(self._transport_id))
         self._status = TransportStatus.DISCONNECTED
         self._stats.status = TransportStatus.DISCONNECTED
 
@@ -134,6 +139,12 @@ class BaseTransport(abc.ABC):
         self._stats.bytes_sent += n
         self._stats.messages_sent += 1
         self._stats.last_activity = _time.monotonic()
+        log.trace(
+            "transport.bytes_sent",
+            transport_id=str(self._transport_id),
+            n=n,
+            total=self._stats.bytes_sent,
+        )
 
     def _record_received(self, n: int) -> None:
         import time as _time
@@ -141,6 +152,12 @@ class BaseTransport(abc.ABC):
         self._stats.bytes_received += n
         self._stats.messages_received += 1
         self._stats.last_activity = _time.monotonic()
+        log.trace(
+            "transport.bytes_received",
+            transport_id=str(self._transport_id),
+            n=n,
+            total=self._stats.bytes_received,
+        )
 
     def _record_error(self) -> None:
         self._stats.errors += 1

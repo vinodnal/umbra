@@ -315,6 +315,12 @@ class ClientDaemon:
             )
 
         transport_name = enabled_in_config[0]
+        log.trace(
+            "client.transport_candidates",
+            available=available,
+            enabled=enabled_in_config,
+            selected=transport_name,
+        )
         log.info("client.using_transport", transport=transport_name)
         transport = registry.create(transport_name)
         self._active_transport_id = transport_name
@@ -384,6 +390,7 @@ class ClientDaemon:
         if self._tunnel is None:
             raise ProtocolError("_serve_socks5 called before tunnel is connected")
         listen = self._config.client.socks_listen
+        log.trace("client.socks5_starting", listen=listen)
 
         async def connect_fn(destination: str) -> object:
             if self._tunnel is None:
@@ -400,6 +407,7 @@ class ClientDaemon:
         listen = self._config.client.http_listen
         if not listen:
             return
+        log.trace("client.http_proxy_starting", listen=listen)
 
         async def connect_fn(destination: str) -> object:
             if self._tunnel is None:
@@ -420,6 +428,7 @@ class ClientDaemon:
             await anyio.sleep(30)
             if self._tunnel is None:
                 break
+            log.trace("client.keepalive_ping")
             try:
                 await self._tunnel.ping()
             except Exception as exc:
@@ -435,8 +444,22 @@ class ClientDaemon:
         """
         tcfg = self._config.transport.get(transport_name)
         if tcfg and hasattr(tcfg, "address") and getattr(tcfg, "address", None):
-            return str(getattr(tcfg, "address", None))
-        return self._config.server.listen
+            addr = str(getattr(tcfg, "address", None))
+            log.trace(
+                "client.server_address",
+                source="transport_config",
+                address=addr,
+                transport=transport_name,
+            )
+            return addr
+        addr = self._config.server.listen
+        log.trace(
+            "client.server_address",
+            source="server_listen",
+            address=addr,
+            transport=transport_name,
+        )
+        return addr
 
 
 async def _close_silent(obj: object) -> None:

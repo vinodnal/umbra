@@ -37,7 +37,10 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from umbra.common.errors import CryptoError, DecryptionError, HandshakeError
+from umbra.common.logging import get_logger
 from umbra.common.utils import key_fingerprint
+
+log = get_logger(__name__)
 
 # ─── Key management ────────────────────────────────────────────────────────────
 
@@ -158,12 +161,14 @@ class NoiseSession:
 
     def encrypt(self, plaintext: bytes) -> bytes:
         """Encrypt a message to the remote party."""
+        log.trace("noise.encrypt", nonce=self.send_nonce, plaintext_len=len(plaintext))
         ct = _encrypt(self.send_key, self.send_nonce, b"", plaintext)
         self.send_nonce += 1
         return ct
 
     def decrypt(self, ciphertext: bytes) -> bytes:
         """Decrypt a message from the remote party."""
+        log.trace("noise.decrypt", nonce=self.recv_nonce, ciphertext_len=len(ciphertext))
         pt = _decrypt(self.recv_key, self.recv_nonce, b"", ciphertext)
         self.recv_nonce += 1
         return pt
@@ -240,12 +245,14 @@ class HandshakeState:
 
     def write_message(self, payload: bytes = b"") -> bytes:
         """Produce the next handshake message."""
+        log.trace("noise.handshake.write", is_initiator=self._is_initiator)
         if self._is_initiator:
             return self._write_initiator_message(payload)
         return self._write_responder_message(payload)
 
     def read_message(self, data: bytes) -> bytes:
         """Consume the next handshake message. Returns decrypted payload."""
+        log.trace("noise.handshake.read", is_initiator=self._is_initiator, data_len=len(data))
         if self._is_initiator:
             return self._read_responder_message(data)
         return self._read_initiator_message(data)
@@ -371,6 +378,7 @@ class HandshakeState:
         self._done = True
 
         k1, k2 = _hkdf(self._ck, b"")
+        log.trace("noise.handshake.finalized", is_initiator=self._is_initiator)
         if self._is_initiator:
             return NoiseSession(send_key=k1, recv_key=k2, handshake_hash=self._h)
         return NoiseSession(send_key=k2, recv_key=k1, handshake_hash=self._h)

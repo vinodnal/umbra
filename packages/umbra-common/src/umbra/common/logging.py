@@ -20,9 +20,30 @@ from __future__ import annotations
 import contextlib
 import logging
 import sys
-from typing import Any
+from typing import Any, Protocol
 
 import structlog
+
+
+class UmbraLogger(Protocol):
+    """Logger interface that includes the custom ``trace`` level (level 5).
+
+    All Umbra loggers implement this protocol; callers MUST use
+    ``get_logger()`` rather than constructing loggers directly so that the
+    concrete implementation (structlog + make_filtering_bound_logger) is
+    always used.
+    """
+
+    def trace(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def debug(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def info(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def warning(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def warn(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def error(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def critical(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def bind(self, **kw: Any) -> UmbraLogger: ...
+    def unbind(self, *keys: str) -> UmbraLogger: ...
+    def new(self, **kw: Any) -> UmbraLogger: ...
 
 
 def configure_logging(level: str = "info", fmt: str = "console") -> None:
@@ -76,9 +97,11 @@ def configure_logging(level: str = "info", fmt: str = "console") -> None:
     logging.getLogger("websockets").setLevel(logging.WARNING)
 
 
-def get_logger(name: str) -> structlog.stdlib.BoundLogger:
+def get_logger(name: str) -> UmbraLogger:
     """Get a structlog logger for the given name (usually __name__)."""
-    return structlog.get_logger().bind(logger=name)  # type: ignore[no-any-return]
+    from typing import cast
+
+    return cast("UmbraLogger", structlog.get_logger().bind(logger=name))
 
 
 def _parse_level(level: str) -> int:

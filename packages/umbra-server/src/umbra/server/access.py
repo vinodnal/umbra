@@ -89,6 +89,13 @@ class AccessControl:
             AuthError: If access is denied (unknown key, rate limit, or cap).
         """
         fp = _fingerprint(public_key)
+        log.trace(
+            "access.admit_start",
+            fingerprint=fp[:16],
+            total_sessions=self._total_sessions,
+            max_sessions=self._max_sessions,
+            keys_dir_set=self._keys_dir is not None,
+        )
 
         # 1. Key allowlist check
         if self._keys_dir is not None and not self._is_allowed(public_key, fp):
@@ -106,6 +113,7 @@ class AccessControl:
         if not state.bucket.try_acquire():
             raise AuthError(f"Client {fp[:16]}… is creating sessions too fast. Try again later.")
 
+        log.trace("access.admit_ok", fingerprint=fp[:16])
         log.info("access.admitted", fingerprint=fp[:16])
 
     def on_session_opened(self, public_key: bytes) -> None:
@@ -172,21 +180,27 @@ class AccessControl:
     def _is_allowed(self, public_key: bytes, fp: str) -> bool:
         """Check the keys directory for a matching .pub file."""
         assert self._keys_dir is not None
+        log.trace("access.key_check", fingerprint=fp[:16], keys_dir=str(self._keys_dir))
         # Exact fingerprint match
         if (self._keys_dir / f"{fp}.pub").exists():
             stored = (self._keys_dir / f"{fp}.pub").read_bytes()
-            return stored == public_key
+            match = stored == public_key
+            log.trace("access.key_exact_match", fingerprint=fp[:16], matched=match)
+            return match
         # Scan all .pub files (handles custom naming)
         for f in self._keys_dir.glob("*.pub"):
             try:
                 if f.read_bytes() == public_key:
+                    log.trace("access.key_scan_match", fingerprint=fp[:16], file=f.name)
                     return True
             except OSError:
                 continue
+        log.trace("access.key_not_found", fingerprint=fp[:16])
         return False
 
     def _get_or_create(self, public_key: bytes, fp: str) -> _ClientState:
         if fp not in self._clients:
+            log.trace("access.new_client_state", fingerprint=fp[:16])
             self._clients[fp] = _ClientState(
                 public_key=public_key,
                 fingerprint=fp,

@@ -89,9 +89,11 @@ class TunnelClient:
         hs = HandshakeState.initiator(self._local_key, self._server_public)
 
         msg1 = hs.write_message()
+        log.trace("tunnel.handshake.msg1_sending", size=len(msg1))
         await transport.send(_frame_handshake(msg1))
 
         raw2 = await _recv_handshake(transport)
+        log.trace("tunnel.handshake.msg2_received", size=len(raw2))
         msg2 = _unframe_handshake(raw2)
         hs.read_message(msg2)
 
@@ -168,6 +170,7 @@ class TunnelServer:
         hs = HandshakeState.responder(self._local_key)
 
         raw1 = await _recv_handshake(transport)
+        log.trace("tunnel.handshake.msg1_received", size=len(raw1))
         msg1 = _unframe_handshake(raw1)
         hs.read_message(msg1)
 
@@ -181,6 +184,7 @@ class TunnelServer:
             raise HandshakeError(f"Client key not authorised: {fp}")
 
         msg2 = hs.write_message()
+        log.trace("tunnel.handshake.msg2_sending", size=len(msg2))
         await transport.send(_frame_handshake(msg2))
 
         session = hs.finalize()
@@ -218,6 +222,11 @@ class TunnelServerSession:
         stream = await self._mux.accept_stream()
         # Read connect request
         req_line = await stream.recv()
+        log.trace(
+            "tunnel.connect_request",
+            stream_id=int(stream.stream_id),
+            req=req_line[:64].decode("ascii", errors="replace").strip(),
+        )
         destination = _parse_connect(req_line)
         await stream.send(b"OK\r\n")
         log.debug(
@@ -310,6 +319,7 @@ class _EncryptedTransport:
 
     async def send(self, data: bytes) -> None:
         ct = self._session.encrypt(data)
+        log.trace("tunnel.encrypted.send", plaintext_len=len(data), ciphertext_len=len(ct))
         import struct
 
         framed = struct.pack(">I", len(ct)) + ct
@@ -327,7 +337,9 @@ class _EncryptedTransport:
         header = await _recv_exactly(self._inner, 4)
         length = struct.unpack_from(">I", header)[0]
         ct = await _recv_exactly(self._inner, length)
-        return self._session.decrypt(ct)
+        pt = self._session.decrypt(ct)
+        log.trace("tunnel.encrypted.recv", ciphertext_len=length, plaintext_len=len(pt))
+        return pt
 
     async def close(self) -> None:
         await self._inner.close()

@@ -92,6 +92,7 @@ class TlsTransport(BaseTransport):
     async def send(self, data: bytes) -> None:
         self._ensure_connected()
         assert self._stream is not None
+        log.trace("tls.send", data_len=len(data))
         try:
             await self._stream.send(data)
         except anyio.ClosedResourceError as exc:
@@ -108,6 +109,7 @@ class TlsTransport(BaseTransport):
             self._on_disconnected()
             return b""
         self._record_received(len(data))
+        log.trace("tls.recv", data_len=len(data))
         return data
 
     async def close(self) -> None:

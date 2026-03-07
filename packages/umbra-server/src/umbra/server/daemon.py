@@ -279,6 +279,7 @@ class ServerDaemon:
         """
         while True:
             await anyio.sleep(_EVICTION_INTERVAL)
+            log.trace("server.eviction_check", active_sessions=self._sessions.count)
             evicted = self._sessions.evict_idle(_IDLE_SESSION_TIMEOUT)
             if evicted:
                 log.info(
@@ -299,7 +300,8 @@ class ServerDaemon:
         remote_addr = _get_remote_addr(transport)
         log.debug("server.connection_accepted", remote=remote_addr)
 
-        # ── Noise IK handshake with timeout ───────────────────────────────────────
+        # ── Noise IK handshake with timeout ────────────────────────────────────────────
+        log.trace("server.handshake_starting", remote=remote_addr, timeout=_HANDSHAKE_TIMEOUT)
         try:
             with anyio.fail_after(_HANDSHAKE_TIMEOUT):
                 session_conn = await self._tunnel_server.accept(transport)  # type: ignore[arg-type]
@@ -319,6 +321,7 @@ class ServerDaemon:
 
         # ── Access control ────────────────────────────────────────────────────
         client_pub = session_conn.client_public
+        log.trace("server.access_check", remote=remote_addr, has_key=client_pub is not None)
         if client_pub:
             try:
                 self._access.admit(client_pub)
@@ -381,6 +384,11 @@ class ServerDaemon:
                     )
                     break
 
+                log.trace(
+                    "server.stream_dispatched",
+                    session_id=str(session_id),
+                    destination=destination,
+                )
                 session = self._sessions.get(session_id)  # type: ignore[arg-type]
                 if session:
                     session.active_streams += 1

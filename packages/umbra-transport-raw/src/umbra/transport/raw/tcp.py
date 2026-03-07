@@ -79,6 +79,7 @@ class TcpTransport(BaseTransport):
     async def send(self, data: bytes) -> None:
         self._ensure_connected()
         assert self._stream is not None
+        log.trace("tcp.send", data_len=len(data))
         try:
             await self._stream.send(data)
         except anyio.ClosedResourceError as exc:
@@ -95,6 +96,7 @@ class TcpTransport(BaseTransport):
             self._on_disconnected()
             return b""
         self._record_received(len(data))
+        log.trace("tcp.recv", data_len=len(data))
         return data
 
     async def close(self) -> None:
@@ -137,6 +139,7 @@ class _TcpListenerTransport:
             transport = TcpTransport()
             transport._stream = stream
             transport._on_connected()
+            log.trace("tcp.connection_accepted")
             await handler(transport)
 
         await self._listener.serve(_handle)
