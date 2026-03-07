@@ -30,6 +30,7 @@ jobs:
         run: |
           uv sync --frozen
           for pkg in packages/*/; do
+            [[ -f "${pkg}pyproject.toml" ]] || continue
             uv build "$pkg"
           done
 
