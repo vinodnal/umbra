@@ -38,11 +38,9 @@ https://signal.example.com/api/v1/signal
 
 ```toml
 [transport.webrtc]
-signaling_url        = "https://signal.example.com/api/v1/signal"
-stun_servers         = ["stun:stun.l.google.com:19302"]
-channel_name         = "umbra"
-connect_timeout      = 30.0
-ice_transport_policy = "all"   # "relay" to force TURN only
+signaling_url = "https://signal.example.com/api/v1/signal"
+stun_servers  = ["stun:stun.l.google.com:19302"]
+turn_servers  = []   # Optional TURN server configs (see TURN section below)
 ```
 
 ### Signaling server config
@@ -56,10 +54,9 @@ poll_timeout  = 30.0
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
+| `signaling_url` | `""` | HTTP(S) URL of the signaling server |
 | `stun_servers` | Google STUN | List of STUN/TURN server URIs |
-| `channel_name` | `"umbra"` | RTCDataChannel label |
-| `connect_timeout` | `30.0` | ICE negotiation timeout (seconds) |
-| `ice_transport_policy` | `"all"` | `"relay"` forces traffic through TURN |
+| `turn_servers` | `[]` | Optional TURN server config dicts |
 
 ## TURN Server
 
@@ -76,7 +73,7 @@ stun_servers = [
 ## Usage
 
 ```python
-from umbra.transport.webrtc.transport import WebRTCTransport
+from umbra.transport.webrtc.webrtc import WebRTCTransport
 
 transport = WebRTCTransport()
 await transport.connect("https://signal.example.com/api/v1/signal")

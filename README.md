@@ -86,7 +86,7 @@ docker compose up
 
 ## Architecture
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design document,  
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full design document,
 or [`docs/design-diagram.md`](docs/design-diagram.md) for a single-page Mermaid diagram.
 
 ### Monorepo Structure
@@ -120,24 +120,29 @@ packages/
 ```toml
 [general]
 mode = "client"  # or "server"
-log_level = "info"
+private_key = "keys/umbra.key"
+
+[general.log]
+level = "info"   # trace | debug | info | warn | error
 
 [client]
-server_address = "relay.example.com:9000"
-transport = "raw-tls"
-socks5_listen = "127.0.0.1:1080"
-private_key_path = "keys/client.key"
-server_public_key_path = "keys/server.pub"
+server_public_key = "base64:<server-b64-public-key>"
+socks_listen = "127.0.0.1:1080"
+http_listen  = "127.0.0.1:8080"
+strategy     = "failover"  # failover | round-robin | lowest-latency
 
 [transport.raw-tls]
-sni = "cdn.example.com"
-alpn = ["h2", "http/1.1"]
+enabled = true
+address = "relay.example.com:443"
+sni     = "cdn.example.com"
+alpn    = ["h2", "http/1.1"]
 
 [transport.whatsapp]
-enabled = true
-phone = "+1234567890"
-session_dir = "state/whatsapp/"
-encoding = "base65536"
+enabled       = true
+phone         = "+1234567890"
+session_dir   = "state/whatsapp/"
+encoding      = "base65536"
+bridge_script = "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
 ```
 
 ---

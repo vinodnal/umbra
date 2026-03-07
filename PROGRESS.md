@@ -1,7 +1,7 @@
 ﻿# Umbra — Project Progress Tracker
 
-> **Last Updated:** March 6, 2026  
-> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)  
+> **Last Updated:** March 6, 2026
+> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)
 > **Overall Progress:** █████████████████░░░░░░░░░░░░░ 57%
 
 ---
@@ -124,11 +124,11 @@
 | 4.3 | `rate_limiter.py` — Token bucket with platform presets | ✅ | In umbra-common utils.py |
 | 4.4 | `session_store.py` — Persistent session storage | ✅ | |
 | 4.5 | WhatsApp: Baileys TypeScript bridge (`bridge/whatsapp/`) | ✅ | package.json, tsconfig, bridge.ts, types.ts |
-| 4.6 | WhatsApp: `transport.py` — WhatsAppTransport | 🔵 | `whatsapp.py` exists (stub) |
+| 4.6 | WhatsApp: `whatsapp.py` — WhatsAppTransport | 🔵 | subprocess IPC scaffold; bridge RPC in progress |
 | 4.7 | WhatsApp: `bridge.py` — Bridge subprocess manager | 🔵 | Part of whatsapp.py |
 | 4.8 | WhatsApp: `config.py` — WhatsApp-specific config | ✅ | |
-| 4.9 | Messenger: `transport.py` — MessengerTransport (stub) | 🔵 | `messenger.py` exists |
-| 4.10 | Instagram: `transport.py` — InstagramTransport (stub) | 🔵 | `instagram.py` exists |
+| 4.9 | Messenger: `messenger.py` — MessengerTransport (stub) | 🔵 | `messenger.py` exists; all methods raise TransportError |
+| 4.10 | Instagram: `instagram.py` — InstagramTransport (stub) | 🔵 | `instagram.py` exists; all methods raise TransportError |
 | 4.11 | Twitter/X: `twitter.py` — TwitterTransport (twikit) | 🔵 | Full impl; requires `twikit>=2.3`, poll-based recv |
 | 4.12 | Twitter/X: `TwitterConfig` + entry point registration | ✅ | `config.py`, `pyproject.toml`, `umbra-common/config.py` |
 | 4.13 | Unit tests for encoding, rate limiter, session store | ✅ | |
@@ -144,7 +144,7 @@
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 5.1 | `transport.py` — WebRTCTransport (aiortc) | ✅ | Full aiortc impl with lazy imports |
+| 5.1 | `webrtc.py` — WebRTCTransport (aiortc) | ✅ | Full aiortc impl with lazy imports |
 | 5.2 | `signaling.py` — WebSocket-based signaling | ✅ | aiohttp HTTP signaling server |
 | 5.3 | `config.py` — STUN/TURN configuration | ✅ | |
 | 5.4 | Unit tests | ✅ | 20 tests: config models, transport init, error paths |
@@ -158,7 +158,7 @@
 
 | # | Task | Status | Notes |
 |---|------|--------|-------|
-| 6.1 | `transport.py` — DnsTransport (dnspython) | ✅ | HELO/upstream/downstream/poll impl |
+| 6.1 | `dns.py` — DnsTransport (dnspython) | ✅ | HELO/upstream/downstream/poll impl |
 | 6.2 | `server.py` — Authoritative DNS server | ✅ | asyncio UDP, session mgmt, reassembly |
 | 6.3 | `encoding.py` — Base32 subdomain encoding | ✅ | |
 | 6.4 | `config.py` — DNS transport config | ✅ | |
@@ -261,8 +261,8 @@
 | 11.6 | `docker-compose.dev.yml` (development) | ✅ | |
 | 11.7 | Prometheus config (`deploy/prometheus.yml`) | ✅ | Scrapes server + api every 15s |
 | 11.8 | Grafana dashboard JSON (pre-provisioned) | ✅ | umbra-overview.json auto-provisioned |
-| 11.9 | Health check scripts | ✅ | scripts/healthcheck-{api,server,web,all}.sh |
-| 11.10 | Docker build verification | ✅ | scripts/verify-docker-builds.sh + .ps1 (4 images) |
+| 11.9 | Health check scripts | ⬜ | `scripts/healthcheck-{api,server,web,all}.sh` — not yet created |
+| 11.10 | Docker build verification | ⬜ | `scripts/verify-docker-builds.sh` + `.ps1` — not yet created |
 
 ---
 

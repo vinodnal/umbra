@@ -1,120 +1,154 @@
 # Umbra sample configuration
 # Copy this file to umbra.toml and edit as needed.
 # Environment overrides: UMBRA_<SECTION>_<KEY>
-# Example: UMBRA_GENERAL_LOG__LEVEL=debug
+# Examples:
+#   UMBRA_GENERAL_LOG__LEVEL=debug
+#   UMBRA_CLIENT_SOCKS_LISTEN=127.0.0.1:1090
+#   UMBRA_API_API_KEY=my-secret-key
 
 # ──────────────────────────────────────────────────────────────────────────────
 [general]
 # Operating mode: "client" or "server"
 mode = "client"
 
-# Log level: "debug", "info", "warning", "error"
-log_level = "info"
+# Path to this node's Ed25519/X25519 private key file
+# Generate with: umbra keys generate
+private_key = "keys/umbra.key"
 
+[general.log]
+# Log level: "trace" | "debug" | "info" | "warn" | "error"
+level = "info"
 # Log format: "console" (human readable) or "json" (structured)
-log_format = "console"
+format = "console"
+# Write logs to file in addition to stdout (leave empty for stdout only)
+# file = "/var/log/umbra.log"
 
 # ──────────────────────────────────────────────────────────────────────────────
 [client]
-# The server address to connect to  (host:port)
-server_address = "example.com:9000"
-
-# Transport to use for the tunnel connection
-# Available: raw-tcp, raw-tls, raw-ws, whatsapp, dns, webrtc
-transport = "raw-tls"
+# Server's Noise IK public key — required for mutual auth.
+# Obtain from the server operator: `umbra keys show` on the server.
+# Accepts a base64-encoded key ("base64:<value>") or a path to a .pub file.
+server_public_key = "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 
 # SOCKS5 proxy listen address (for applications to connect through)
-socks5_listen = "127.0.0.1:1080"
+socks_listen = "127.0.0.1:1080"
 
-# HTTP proxy listen address (leave empty to disable)
-http_proxy_listen = ""
+# HTTP CONNECT proxy listen address (set to null/empty to disable)
+http_listen = "127.0.0.1:8080"
 
-# Path to this client's private key (Ed25519 / X25519)
-private_key_path = "keys/client.key"
+# Transport selection strategy when multiple transports are configured
+# Options: "failover" | "round-robin" | "lowest-latency"
+strategy = "failover"
 
-# Path to the server's public key for authentication
-server_public_key_path = "keys/server.pub"
-
-# Maximum number of concurrent streams over the tunnel
-max_streams = 64
+# Reconnect timing
+reconnect_base_delay   = 1.0   # seconds before first retry
+reconnect_max_backoff  = 60    # maximum retry delay cap (seconds)
 
 # ──────────────────────────────────────────────────────────────────────────────
 [server]
 # Address to listen on for incoming tunnel connections
-listen_address = "0.0.0.0:9000"
+listen = "0.0.0.0:9000"
 
-# Path to this server's private key
-private_key_path = "keys/server.key"
-
-# Directory containing allowed client public keys
-# Each file should contain one Base64-encoded public key.
-allowed_keys_dir = "keys/allowed"
+# Directory containing allowed client public keys (.pub files)
+# Use `umbra keys show` on each client and place fingerprint files here.
+allowed_keys_dir = "keys/allowed/"
 
 # Maximum simultaneous client sessions
-max_sessions = 1000
+max_sessions = 100
+
+# Per-stream bandwidth cap in bytes/sec (0 = unlimited)
+max_stream_bandwidth = 0
+
+# DNS-over-HTTPS resolver used for server-side name resolution
+# (e.g. tunnel relay peer lookups). CloudFlare 1.1.1.1 DoH by default.
+dns_resolver = "https://1.1.1.1/dns-query"
 
 # ──────────────────────────────────────────────────────────────────────────────
 [api]
-# REST API + WebSocket event server listen address
-listen_address = "127.0.0.1:8081"
-
-# API key required for all management endpoints
-# Set to empty string to disable authentication (NOT recommended in production)
+# Enable the REST API + WebSocket event server
+enabled = true
+# Listen address
+listen = "127.0.0.1:8081"
+# API key required for all /api/v1/* endpoints.
+# Set via UMBRA_API_API_KEY env var — do not commit this file with a real key.
 api_key = "change-me-before-deploying"
+# Allowed CORS origins for the web dashboard
+cors_origins = ["http://localhost:3000"]
 
 # ──────────────────────────────────────────────────────────────────────────────
 [metrics]
 # Enable Prometheus /metrics endpoint
 enabled = true
-listen_address = "127.0.0.1:9100"
+listen = "127.0.0.1:9100"
 
 # ──────────────────────────────────────────────────────────────────────────────
 # ── Transport-specific options ────────────────────────────────────────────────
+# Each transport is independently enabled/disabled via `enabled = true/false`.
+# Only configure transports you intend to use.
+
+[transport.raw-tcp]
+enabled = true
+# Remote server address (host:port)
+address = "relay.example.com:9000"
 
 [transport.raw-tls]
-# Server Name Indication (SNI) to use — can be set to a permitted CDN domain
-sni = "example.com"
-# ALPN protocols to advertise (mimics browser TLS)
+enabled = false
+# Remote server address (host:port)
+address = "relay.example.com:443"
+# SNI override for domain fronting (defaults to host from address)
+sni = "cdn.example.com"
+# TLS ALPN protocols to advertise (browser-like fingerprint)
 alpn = ["h2", "http/1.1"]
-# Whether to verify the server's TLS certificate
-verify_cert = true
-# Optional path to a custom CA bundle (PEM) for certificate verification
-# ca_cert_path = "/etc/ssl/certs/ca-certificates.crt"
+# TLS certificate verification
+verify = true
+# Optional custom CA bundle path (null = system default)
+# ca_cert = "/etc/ssl/certs/ca-certificates.crt"
 
 [transport.raw-ws]
-# WebSocket endpoint path
-path = "/ws"
-# Additional HTTP headers to send during handshake
+enabled = false
+# WebSocket server URL (ws:// or wss://)
+address = "wss://relay.example.com/umbra"
+# Optional HTTP headers for the WebSocket handshake (e.g. domain fronting)
 # [transport.raw-ws.headers]
-# "User-Agent" = "Mozilla/5.0"
+# "Host" = "cdn.example.com"
 
 [transport.whatsapp]
-# Credentials directory used by the Baileys bridge
-credentials_dir = "state/whatsapp-auth"
-# Maximum messages per minute (rate limiting)
+enabled = false
+# WhatsApp account phone number (relay / server side)
+phone = "+1234567890"
+# Directory for QR-code session cache (persisted after first scan)
+session_dir = "state/whatsapp/"
+# Binary encoding: base65536 | base2048 | base64 | file_attachment
+encoding = "base65536"
+# Rate limiting (avoid automated-use detection)
 rate_limit = "6/minute"
+# Maximum payload per WhatsApp message (bytes)
+max_message_size = 60000
+# Path to the Node.js binary
+bridge_node_path = "node"
 # Path to the compiled Baileys bridge script
 bridge_script = "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
 
 [transport.twitter]
-# Twitter/X DM transport — tunnels data through Direct Messages via twikit
-# Two accounts needed: one for client, one for server/relay.
-# After first login cookies are saved; subsequent starts skip the password flow.
+# Twitter/X DM transport — tunnels data through Direct Messages via twikit.
+# Two accounts required: one for client, one for server/relay.
+# After first login cookies are saved to session_dir; subsequent starts skip
+# the password prompt entirely.
 enabled = false
-# Twitter/X username (without @)
+# Twitter/X username (without @). Prefer: UMBRA_TRANSPORT_TWITTER_USERNAME
 username = ""
-# Email address for the account (used as second auth info during login)
+# Account email (second auth factor). Prefer: UMBRA_TRANSPORT_TWITTER_EMAIL
 email = ""
-# Account password.  Prefer: UMBRA_TRANSPORT_TWITTER_PASSWORD=<value>
+# Account password. Prefer: UMBRA_TRANSPORT_TWITTER_PASSWORD=<value>
 password = ""
-# Numeric Twitter/X user ID of the peer/relay account to DM
-# (client: set to server's user ID; server: leave empty — server mode ignores it)
+# Numeric Twitter/X user ID of the peer/relay account to DM.
+# (client: set to server's user ID; server: leave empty)
 address = ""
 # Directory where session cookies are persisted
 session_dir = "state/twitter/"
-# Encoding: base65536 (default, ~2 440 B/DM) | base2048 | base64
+# Encoding: base65536 (~2 440 B/DM) | base2048 | base64
 encoding = "base65536"
-# Rate limit for outgoing DMs (~12.5/min is the ~187/15-min API window)
+# Rate limit for outgoing DMs (~187 sends/15-min Twitter window)
 rate_limit = "12/minute"
 # Seconds between DM history polls on the receive path
 poll_interval = 2.0
@@ -122,17 +156,21 @@ poll_interval = 2.0
 max_message_size = 2400
 
 [transport.dns]
-# DNS resolver to forward queries to
-resolver = "8.8.8.8:53"
-# Domain used for DNS tunneling (must be delegated to your server)
-tunnel_domain = "t.example.com"
-# Encoding: "base32" or "base64url"
-encoding = "base32"
-# Max bytes per DNS query payload
-max_query_bytes = 230
+enabled = false
+# Tunnel domain — the DNS zone delegated to your authoritative server
+domain = "tunnel.example.com"
+# Upstream DNS resolver IP (no port)
+resolver = "8.8.8.8"
+# Milliseconds between downstream polls (server replies via TXT records)
+poll_interval = 200
+# Server only: UDP listen address for incoming DNS queries
+dns_listen = "0.0.0.0:53"
 
 [transport.webrtc]
-# STUN server list
+enabled = false
+# WebRTC signaling server URL (bundled with umbra-server)
+signaling_url = "https://relay.example.com:9000/api/v1/signal"
+# STUN server list (for NAT traversal)
 stun_servers = ["stun:stun.l.google.com:19302"]
-# Signalling server WebSocket URL (must run alongside umbra-server)
-signalling_url = "wss://example.com:9000/webrtc/signal"
+# Optional TURN servers for relay-only ICE (see docs for format)
+turn_servers = []

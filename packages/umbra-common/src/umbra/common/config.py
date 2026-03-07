@@ -12,12 +12,20 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import tomllib
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .types import LogLevel, TransportStrategy
+
+# ── Shared validator helpers ─────────────────────────────────────────────────
+
+_SOCIAL_ENCODINGS: frozenset[str] = frozenset(
+    {"base65536", "base2048", "base64", "file_attachment"}
+)
+_RATE_LIMIT_RE = re.compile(r"^\d+/(second|minute|hour)$")
 
 # ─── Sub-config models ─────────────────────────────────────────────────────────
 
@@ -105,6 +113,21 @@ class WhatsAppConfig(BaseTransportConfig):
     max_message_size: int = 60_000
     bridge_node_path: str = "node"
     bridge_script: str = "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
+    bridge_timeout: float = 30.0  # seconds to wait for bridge ready signal
+
+    @field_validator("encoding")
+    @classmethod
+    def validate_encoding(cls, v: str) -> str:
+        if v not in _SOCIAL_ENCODINGS:
+            raise ValueError(f"encoding must be one of {_SOCIAL_ENCODINGS!r}, got {v!r}")
+        return v
+
+    @field_validator("rate_limit")
+    @classmethod
+    def validate_rate_limit(cls, v: str) -> str:
+        if not _RATE_LIMIT_RE.match(v):
+            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
+        return v
 
 
 class MessengerConfig(BaseTransportConfig):
@@ -134,6 +157,20 @@ class TwitterConfig(BaseTransportConfig):
     poll_interval: float = 2.0  # seconds between DM history polls
     max_message_size: int = 2400  # bytes (base65536 at 10k chars/DM ≈ 2440 B)
     recv_timeout: float = 300.0  # seconds before recv() raises
+
+    @field_validator("encoding")
+    @classmethod
+    def validate_encoding(cls, v: str) -> str:
+        if v not in _SOCIAL_ENCODINGS:
+            raise ValueError(f"encoding must be one of {_SOCIAL_ENCODINGS!r}, got {v!r}")
+        return v
+
+    @field_validator("rate_limit")
+    @classmethod
+    def validate_rate_limit(cls, v: str) -> str:
+        if not _RATE_LIMIT_RE.match(v):
+            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
+        return v
 
 
 class WebRTCConfig(BaseTransportConfig):

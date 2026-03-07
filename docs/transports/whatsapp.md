@@ -22,19 +22,24 @@ JSON-RPC protocol. The bridge handles WhatsApp Web socket management.
 
 ```toml
 [transport.whatsapp]
-phone_number    = "+1234567890"         # Destination WhatsApp number
-encoding        = "base65536"           # How to encode binary data
-rate_limit      = "12/minute"           # Token bucket rate (msgs/unit)
-session_dir     = "~/.umbra/whatsapp"   # QR session cache directory
-bridge_timeout  = 30.0                  # Seconds to wait for bridge ready
+phone            = "+1234567890"      # Relay account phone number
+encoding         = "base65536"        # base65536 | base2048 | base64 | file_attachment
+rate_limit       = "6/minute"         # Token bucket rate (msgs/unit)
+max_message_size = 60000              # Max bytes per WhatsApp message
+session_dir      = "state/whatsapp/" # QR session cache directory
+bridge_node_path = "node"             # Path to Node.js binary
+bridge_script    = "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
 ```
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
+| `phone` | `""` | Relay account phone number (E.164 format) |
 | `encoding` | `"base65536"` | `"base65536"`, `"base2048"`, `"base64"`, or `"file_attachment"` |
-| `rate_limit` | `"12/minute"` | Messages per time unit (avoid spam detection) |
-| `session_dir` | `~/.umbra/whatsapp` | Directory for QR auth session cache |
-| `bridge_timeout` | `30.0` | Node.js bridge startup timeout |
+| `rate_limit` | `"6/minute"` | Messages per time unit (avoid spam detection) |
+| `max_message_size` | `60000` | Maximum bytes per WhatsApp message |
+| `session_dir` | `"state/whatsapp/"` | Directory for QR auth session cache |
+| `bridge_node_path` | `"node"` | Path to Node.js binary |
+| `bridge_script` | *(bundled path)* | Path to compiled Baileys bridge JS file |
 
 ## Encodings
 

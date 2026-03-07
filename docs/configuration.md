@@ -41,7 +41,7 @@ mode        = "client"          # "client" | "server" | "bridge"
 private_key = "keys/umbra.key"  # Path to this node's Ed25519/X25519 private key
 
 [general.log]
-level  = "info"    # "debug" | "info" | "warning" | "error"
+level  = "info"    # "trace" | "debug" | "info" | "warn" | "error"
 format = "console" # "console" (human) | "json" (structured)
 file   = ""        # Write logs to file (empty = stdout only)
 ```
@@ -50,7 +50,7 @@ file   = ""        # Write logs to file (empty = stdout only)
 |-----|---------|-------------|
 | `mode` | `"client"` | Operating mode: `client`, `server`, or `bridge` |
 | `private_key` | `"keys/umbra.key"` | Path to the Ed25519 private key file |
-| `log.level` | `"info"` | Minimum log level |
+| `log.level` | `"info"` | Minimum log level: `trace`, `debug`, `info`, `warn`, `error` |
 | `log.format` | `"console"` | Log output format |
 | `log.file` | `null` | Optional log file path |
 
@@ -63,7 +63,7 @@ file   = ""        # Write logs to file (empty = stdout only)
 server_public_key      = "keys/server.pub"   # Path to server's public key
 socks_listen           = "127.0.0.1:1080"    # SOCKS5 proxy listen address
 http_listen            = "127.0.0.1:8080"    # HTTP CONNECT proxy (null to disable)
-strategy               = "FAILOVER"          # Transport selection strategy
+strategy               = "failover"          # Transport selection strategy
 reconnect_max_backoff  = 60                  # Max reconnect delay in seconds
 reconnect_base_delay   = 1.0                 # Initial reconnect delay in seconds
 ```
@@ -73,7 +73,7 @@ reconnect_base_delay   = 1.0                 # Initial reconnect delay in second
 | `server_public_key` | `""` | Path to server's public key (required) |
 | `socks_listen` | `"127.0.0.1:1080"` | SOCKS5 proxy bind address |
 | `http_listen` | `"127.0.0.1:8080"` | HTTP CONNECT proxy bind address (`null` to disable) |
-| `strategy` | `"FAILOVER"` | Multi-transport strategy: `FAILOVER`, `ROUND_ROBIN`, `LOWEST_LATENCY` |
+| `strategy` | `"failover"` | Multi-transport strategy: `failover`, `round-robin`, `lowest-latency` |
 | `reconnect_max_backoff` | `60` | Maximum retry delay (seconds) |
 | `reconnect_base_delay` | `1.0` | Base retry delay (seconds) |
 
@@ -81,9 +81,9 @@ reconnect_base_delay   = 1.0                 # Initial reconnect delay in second
 
 | Strategy | Behaviour |
 |----------|-----------|
-| `FAILOVER` | Try transports in priority order; switch on failure |
-| `ROUND_ROBIN` | Cycle through transports in order |
-| `LOWEST_LATENCY` | Pick the transport with the lowest measured RTT |
+| `failover` | Try transports in priority order; switch on failure |
+| `round-robin` | Cycle through transports in order |
+| `lowest-latency` | Pick the transport with the lowest measured RTT |
 
 ---
 
@@ -91,10 +91,11 @@ reconnect_base_delay   = 1.0                 # Initial reconnect delay in second
 
 ```toml
 [server]
-listen                = "0.0.0.0:9000"   # Bind address for tunnel connections
-allowed_keys_dir      = "keys/allowed/"  # Directory of permitted client public keys
-max_sessions          = 100              # Maximum concurrent client sessions
-max_stream_bandwidth  = 0                # Per-stream bandwidth cap (bytes/s; 0 = unlimited)
+listen                = "0.0.0.0:9000"                 # Bind address for tunnel connections
+allowed_keys_dir      = "keys/allowed/"                 # Directory of permitted client public keys
+max_sessions          = 100                             # Maximum concurrent client sessions
+max_stream_bandwidth  = 0                               # Per-stream bandwidth cap (bytes/s; 0 = unlimited)
+dns_resolver          = "https://1.1.1.1/dns-query"    # DoH resolver for server-side DNS lookups
 ```
 
 | Key | Default | Description |
@@ -103,10 +104,11 @@ max_stream_bandwidth  = 0                # Per-stream bandwidth cap (bytes/s; 0 
 | `allowed_keys_dir` | `"keys/allowed/"` | Directory of allowlisted client `.pub` files |
 | `max_sessions` | `100` | Maximum simultaneous sessions |
 | `max_stream_bandwidth` | `0` | Per-stream bandwidth cap in bytes/sec (`0` = no limit) |
+| `dns_resolver` | `"https://1.1.1.1/dns-query"` | DNS-over-HTTPS resolver URL for server-side lookups |
 
 ### Client allowlist
 
-Place Base64-encoded client public keys as `.pub` files in `allowed_keys_dir`.  
+Place Base64-encoded client public keys as `.pub` files in `allowed_keys_dir`.
 Files are named by key fingerprint:
 
 ```
@@ -238,10 +240,28 @@ rate_limit  = "3/minute"
 [transport.dns]
 enabled       = true
 domain        = "tunnel.example.com"
-resolver      = "8.8.8.8"     # Upstream DNS resolver IP
-poll_interval = 200            # Milliseconds between downstream polls
+resolver      = "8.8.8.8"     # Upstream DNS resolver IP (no port)
+poll_interval = 200            # Milliseconds between downstream polls (integer)
 dns_listen    = "0.0.0.0:53"  # Server only: UDP listen address
 ```
+
+### `[transport.twitter]`
+
+```toml
+[transport.twitter]
+enabled          = false
+username         = ""               # Twitter/X username (without @)
+email            = ""               # Account email (second auth factor)
+password         = ""               # Prefer UMBRA_TRANSPORT_TWITTER_PASSWORD env var
+address          = ""               # Numeric user ID of the peer/relay account
+session_dir      = "state/twitter/"
+encoding         = "base65536"      # base65536 | base2048 | base64
+rate_limit       = "12/minute"
+poll_interval    = 2.0              # Seconds between DM history polls
+max_message_size = 2400             # Bytes per DM payload
+```
+
+See [docs/transports/twitter.md](transports/twitter.md) for full details.
 
 ### `[transport.webrtc]`
 

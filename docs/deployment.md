@@ -46,8 +46,8 @@ automatically by Docker Compose.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UMBRA_TRANSPORT_DNS_DOMAIN` | *(required)* | Apex domain for DNS tunnel |
-| `UMBRA_TRANSPORT_DNS_PORT` | `53` | UDP port (use 5053 behind NAT) |
-| `UMBRA_TRANSPORT_DNS_POLL_INTERVAL` | `0.2` | Poll interval in seconds |
+| `UMBRA_TRANSPORT_DNS_DNS_LISTEN` | `0.0.0.0:53` | UDP listen address (server only; use 0.0.0.0:5053 behind NAT) |
+| `UMBRA_TRANSPORT_DNS_POLL_INTERVAL` | `200` | Milliseconds between downstream polls (integer) |
 
 ### WebRTC Transport
 
@@ -78,7 +78,7 @@ uv run umbra dev setup
 uv run umbra keys generate --output keys/server.key
 ```
 
-The server loads the key from the path set in `[general] private_key` (default `keys/umbra.key`). 
+The server loads the key from the path set in `[general] private_key` (default `keys/umbra.key`).
 Distribute the **public key** fingerprint to clients. The private key file must never leave the server.
 
 ### Client configuration

@@ -14,8 +14,13 @@ and yamux multiplexing.
 | `webrtc` | `umbra-transport-webrtc` | WebRTC DataChannel + STUN/TURN | ✅ P2P, hard to block |
 | `dns` | `umbra-transport-dns` | DNS over UDP (53) | ✅ Last resort |
 | `whatsapp` | `umbra-transport-social` | WhatsApp messages via Baileys | ✅✅ Social media |
-| `messenger` | `umbra-transport-social` | Messenger (stub) | ✅✅ Social media |
-| `instagram` | `umbra-transport-social` | Instagram DMs (stub) | ✅✅ Social media |
+| `twitter` | `umbra-transport-social` | Twitter/X DMs via twikit | ✅✅ Social media |
+| `messenger` | `umbra-transport-social` | Messenger — **stub, not yet implemented** | ✅✅ Social media |
+| `instagram` | `umbra-transport-social` | Instagram DMs — **stub, not yet implemented** | ✅✅ Social media |
+
+> **Note:** `messenger` and `instagram` are registered entry points but all
+> methods raise `TransportError` immediately. They are placeholders for
+> future implementation. Do not use them in production.
 
 ## Choosing a Transport
 
@@ -51,9 +56,12 @@ class Transport(Protocol):
     def transport_id(self) -> TransportId: ...
     @property
     def is_connected(self) -> bool: ...
-    @property
-    def stats(self) -> TransportStats: ...
 ```
+
+> **Note:** The `stats: TransportStats` property is provided by `BaseTransport`
+> (the convenience ABC), not by the structural `Transport` Protocol. Subclass
+> `BaseTransport` instead of implementing the Protocol directly to get `stats`
+> tracking, `_ensure_connected()`, and other helpers automatically.
 
 ## Transport Discovery
 
@@ -82,3 +90,4 @@ registry.register("my-custom", MyTransport)
 - [WebRTC](webrtc.md) — WebRTC data channel
 - [DNS](dns.md) — DNS tunneling
 - [WhatsApp](whatsapp.md) — WhatsApp-based covert channel
+- [Twitter/X](twitter.md) — Twitter DM-based covert channel

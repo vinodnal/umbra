@@ -76,6 +76,11 @@ class Transport(Protocol):
         """True if the transport is currently in a usable connected state."""
         ...
 
+    @property
+    def stats(self) -> TransportStats:
+        """Live statistics for this transport connection."""
+        ...
+
 
 class BaseTransport(abc.ABC):
     """Convenience ABC that provides default tracking behaviour.

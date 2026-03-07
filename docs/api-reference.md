@@ -97,7 +97,7 @@ Returns the current tunnel state and per-transport statistics.
 }
 ```
 
-Possible `state` values: `stopped`, `starting`, `running`, `stopping`, `error`.
+Possible `state` values: `stopped`, `starting`, `running`, `reconnecting`, `failed`.
 
 ---
 
@@ -209,11 +209,12 @@ Lists all installed and registered transport plugins.
 **Response 200** — `TransportInfoModel[]`
 ```json
 [
-  { "name": "raw-tcp",     "installed": true },
-  { "name": "raw-tls",     "installed": true },
-  { "name": "raw-ws",      "installed": true },
-  { "name": "webrtc",      "installed": true },
-  { "name": "dns-tunnel",  "installed": true }
+  { "name": "raw-tcp",   "installed": true },
+  { "name": "raw-tls",   "installed": true },
+  { "name": "raw-ws",    "installed": true },
+  { "name": "webrtc",    "installed": true },
+  { "name": "dns",       "installed": true },
+  { "name": "twitter",   "installed": true }
 ]
 ```
 
@@ -229,7 +230,7 @@ Returns recent log entries from the in-memory ring buffer (last 1 000 entries).
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `n` | integer | `50` | Maximum entries to return |
-| `level` | string | `info` | Minimum log level (`debug`, `info`, `warning`, `error`, `critical`) |
+| `level` | string | `info` | Minimum log level (`trace`, `debug`, `info`, `warn`, `error`) |
 
 **Response 200** — `LogsResponse`
 ```json

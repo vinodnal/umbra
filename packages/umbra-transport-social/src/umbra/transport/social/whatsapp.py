@@ -23,12 +23,13 @@ Bridge IPC protocol (JSON lines over stdin/stdout):
 
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 from typing import Any
 
 import anyio
+import anyio.abc
+from anyio.streams.buffered import BufferedByteReceiveStream
 
 from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger
@@ -40,6 +41,7 @@ from umbra.core.transport import BaseTransport
 log = get_logger(__name__)
 
 _TRANSPORT_ID = TransportId("whatsapp")
+_LINE_MAX = 65536  # max bytes per JSON-RPC line from the bridge
 
 
 class WhatsAppTransport(BaseTransport):
@@ -73,9 +75,9 @@ class WhatsAppTransport(BaseTransport):
         self._rate_limiter = TokenBucket.from_rate_string(rate_limit)
         self._bridge_node = bridge_node_path
         self._bridge_script = bridge_script
-        self._bridge: asyncio.subprocess.Process | None = None
+        self._bridge: anyio.abc.Process | None = None
+        self._bridge_stdout: BufferedByteReceiveStream | None = None
         self._recv_buf: list[bytes] = []
-        self._pending_calls: dict[str, asyncio.Future[Any]] = {}
         self._call_counter = 0
         self._peer_phone = ""  # Remote phone number (set during connect)
 
@@ -101,19 +103,16 @@ class WhatsAppTransport(BaseTransport):
             )
 
         try:
-            self._bridge = await asyncio.create_subprocess_exec(
-                self._bridge_node,
-                str(script),
-                "--session-dir",
-                self._session_dir,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+            self._bridge = await anyio.open_process(
+                [self._bridge_node, str(script), "--session-dir", self._session_dir],
             )
         except FileNotFoundError as exc:
             raise TransportError(
                 f"node.js not found at {self._bridge_node!r}. Install Node.js 18+."
             ) from exc
+
+        assert self._bridge.stdout is not None
+        self._bridge_stdout = BufferedByteReceiveStream(self._bridge.stdout)
 
         # Wait for bridge ready signal
         await self._wait_for_bridge_ready()
@@ -122,14 +121,14 @@ class WhatsAppTransport(BaseTransport):
 
     async def _wait_for_bridge_ready(self, timeout: float = 60.0) -> None:
         """Wait for the bridge to emit a 'ready' event."""
-        assert self._bridge and self._bridge.stdout
+        assert self._bridge_stdout is not None
         try:
             with anyio.fail_after(timeout):
                 while True:
-                    line = await self._bridge.stdout.readline()
-                    if not line:
+                    raw = await self._bridge_stdout.receive_until(b"\n", _LINE_MAX)
+                    if not raw:
                         raise TransportError("WhatsApp bridge exited before ready")
-                    event = json.loads(line.decode().strip())
+                    event = json.loads(raw.strip())
                     if event.get("event") == "ready":
                         return
                     if event.get("event") == "qr":
@@ -155,13 +154,13 @@ class WhatsAppTransport(BaseTransport):
         if self._recv_buf:
             return self._recv_buf.pop(0)
         # Read from bridge stdout
-        assert self._bridge and self._bridge.stdout
+        assert self._bridge_stdout is not None
         while True:
-            line = await self._bridge.stdout.readline()
-            if not line:
+            raw = await self._bridge_stdout.receive_until(b"\n", _LINE_MAX)
+            if not raw:
                 return b""
             try:
-                event = json.loads(line.decode().strip())
+                event = json.loads(raw.strip())
             except json.JSONDecodeError:
                 continue
             if event.get("event") == "message":
@@ -170,25 +169,26 @@ class WhatsAppTransport(BaseTransport):
                 self._record_received(len(decoded))
                 return decoded
 
-    async def _bridge_call(self, method: str, params: dict[str, Any]) -> Any:  # noqa: ANN401
+    async def _bridge_call(self, method: str, params: dict[str, Any]) -> None:
         self._call_counter += 1
         call_id = str(self._call_counter)
         req = json.dumps({"id": call_id, "method": method, "params": params})
-        assert self._bridge and self._bridge.stdin
-        self._bridge.stdin.write(req.encode() + b"\n")
-        await self._bridge.stdin.drain()
-        # For simplicity, we don't await the response here — fire and forget
-        # A production implementation would use pending_calls + a response reader task
+        assert self._bridge is not None and self._bridge.stdin is not None
+        await self._bridge.stdin.send(req.encode() + b"\n")
+        # For simplicity, we don't await the response here — fire and forget.
+        # A production implementation would use an event map + a response reader task.
 
     async def close(self) -> None:
         if self._bridge:
             try:
                 if self._bridge.stdin:
-                    self._bridge.stdin.close()
+                    await self._bridge.stdin.aclose()
                 self._bridge.terminate()
-                await asyncio.wait_for(self._bridge.wait(), timeout=5)
-            except Exception:  # noqa: S110
-                pass
+                with anyio.move_on_after(5):
+                    await self._bridge.wait()
+            except Exception as exc:
+                log.debug("whatsapp.close_error", exc=str(exc))
             self._bridge = None
+            self._bridge_stdout = None
         await super().close()
         log.debug("whatsapp.closed")
