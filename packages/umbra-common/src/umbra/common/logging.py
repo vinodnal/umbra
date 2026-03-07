@@ -20,9 +20,76 @@ from __future__ import annotations
 import contextlib
 import logging
 import sys
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import structlog
+
+
+def _register_trace_level() -> None:
+    """Patch trace (level 5) into structlog at import time.
+
+    structlog 25.x only knows levels 10-50; it has no ``.trace()`` method on
+    its ``FilteringBoundLogger`` classes.  We add it by:
+    1. Registering level 5 with stdlib logging and structlog's internal maps.
+    2. Adding ``PrintLogger.trace`` so ``_proxy_to_logger("trace", …)`` works.
+    3. Patching ``.trace()`` onto every pre-built ``FilteringBoundLogger``.
+    4. Building and registering a ``FilteringBoundLogger`` at level 5 so that
+       ``configure_logging(level="trace")`` also works.
+    """
+    try:
+        import structlog._native as _native
+    except Exception:
+        # If structlog internals are unavailable, skip patching — runtime will
+        # still work without a `.trace()` convenience method.
+        return
+
+    _TRACE = 5
+    _NAME = "trace"
+
+    # If already registered, nothing to do. Use getattr to avoid mypy attr warnings.
+    try:
+        level_to_name = getattr(_native, "LEVEL_TO_NAME", None)
+        if level_to_name is not None and _TRACE in level_to_name:
+            return
+    except Exception:
+        # If the expected internals aren't present, abort safely.
+        return
+
+    # 1 — stdlib + structlog internal maps (guarded)
+    logging.addLevelName(_TRACE, _NAME.upper())
+    with contextlib.suppress(Exception):
+        getattr(_native, "LEVEL_TO_NAME", {})[_TRACE] = _NAME
+        getattr(_native, "NAME_TO_LEVEL", {})[_NAME] = _TRACE
+
+    # 2 — Ensure PrintLogger has a trace alias so _proxy_to_logger works
+    if hasattr(structlog, "PrintLogger") and hasattr(structlog.PrintLogger, "msg"):
+        with contextlib.suppress(Exception):
+            cast("Any", structlog.PrintLogger).trace = structlog.PrintLogger.msg
+
+    # 3 — Add .trace() to FilteringBoundLogger classes in the registry.
+    def _active(n: str) -> Any:
+        def _meth(self: Any, event: str | None = None, **kw: Any) -> Any:
+            return self._proxy_to_logger(n, event, **kw)
+
+        return _meth
+
+    def _nop(self: Any, event: str | None = None, **kw: Any) -> Any:
+        return None
+
+    with contextlib.suppress(Exception):
+        lv_map = getattr(_native, "LEVEL_TO_FILTERING_LOGGER", {})
+        for min_lv, cls in list(lv_map.items()):
+            with contextlib.suppress(Exception):
+                cast("Any", cls).trace = _active(_NAME) if min_lv <= _TRACE else _nop
+
+    # 4 — Register a FilteringBoundLogger factory for level 5 if available
+    with contextlib.suppress(Exception):
+        maker = getattr(_native, "_make_filtering_bound_logger", None)
+        if maker is not None:
+            getattr(_native, "LEVEL_TO_FILTERING_LOGGER", {})[_TRACE] = maker(_TRACE)
+
+
+_register_trace_level()
 
 
 class UmbraLogger(Protocol):
