@@ -6,8 +6,10 @@ import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import signal
 import subprocess
+import sys
 import time
 from typing import Annotated, Any
 
@@ -200,8 +202,9 @@ def dev_setup(
     # ── pre-commit hooks ──────────────────────────────────────────────────────
     console.print()
     try:
-        subprocess.run(
-            ["uv", "run", "pre-commit", "install", "--install-hooks"],
+        _uv = shutil.which("uv") or sys.executable
+        subprocess.run(  # noqa: S603
+            [_uv, "run", "pre-commit", "install", "--install-hooks"],
             cwd=root,
             check=True,
             capture_output=True,
@@ -678,8 +681,6 @@ def dev_build(
 @dev_app.command("doctor")
 def dev_doctor() -> None:
     """Check that all required tools and dependencies are available."""
-    import shutil
-
     checks: list[tuple[str, str | None]] = [
         ("uv", shutil.which("uv")),
         ("python", shutil.which("python") or shutil.which("python3")),
