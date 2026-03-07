@@ -98,6 +98,7 @@ class ServerDaemon:
         self._tunnel_server = TunnelServer(local_key, allowed_keys)
         self._active_transport_id: str = ""
         self._cancel_scope: anyio.CancelScope | None = None
+        self._api_server: object | None = None  # uvicorn.Server, kept for graceful stop
         self._should_restart: bool = False
 
     @classmethod
@@ -141,6 +142,12 @@ class ServerDaemon:
         """Cancel the running daemon task group, triggering a clean shutdown."""
         log.info("server.stopping")
         self._stats.state = TunnelState.STOPPED
+        # Signal uvicorn to exit gracefully *before* cancelling the scope so
+        # its lifespan handler shuts down cleanly instead of raising CancelledError.
+        if self._api_server is not None:
+            _s: object = self._api_server
+            if hasattr(_s, "should_exit"):
+                _s.should_exit = True
         if self._cancel_scope is not None:
             self._cancel_scope.cancel()
 
@@ -241,18 +248,25 @@ class ServerDaemon:
                 access_log=False,
             )
         )
+        self._api_server = server
         log.info("api.starting", listen=self._config.api.listen)
-        await server.serve()
+        try:
+            await server.serve()
+        finally:
+            self._api_server = None
 
     async def _run_api_safe(self) -> None:
         """Wrapper around ``_run_api`` that catches errors without crashing the daemon.
 
-        An API failure is non-fatal: the tunnel continues to serve clients
-        even if the management API goes down.  The error is logged at ERROR
-        level and the task exits cleanly.
+        Runs uvicorn inside a shielded anyio CancelScope so that
+        ``_cancel_scope.cancel()`` in ``close()`` cannot inject a
+        CancelledError into uvicorn lifespan receive() queue mid-shutdown.
+        Uvicorn is stopped cleanly via ``server.should_exit = True``; the shield
+        just prevents the race between the two shutdown signals.
         """
         try:
-            await self._run_api()
+            with anyio.CancelScope(shield=True):
+                await self._run_api()
         except Exception as exc:
             log.error("api.crashed", error=str(exc), exc_info=True)
             log.warning("api.disabled", reason="see api.crashed log entry above")
