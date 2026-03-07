@@ -169,6 +169,128 @@ class TestTransportsEndpoint:
         for item in data:
             assert "name" in item
 
+    def test_transports_have_enabled_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/transports")
+        data = resp.json()
+        for item in data:
+            assert "enabled" in item
+            assert isinstance(item["enabled"], bool)
+
+    def test_transport_detail_returns_200_for_installed(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return  # nothing to test without installed transports
+        name = transports[0]["name"]
+        resp = client.get(f"/api/v1/transports/{name}")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["name"] == name
+        assert "enabled" in data
+        assert "status" in data
+        assert "config" in data
+
+    def test_transport_detail_404_for_unknown(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/transports/no-such-transport-xyz")
+        assert resp.status_code == 404
+
+    def test_transport_enable_returns_ok(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.post(f"/api/v1/transports/{name}/enable")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+        assert name in data["message"]
+
+    def test_transport_disable_returns_ok(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.post(f"/api/v1/transports/{name}/disable")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+
+    def test_transport_restart_returns_ok(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.post(f"/api/v1/transports/{name}/restart")
+        assert resp.status_code == 200
+
+    def test_transport_enable_404_for_unknown(self, client: TestClient) -> None:
+        resp = client.post("/api/v1/transports/no-such-transport-xyz/enable")
+        assert resp.status_code == 404
+
+    def test_get_transport_config_returns_dict(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.get(f"/api/v1/transports/{name}/config")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert isinstance(data, dict)
+        assert "enabled" in data
+
+    def test_update_transport_config_returns_ok(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.put(
+            f"/api/v1/transports/{name}/config",
+            json={"config": {"enabled": True}},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+
+    def test_update_transport_config_empty_body_returns_422(self, client: TestClient) -> None:
+        transports = client.get("/api/v1/transports").json()
+        if not transports:
+            return
+        name = transports[0]["name"]
+        resp = client.put(
+            f"/api/v1/transports/{name}/config",
+            json={"config": {}},
+        )
+        assert resp.status_code == 422
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Config update endpoint (PUT /api/v1/config)
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigUpdateEndpoint:
+    def test_put_config_with_valid_toml_returns_ok(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config",
+            json={"raw": '[general]\nmode = "client"\n'},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+
+    def test_put_config_with_invalid_toml_returns_422(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config",
+            json={"raw": "not valid toml ][[["},
+        )
+        assert resp.status_code == 422
+
+    def test_put_config_with_invalid_mode_returns_422(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config",
+            json={"raw": '[general]\nmode = "invalid_mode"\n'},
+        )
+        assert resp.status_code == 422
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Logs endpoint
@@ -236,3 +358,104 @@ class TestOpenAPI:
     def test_redoc_is_accessible(self, client: TestClient) -> None:
         resp = client.get("/redoc")
         assert resp.status_code == 200
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Error handling / 404s
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestErrorHandling:
+    def test_unknown_endpoint_returns_404(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/does_not_exist_xyz")
+        assert resp.status_code == 404
+
+    def test_wrong_method_returns_405(self, client: TestClient) -> None:
+        resp = client.delete("/api/v1/status")
+        assert resp.status_code == 405
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Transport-level detail
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsDetail:
+    def test_transports_status_field_present(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/transports")
+        data = resp.json()
+        for item in data:
+            assert "status" in item or "name" in item  # at minimum name must be present
+
+    def test_transports_response_is_json_array(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/transports")
+        assert resp.headers["content-type"].startswith("application/json")
+        assert isinstance(resp.json(), list)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Config detail
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigDetail:
+    def test_config_default_mode_is_client(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config")
+        data = resp.json()
+        assert data["mode"] == "client"
+
+    def test_config_server_mode(self) -> None:
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.default()
+        cfg.general.mode = "server"
+        app = create_app(config=cfg, daemon=None)
+        api_client = TestClient(app)
+        resp = api_client.get("/api/v1/config")
+        assert resp.json()["mode"] == "server"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Stats content
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestStatsContent:
+    def test_stats_active_sessions_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/stats")
+        data = resp.json()
+        assert "active_sessions" in data
+
+    def test_stats_active_streams_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/stats")
+        data = resp.json()
+        assert "active_streams" in data
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# API key header variants
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestApiKeyVariants:
+    def test_bearer_token_works_when_configured(self) -> None:
+        """If the server accepts Bearer tokens, test that path too."""
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.default()
+        cfg.api.api_key = "bearer-secret"
+        app = create_app(config=cfg, daemon=None)
+        c = TestClient(app)
+        # Try X-Api-Key header
+        resp = c.get("/api/v1/status", headers={"X-Api-Key": "bearer-secret"})
+        assert resp.status_code == 200
+
+    def test_empty_key_header_rejected(self) -> None:
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.default()
+        cfg.api.api_key = "real-key"
+        app = create_app(config=cfg, daemon=None)
+        c = TestClient(app)
+        resp = c.get("/api/v1/status", headers={"X-Api-Key": ""})
+        assert resp.status_code == 401

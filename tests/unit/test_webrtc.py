@@ -131,3 +131,72 @@ class TestWebRTCTransportInit:
         with pytest.raises((TransportError, Exception)):
             # May raise either TransportError or ImportError (aiortc not installed)
             await t.connect("http://127.0.0.1:19999")
+
+    def test_satisfies_transport_protocol(self) -> None:
+        from umbra.core.transport import Transport
+
+        t = WebRTCTransport()
+        assert isinstance(t, Transport)
+
+    def test_stats_transport_id(self) -> None:
+        t = WebRTCTransport()
+        assert str(t.stats.transport_id) == "webrtc"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# IceServer validation
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestIceServerEdgeCases:
+    def test_empty_credentials_default(self) -> None:
+        ice = IceServer(urls="stun:example.com:3478")
+        assert ice.username == ""
+        assert ice.credential == ""
+
+    def test_credential_fields_store_correctly(self) -> None:
+        ice = IceServer(urls="turn:turn.corp.com:3478", username="u$ser", credential="p@ss!")
+        assert ice.username == "u$ser"
+        assert ice.credential == "p@ss!"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# WebRTCConfig edge cases
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestWebRTCConfigEdgeCases:
+    def test_zero_connect_timeout(self) -> None:
+        cfg = WebRTCConfig(connect_timeout=0.0)
+        assert cfg.connect_timeout == pytest.approx(0.0)
+
+    def test_empty_stun_list(self) -> None:
+        cfg = WebRTCConfig(stun_servers=[])
+        assert cfg.stun_servers == []
+
+    def test_large_turn_list(self) -> None:
+        turns = [
+            {"urls": f"turn:t{i}.example.com:3478", "username": "u", "credential": "p"}
+            for i in range(5)
+        ]
+        cfg = WebRTCConfig(turn_servers=turns)
+        assert len(cfg.turn_servers) == 5
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# WebRTCSignalingConfig edge cases
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestWebRTCSignalingConfigEdgeCases:
+    def test_disabled(self) -> None:
+        cfg = WebRTCSignalingConfig(enabled=False)
+        assert cfg.enabled is False
+
+    def test_offer_timeout_default(self) -> None:
+        cfg = WebRTCSignalingConfig()
+        assert cfg.offer_timeout == pytest.approx(60.0)
+
+    def test_custom_offer_timeout(self) -> None:
+        cfg = WebRTCSignalingConfig(offer_timeout=120.0)
+        assert cfg.offer_timeout == pytest.approx(120.0)

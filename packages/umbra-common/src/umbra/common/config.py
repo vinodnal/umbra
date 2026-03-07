@@ -225,6 +225,133 @@ class UmbraConfig(BaseModel):
         """Get config for a named transport. Returns disabled config if not found."""
         return self.transport.get(name, BaseTransportConfig(enabled=False))
 
+    def to_toml(self) -> str:
+        """Serialize the current config to TOML format."""
+        import tomli_w
+
+        def _ev(val: Any) -> Any:  # noqa: ANN401
+            """Return the primitive value of an enum (or str fallback)."""
+            return val.value if hasattr(val, "value") else str(val)
+
+        data: dict[str, Any] = {}
+
+        # [general]
+        log_data: dict[str, Any] = {
+            "level": _ev(self.general.log.level),
+            "format": self.general.log.format,
+        }
+        if self.general.log.file is not None:
+            log_data["file"] = self.general.log.file
+        data["general"] = {
+            "mode": _ev(self.general.mode),
+            "private_key": self.general.private_key,
+            "log": log_data,
+        }
+
+        # [client]
+        data["client"] = {
+            "server_public_key": self.client.server_public_key,
+            "socks_listen": self.client.socks_listen,
+            "http_listen": self.client.http_listen,
+            "strategy": _ev(self.client.strategy),
+            "reconnect_max_backoff": self.client.reconnect_max_backoff,
+            "reconnect_base_delay": self.client.reconnect_base_delay,
+        }
+
+        # [server]
+        server_data: dict[str, Any] = {
+            "listen": self.server.listen,
+            "allowed_keys_dir": self.server.allowed_keys_dir,
+            "max_sessions": self.server.max_sessions,
+        }
+        if self.server.dns_resolver is not None:
+            server_data["dns_resolver"] = self.server.dns_resolver
+        if self.server.max_stream_bandwidth is not None:
+            server_data["max_stream_bandwidth"] = self.server.max_stream_bandwidth
+        data["server"] = server_data
+
+        # [api]
+        api_data: dict[str, Any] = {
+            "enabled": self.api.enabled,
+            "listen": self.api.listen,
+            "cors_origins": self.api.cors_origins,
+        }
+        if self.api.api_key:
+            api_data["api_key"] = self.api.api_key
+        data["api"] = api_data
+
+        # [metrics]
+        data["metrics"] = {
+            "enabled": self.metrics.enabled,
+            "listen": self.metrics.listen,
+        }
+
+        # [transport.*]
+        transport_data: dict[str, Any] = {}
+        for name, tcfg in self.transport.items():
+            transport_data[name] = tcfg.model_dump()
+        if transport_data:
+            data["transport"] = transport_data
+
+        return str(tomli_w.dumps(data))
+
+    def save_to_toml(self, path: str | Path) -> None:
+        """Write current config to a TOML file."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(self.to_toml(), encoding="utf-8")
+
+
+def update_transport_in_toml(
+    path: str | Path,
+    transport_name: str,
+    updates: dict[str, Any],
+) -> None:
+    """Apply *updates* to ``[transport.<transport_name>]`` in a TOML file.
+
+    Performs a clean round-trip using *tomli_w* when available, or falls back
+    to regex-based in-place text editing if *tomli_w* is not installed.
+    """
+    import re
+
+    p = Path(path)
+
+    try:
+        import tomli_w
+
+        existing_data: dict[str, Any] = {}
+        if p.exists():
+            with p.open("rb") as f:
+                existing_data = tomllib.load(f)
+
+        if "transport" not in existing_data:
+            existing_data["transport"] = {}
+        if transport_name not in existing_data["transport"]:
+            existing_data["transport"][transport_name] = {}
+        existing_data["transport"][transport_name].update(updates)
+
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(tomli_w.dumps(existing_data), encoding="utf-8")
+        return
+    except ImportError:
+        pass
+
+    # Fallback: regex-based in-place editing
+    existing = p.read_text(encoding="utf-8") if p.exists() else ""
+    section_header = f"[transport.{transport_name}]"
+    if section_header not in existing:
+        existing = existing.rstrip() + f"\n\n{section_header}\n"
+    for key, value in updates.items():
+        val_str = "true" if value is True else "false" if value is False else repr(value)
+        pattern = re.compile(rf"(?m)^(\s*{re.escape(key)}\s*=\s*).*$")
+        if pattern.search(existing):
+            existing = pattern.sub(rf"\g<1>{val_str}", existing, count=1)
+        else:
+            existing = existing.rstrip() + f"\n{key} = {val_str}\n"
+
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(existing, encoding="utf-8")
+
 
 def _apply_env_overrides(data: dict[str, Any]) -> dict[str, Any]:
     """Apply UMBRA_<SECTION>_<KEY> environment variables over config dict."""

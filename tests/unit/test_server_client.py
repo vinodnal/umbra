@@ -188,3 +188,87 @@ class TestTransportManager:
         mgr.mark_success(TransportId("tcp"))
         s = mgr.status()[0]
         assert s["health"] == TransportHealth.HEALTHY.value
+
+    async def test_round_robin_cycles(self) -> None:
+        from umbra.client.transport_manager import TransportManager
+        from umbra.common.types import TransportStrategy
+
+        mgr = TransportManager(strategy=TransportStrategy.ROUND_ROBIN)
+        t1 = self._mock_transport("tcp")
+        t2 = self._mock_transport("dns")
+        mgr.add(t1, priority=0)  # type: ignore[arg-type]
+        mgr.add(t2, priority=1)  # type: ignore[arg-type]
+
+        # Select 4 times — should alternate tcp, dns, tcp, dns
+        selections = [str((await mgr.select()).transport_id) for _ in range(4)]
+        assert selections == ["tcp", "dns", "tcp", "dns"]
+
+    async def test_lowest_latency_picks_fastest(self) -> None:
+        from umbra.client.transport_manager import TransportManager
+        from umbra.common.types import TransportStrategy
+
+        mgr = TransportManager(strategy=TransportStrategy.LOWEST_LATENCY)
+        t1 = self._mock_transport("slow")
+        t2 = self._mock_transport("fast")
+        mgr.add(t1, priority=0)  # type: ignore[arg-type]
+        mgr.add(t2, priority=1)  # type: ignore[arg-type]
+
+        # Set explicit RTT values on the underlying entries
+        mgr._entries[0].rtt_ms = 200.0
+        mgr._entries[1].rtt_ms = 10.0
+
+        selected = await mgr.select()
+        assert str(selected.transport_id) == "fast"
+
+    def test_remove_transport(self) -> None:
+        from umbra.client.transport_manager import TransportManager
+        from umbra.common.types import TransportId, TransportStrategy
+
+        mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
+        mgr.add(self._mock_transport("tcp"), priority=0)  # type: ignore[arg-type]
+        mgr.add(self._mock_transport("dns"), priority=1)  # type: ignore[arg-type]
+        assert len(mgr.status()) == 2
+        mgr.remove(TransportId("tcp"))
+        assert len(mgr.status()) == 1
+        assert mgr.status()[0]["transport_id"] == "dns"
+
+    def test_strategy_setter(self) -> None:
+        from umbra.client.transport_manager import TransportManager
+        from umbra.common.types import TransportStrategy
+
+        mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
+        assert mgr.strategy == TransportStrategy.FAILOVER
+        mgr.strategy = TransportStrategy.ROUND_ROBIN
+        assert mgr.strategy == TransportStrategy.ROUND_ROBIN
+
+    def test_status_includes_connect_count(self) -> None:
+        from umbra.client.transport_manager import TransportManager
+        from umbra.common.types import TransportStrategy
+
+        mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
+        mgr.add(self._mock_transport("tcp"), priority=0)  # type: ignore[arg-type]
+        s = mgr.status()[0]
+        assert "connect_count" in s
+        assert s["connect_count"] == 0
+
+    def test_mark_failure_increments_failure_count(self) -> None:
+        from umbra.client.transport_manager import TransportManager
+        from umbra.common.types import TransportId, TransportStrategy
+
+        mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
+        mgr.add(self._mock_transport("tcp"), priority=0)  # type: ignore[arg-type]
+        mgr.mark_failure(TransportId("tcp"))
+        mgr.mark_failure(TransportId("tcp"))
+        s = mgr.status()[0]
+        assert s["failure_count"] == 2
+
+    def test_failed_transport_becomes_unavailable_after_three_failures(self) -> None:
+        from umbra.client.transport_manager import TransportHealth, TransportManager
+        from umbra.common.types import TransportId, TransportStrategy
+
+        mgr = TransportManager(strategy=TransportStrategy.FAILOVER)
+        mgr.add(self._mock_transport("tcp"), priority=0)  # type: ignore[arg-type]
+        for _ in range(3):
+            mgr.mark_failure(TransportId("tcp"))
+        s = mgr.status()[0]
+        assert s["health"] == TransportHealth.FAILED.value

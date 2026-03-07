@@ -280,13 +280,24 @@ def keys_show(
 
 # ─── Transports subcommands ────────────────────────────────────────────────────
 
+transports_app = typer.Typer(help="Transport plugin management.")
+app.add_typer(transports_app, name="transports")
 
-@app.command("transports")
-def list_transports() -> None:
-    """List all installed transport plugins."""
+
+@transports_app.callback(invoke_without_command=True)
+def transports_root(ctx: typer.Context) -> None:
+    """List or manage transport plugins. Run without subcommand to list all."""
+    if ctx.invoked_subcommand is None:
+        _list_transports_table()
+
+
+def _list_transports_table(config_file: str = "umbra.toml") -> None:
+    """Print the transport list table."""
+    from umbra.common.config import load_config_or_default
     from umbra.core.registry import get_registry
 
     reg = get_registry()
+    cfg = load_config_or_default(config_file)
     available = reg.available()
 
     if not available:
@@ -296,9 +307,240 @@ def list_transports() -> None:
 
     table = Table(title="Installed Transports")
     table.add_column("Name", style="cyan")
+    table.add_column("Enabled", justify="center")
     for name in available:
-        table.add_row(name)
+        tcfg = cfg.get_transport_config(name)
+        enabled_str = "[green]✓[/green]" if tcfg.enabled else "[dim]-[/dim]"
+        table.add_row(name, enabled_str)
     console.print(table)
+
+
+@transports_app.command("list")
+def transports_list(
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+) -> None:
+    """List all installed transport plugins with enabled state."""
+    _list_transports_table(config)
+
+
+@transports_app.command("enable")
+def transports_enable(
+    name: str = typer.Argument(..., help="Transport name to enable (e.g. raw-tcp)."),
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+    api_url: str = typer.Option("", "--api", help="API URL (uses file edit if empty)."),
+) -> None:
+    """Enable a transport (updates umbra.toml or via API)."""
+    if api_url:
+        import httpx
+
+        try:
+            r = httpx.post(f"{api_url}/api/v1/transports/{name}/enable", timeout=5)
+            if r.status_code == 200:
+                console.print(f"[green]{r.json().get('message', 'OK')}[/green]")
+            else:
+                err_console.print(f"API error: {r.status_code} {r.text}")
+                raise typer.Exit(1)
+        except httpx.ConnectError:
+            err_console.print(f"Cannot connect to API at {api_url}.")
+            raise typer.Exit(1)  # noqa: B904
+    else:
+        _set_transport_enabled(name, True, config)
+        console.print(f"[green]Transport '{name}' enabled in {config!r}.[/green]")
+        console.print("[dim]Restart the daemon to apply changes.[/dim]")
+
+
+@transports_app.command("disable")
+def transports_disable(
+    name: str = typer.Argument(..., help="Transport name to disable."),
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+    api_url: str = typer.Option("", "--api", help="API URL (uses file edit if empty)."),
+) -> None:
+    """Disable a transport (updates umbra.toml or via API)."""
+    if api_url:
+        import httpx
+
+        try:
+            r = httpx.post(f"{api_url}/api/v1/transports/{name}/disable", timeout=5)
+            if r.status_code == 200:
+                console.print(f"[yellow]{r.json().get('message', 'OK')}[/yellow]")
+            else:
+                err_console.print(f"API error: {r.status_code} {r.text}")
+                raise typer.Exit(1)
+        except httpx.ConnectError:
+            err_console.print(f"Cannot connect to API at {api_url}.")
+            raise typer.Exit(1)  # noqa: B904
+    else:
+        _set_transport_enabled(name, False, config)
+        console.print(f"[yellow]Transport '{name}' disabled in {config!r}.[/yellow]")
+        console.print("[dim]Restart the daemon to apply changes.[/dim]")
+
+
+@transports_app.command("restart")
+def transports_restart(
+    name: str = typer.Argument(..., help="Transport name to restart."),
+    api_url: str = typer.Option(
+        _DEFAULT_SERVER_API, "--api", help="API URL of the running daemon."
+    ),
+    role: str = typer.Option(
+        "", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."
+    ),
+) -> None:
+    """Restart a transport in the running daemon via the API."""
+    import httpx
+
+    url = _resolve_api_url(api_url, role)
+    try:
+        r = httpx.post(f"{url}/api/v1/transports/{name}/restart", timeout=5)
+        if r.status_code == 200:
+            console.print(f"[green]{r.json().get('message', 'Restart scheduled.')}[/green]")
+        elif r.status_code == 404:
+            err_console.print(f"Transport '{name}' not found. Is it installed?")
+            raise typer.Exit(1)
+        else:
+            err_console.print(f"API error: {r.status_code} {r.text}")
+            raise typer.Exit(1)
+    except httpx.ConnectError:
+        err_console.print(f"Cannot connect to API at {url}. Is Umbra running?")
+        raise typer.Exit(1)  # noqa: B904
+
+
+@transports_app.command("stats")
+def transports_stats(
+    name: str = typer.Argument("", help="Transport name (omit for all)."),
+    api_url: str = typer.Option(
+        _DEFAULT_SERVER_API, "--api", help="API URL of the running daemon."
+    ),
+    role: str = typer.Option(
+        "", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."
+    ),
+) -> None:
+    """Show live stats for one or all transports."""
+    import httpx
+
+    url = _resolve_api_url(api_url, role)
+    try:
+        if name:
+            r = httpx.get(f"{url}/api/v1/transports/{name}", timeout=5)
+            if r.status_code == 404:
+                err_console.print(f"Transport '{name}' not found.")
+                raise typer.Exit(1)
+            r.raise_for_status()
+            d = r.json()
+            table = Table(title=f"Transport: {d['name']}")
+            table.add_column("Field", style="cyan")
+            table.add_column("Value")
+            table.add_row("Status", str(d.get("status", "—")))
+            table.add_row("Enabled", "✓" if d.get("enabled") else "-")
+            table.add_row("Sent", _fmt_bytes(d.get("bytes_sent", 0)))
+            table.add_row("Received", _fmt_bytes(d.get("bytes_received", 0)))
+            table.add_row("Latency", _fmt_latency(d.get("latency_ms")))
+            console.print(table)
+        else:
+            r = httpx.get(f"{url}/api/v1/status", timeout=5)
+            r.raise_for_status()
+            data = r.json()
+            transports = data.get("transports", [])
+            if not transports:
+                console.print("[dim]No active transports.[/dim]")
+                return
+            table = Table(title="Active Transport Stats")
+            table.add_column("Name", style="cyan")
+            table.add_column("Status")
+            table.add_column("Sent", justify="right")
+            table.add_column("Received", justify="right")
+            table.add_column("Latency", justify="right")
+            for t in transports:
+                table.add_row(
+                    str(t.get("name", "?")),
+                    str(t.get("status", "?")),
+                    _fmt_bytes(t.get("bytes_sent", 0)),
+                    _fmt_bytes(t.get("bytes_received", 0)),
+                    _fmt_latency(t.get("latency_ms")),
+                )
+            console.print(table)
+    except httpx.ConnectError:
+        err_console.print(f"Cannot connect to API at {url}. Is Umbra running?")
+        raise typer.Exit(1)  # noqa: B904
+
+
+@transports_app.command("configure")
+def transports_configure(
+    name: str = typer.Argument(..., help="Transport name to configure."),
+    settings: list[str] = typer.Argument(  # noqa: B008
+        ..., help="Key=value pairs to set (e.g. address=relay.example.com:443 enabled=true)."
+    ),
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+    api_url: str = typer.Option("", "--api", help="API URL (uses file edit if empty)."),
+) -> None:
+    """Configure a transport by setting key=value pairs.
+
+    Example:
+        umbra transports configure raw-tcp address=relay.example.com:443
+        umbra transports configure raw-tls sni=cdn.example.com verify=true
+    """
+    updates: dict[str, Any] = {}
+    for kv in settings:
+        if "=" not in kv:
+            err_console.print(f"Invalid setting {kv!r}: must be key=value")
+            raise typer.Exit(1)
+        k, _, v = kv.partition("=")
+        # Coerce booleans and integers
+        if v.lower() == "true":
+            updates[k] = True
+        elif v.lower() == "false":
+            updates[k] = False
+        else:
+            try:
+                updates[k] = int(v)
+            except ValueError:
+                try:
+                    updates[k] = float(v)
+                except ValueError:
+                    updates[k] = v
+
+    if api_url:
+        import httpx
+
+        try:
+            r = httpx.put(
+                f"{api_url}/api/v1/transports/{name}/config",
+                json={"config": updates},
+                timeout=5,
+            )
+            if r.status_code == 200:
+                console.print(f"[green]{r.json().get('message', 'Config updated.')}[/green]")
+            elif r.status_code == 404:
+                err_console.print(f"Transport '{name}' not found.")
+                raise typer.Exit(1)
+            else:
+                err_console.print(f"API error: {r.status_code} {r.text}")
+                raise typer.Exit(1)
+        except httpx.ConnectError:
+            err_console.print(f"Cannot connect to API at {api_url}.")
+            raise typer.Exit(1)  # noqa: B904
+    else:
+        _modify_transport_file(name, updates, config)
+        console.print(f"[green]Transport '{name}' config updated in {config!r}.[/green]")
+        for k, v in updates.items():
+            console.print(f"  {k} = {v!r}")
+        console.print("[dim]Restart the daemon to apply changes.[/dim]")
+
+
+def _set_transport_enabled(name: str, enabled: bool, config_file: str = "umbra.toml") -> None:
+    """Toggle transport enabled flag directly in a TOML file."""
+    _modify_transport_file(name, {"enabled": enabled}, config_file)
+
+
+def _modify_transport_file(
+    name: str, updates: dict[str, Any], config_file: str = "umbra.toml"
+) -> None:
+    """Apply *updates* to [transport.<name>] section in a TOML file.
+
+    Delegates to the shared ``update_transport_in_toml`` utility from umbra-common.
+    """
+    from umbra.common.config import update_transport_in_toml
+
+    update_transport_in_toml(config_file, name, updates)
 
 
 # ─── Bridge line ──────────────────────────────────────────────────────────────
