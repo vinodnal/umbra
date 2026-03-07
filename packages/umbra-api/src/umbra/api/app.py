@@ -7,11 +7,18 @@ Endpoints:
     POST /api/v1/start                         — request daemon start
     POST /api/v1/stop                          — initiate graceful shutdown
     GET  /api/v1/config                        — current running config (raw TOML + parsed)
+    PUT  /api/v1/config                        — update config (write to umbra.toml)
     POST /api/v1/config/validate               — validate umbra.toml on disk
     GET  /api/v1/keys/public                   — server public key
     GET  /api/v1/logs                          — recent log entries (ring buffer)
     GET  /api/v1/stats                         — detailed stats
-    GET  /api/v1/transports                    — installed transports
+    GET  /api/v1/transports                    — installed transports with enabled state
+    GET  /api/v1/transports/{name}             — single transport detail + live stats
+    POST /api/v1/transports/{name}/enable      — enable transport in config
+    POST /api/v1/transports/{name}/disable     — disable transport in config
+    POST /api/v1/transports/{name}/restart     — restart live transport instance
+    GET  /api/v1/transports/{name}/config      — transport-specific config fields
+    PUT  /api/v1/transports/{name}/config      — update transport config fields
     WS   /ws/events                            — real-time event stream (JSON lines)
     GET  /health                               — liveness check
     GET  /metrics                              — Prometheus text format (if enabled)
@@ -45,12 +52,15 @@ from umbra.common.utils import format_bytes, format_duration
 
 from .models import (
     ConfigResponse,
+    ConfigUpdateRequest,
     KeyInfoResponse,
     LogEntry,
     LogsResponse,
     OkResponse,
     SessionModel,
     StatsResponse,
+    TransportConfigRequest,
+    TransportDetailModel,
     TransportInfoModel,
     TransportStatusModel,
     TunnelStatusResponse,
@@ -280,6 +290,16 @@ def create_app(
 
     # ── Config ────────────────────────────────────────────────────────────────
 
+    def _find_config_path() -> str | None:
+        """Return path to the first existing umbra.toml, or None."""
+        from pathlib import Path
+
+        candidates = ["umbra.toml", str(Path.home() / ".config/umbra/umbra.toml")]
+        for candidate in candidates:
+            if Path(candidate).exists():
+                return candidate
+        return None
+
     @app.get(
         "/api/v1/config",
         response_model=ConfigResponse,
@@ -287,22 +307,21 @@ def create_app(
         dependencies=[Depends(check_api_key)],
     )
     async def get_config() -> ConfigResponse:
-        from pathlib import Path
         import tomllib
 
         raw = ""
         sections: dict[str, Any] = {}
-        candidates = ["umbra.toml", str(Path.home() / ".config/umbra/umbra.toml")]
-        for candidate in candidates:
-            p = Path(candidate)
-            if p.exists():
-                try:
-                    raw = p.read_text(encoding="utf-8")
-                    with p.open("rb") as f:
-                        sections = tomllib.load(f)
-                except Exception:  # noqa: S110
-                    pass
-                break
+        config_path = _find_config_path()
+        if config_path:
+            from pathlib import Path
+
+            p = Path(config_path)
+            try:
+                raw = p.read_text(encoding="utf-8")
+                with p.open("rb") as f:
+                    sections = tomllib.load(f)
+            except Exception:  # noqa: S110
+                pass
 
         return ConfigResponse(
             mode=cfg.general.mode,
@@ -313,6 +332,35 @@ def create_app(
             sections=sections,
         )
 
+    @app.put(
+        "/api/v1/config",
+        response_model=OkResponse,
+        tags=["config"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def update_config(body: ConfigUpdateRequest) -> OkResponse:
+        """Write raw TOML to umbra.toml and validate it first."""
+        import tomllib
+        from pathlib import Path
+
+        # Validate TOML parses correctly.
+        try:
+            parsed = tomllib.loads(body.raw)
+            UmbraConfig.model_validate(parsed)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid configuration: {exc}") from exc
+
+        config_path = _find_config_path() or "umbra.toml"
+        p = Path(config_path)
+        try:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body.raw, encoding="utf-8")
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"Failed to write config: {exc}") from exc
+
+        log.info("api.config_updated", path=config_path)
+        return OkResponse(message=f"Configuration saved to {config_path}. Restart the daemon to apply changes.")
+
     @app.post(
         "/api/v1/config/validate",
         response_model=ValidateConfigResponse,
@@ -320,20 +368,20 @@ def create_app(
         dependencies=[Depends(check_api_key)],
     )
     async def validate_config() -> ValidateConfigResponse:
-        from pathlib import Path
         import tomllib
 
-        candidates = ["umbra.toml", str(Path.home() / ".config/umbra/umbra.toml")]
-        for candidate in candidates:
-            p = Path(candidate)
-            if p.exists():
-                try:
-                    with p.open("rb") as f:
-                        data = tomllib.load(f)
-                    UmbraConfig.model_validate(data)
-                    return ValidateConfigResponse(valid=True, message="Configuration is valid ✓")
-                except Exception as exc:
-                    return ValidateConfigResponse(valid=False, message=str(exc))
+        config_path = _find_config_path()
+        if config_path:
+            from pathlib import Path
+
+            p = Path(config_path)
+            try:
+                with p.open("rb") as f:
+                    data = tomllib.load(f)
+                UmbraConfig.model_validate(data)
+                return ValidateConfigResponse(valid=True, message="Configuration is valid ✓")
+            except Exception as exc:
+                return ValidateConfigResponse(valid=False, message=str(exc))
         return ValidateConfigResponse(valid=False, message="No umbra.toml found")
 
     # ── Keys ──────────────────────────────────────────────────────────────────
@@ -428,6 +476,33 @@ def create_app(
 
     # ── Transports ─────────────────────────────────────────────────────────────
 
+    def _get_live_transport_stats(name: str) -> TransportStatusModel | None:
+        """Return live stats for a named transport from the running daemon, if any."""
+        if daemon is None:
+            return None
+        stats = getattr(daemon, "stats", None)
+        if stats is None:
+            return None
+        ts = stats.transport_stats.get(name)
+        if ts is None:
+            return None
+        return TransportStatusModel(
+            name=name,
+            status=ts.status.value,
+            bytes_sent=ts.bytes_sent,
+            bytes_received=ts.bytes_received,
+            latency_ms=ts.latency_ms,
+            connected_at=ts.connected_at,
+        )
+
+    def _modify_transport_config(name: str, updates: dict[str, Any]) -> str:
+        """Apply *updates* to transport section in the config file and return path."""
+        from umbra.common.config import update_transport_in_toml
+
+        config_path = _find_config_path() or "umbra.toml"
+        update_transport_in_toml(config_path, name, updates)
+        return config_path
+
     @app.get(
         "/api/v1/transports",
         response_model=list[TransportInfoModel],
@@ -438,7 +513,152 @@ def create_app(
         from umbra.core.registry import get_registry
 
         reg = get_registry()
-        return [TransportInfoModel(name=name, installed=True) for name in reg.available()]
+        result: list[TransportInfoModel] = []
+        for name in reg.available():
+            tcfg = cfg.get_transport_config(name)
+            result.append(
+                TransportInfoModel(name=name, installed=True, enabled=tcfg.enabled)
+            )
+        return result
+
+    @app.get(
+        "/api/v1/transports/{name}",
+        response_model=TransportDetailModel,
+        tags=["transports"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def get_transport_detail(name: str) -> TransportDetailModel:
+        from umbra.core.registry import get_registry
+
+        reg = get_registry()
+        if name not in reg.available():
+            raise HTTPException(status_code=404, detail=f"Transport '{name}' not found")
+
+        tcfg = cfg.get_transport_config(name)
+        live = _get_live_transport_stats(name)
+
+        return TransportDetailModel(
+            name=name,
+            installed=True,
+            enabled=tcfg.enabled,
+            status=live.status if live else ("active" if tcfg.enabled else "inactive"),
+            bytes_sent=live.bytes_sent if live else 0,
+            bytes_received=live.bytes_received if live else 0,
+            latency_ms=live.latency_ms if live else None,
+            connected_at=live.connected_at if live else None,
+            config=tcfg.model_dump(),
+        )
+
+    @app.post(
+        "/api/v1/transports/{name}/enable",
+        response_model=OkResponse,
+        tags=["transports"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def enable_transport(name: str) -> OkResponse:
+        """Enable a transport in the config file."""
+        from umbra.core.registry import get_registry
+
+        reg = get_registry()
+        if name not in reg.available():
+            raise HTTPException(status_code=404, detail=f"Transport '{name}' not found")
+
+        config_path = _modify_transport_config(name, {"enabled": True})
+        log.info("api.transport_enabled", transport=name, config_path=config_path)
+        return OkResponse(message=f"Transport '{name}' enabled. Restart the daemon to apply.")
+
+    @app.post(
+        "/api/v1/transports/{name}/disable",
+        response_model=OkResponse,
+        tags=["transports"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def disable_transport(name: str) -> OkResponse:
+        """Disable a transport in the config file."""
+        from umbra.core.registry import get_registry
+
+        reg = get_registry()
+        if name not in reg.available():
+            raise HTTPException(status_code=404, detail=f"Transport '{name}' not found")
+
+        config_path = _modify_transport_config(name, {"enabled": False})
+        log.info("api.transport_disabled", transport=name, config_path=config_path)
+        return OkResponse(message=f"Transport '{name}' disabled. Restart the daemon to apply.")
+
+    @app.post(
+        "/api/v1/transports/{name}/restart",
+        response_model=OkResponse,
+        tags=["transports"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def restart_transport(name: str, background_tasks: BackgroundTasks) -> OkResponse:
+        """Restart a live transport instance via the transport manager (if daemon running)."""
+        from umbra.core.registry import get_registry
+
+        reg = get_registry()
+        if name not in reg.available():
+            raise HTTPException(status_code=404, detail=f"Transport '{name}' not found")
+
+        if daemon is None:
+            return OkResponse(message=f"Daemon not running; transport '{name}' will start when daemon starts.")
+
+        # Ask the daemon's transport manager to reconnect the named transport.
+        tm = getattr(daemon, "_transport_manager", None)
+        if tm is not None and hasattr(tm, "restart"):
+
+            async def _do_restart() -> None:
+                try:
+                    await tm.restart(name)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("api.transport_restart_failed", transport=name, error=str(exc))
+
+            background_tasks.add_task(_do_restart)
+            log.info("api.transport_restart_scheduled", transport=name)
+            return OkResponse(message=f"Transport '{name}' restart scheduled.")
+
+        log.info("api.transport_restart_noop", transport=name, reason="no transport manager")
+        return OkResponse(message=f"Transport '{name}' restart requested (no live manager found).")
+
+    @app.get(
+        "/api/v1/transports/{name}/config",
+        response_model=dict[str, Any],
+        tags=["transports"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def get_transport_config_endpoint(name: str) -> dict[str, Any]:
+        """Return the config fields for a single transport."""
+        from umbra.core.registry import get_registry
+
+        reg = get_registry()
+        if name not in reg.available():
+            raise HTTPException(status_code=404, detail=f"Transport '{name}' not found")
+
+        tcfg = cfg.get_transport_config(name)
+        return tcfg.model_dump()
+
+    @app.put(
+        "/api/v1/transports/{name}/config",
+        response_model=OkResponse,
+        tags=["transports"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def update_transport_config_endpoint(
+        name: str,
+        body: TransportConfigRequest,
+    ) -> OkResponse:
+        """Update config fields for a single transport and persist to umbra.toml."""
+        from umbra.core.registry import get_registry
+
+        reg = get_registry()
+        if name not in reg.available():
+            raise HTTPException(status_code=404, detail=f"Transport '{name}' not found")
+
+        if not body.config:
+            raise HTTPException(status_code=422, detail="config body must not be empty")
+
+        config_path = _modify_transport_config(name, body.config)
+        log.info("api.transport_config_updated", transport=name, fields=list(body.config.keys()), config_path=config_path)
+        return OkResponse(message=f"Transport '{name}' config updated. Restart the daemon to apply.")
 
     # ── Logs ──────────────────────────────────────────────────────────────────
 

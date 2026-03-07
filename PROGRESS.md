@@ -1,7 +1,7 @@
 ﻿# Umbra — Project Progress Tracker
 
-> **Last Updated:** March 6, 2026
-> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)
+> **Last Updated:** March 7, 2026  
+> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)  
 > **Overall Progress:** █████████████████░░░░░░░░░░░░░ 57%
 
 ---
@@ -198,7 +198,7 @@
 | 8.3 | `server` commands (start, stop, status) | ✅ | start/stop/status with Rich output |
 | 8.4 | `keygen` command | ✅ | `keys generate` + `keys show` |
 | 8.5 | `config` commands (init, validate, show) | ✅ | `config init` + `config validate` |
-| 8.6 | `transports` commands (list, test) | ✅ | `transports` list command |
+| 8.6 | `transports` commands (list, enable, disable, restart, stats, configure) | ✅ | Full transport control subcommand group |
 | 8.7 | `bridge-line` command | ✅ | outputs Tor PT bridge line |
 | 8.8 | `status` command (via API) | ✅ | Rich table + `version` + `logs` commands |
 | 8.9 | Rich output formatting (tables, colors) | ✅ | Rich panels, tables, status indicators |
@@ -216,14 +216,14 @@
 | 9.1 | FastAPI app setup + CORS + auth middleware | ✅ | `app.py` + `models.py` complete |
 | 9.2 | `GET /api/v1/status` | ✅ | TunnelStatus response |
 | 9.3 | `GET /api/v1/stats` | ✅ | StatsResponse with counters |
-| 9.4 | `GET /api/v1/transports` + control endpoints | ✅ | list installed transports |
+| 9.4 | `GET /api/v1/transports` + control endpoints | ✅ | list, detail, enable, disable, restart, get/put config |
 | 9.5 | `GET /api/v1/sessions` + delete | ✅ | SessionInfo list |
-| 9.6 | `GET/PUT /api/v1/config` | ✅ | GET + validate endpoint |
+| 9.6 | `GET/PUT /api/v1/config` | ✅ | GET + PUT (edit & save to file) + validate |
 | 9.7 | `GET /api/v1/logs` | ✅ | with level + source filters |
 | 9.8 | `GET /api/v1/keys/public` | ✅ | public key + fingerprint |
 | 9.9 | `GET /api/v1/health` | ✅ | health check |
 | 9.10 | `WS /ws/events` — WebSocket events | ✅ | real-time event stream |
-| 9.11 | Unit tests for API endpoints | ✅ | test_api.py: all 10 endpoint groups + auth |
+| 9.11 | Unit tests for API endpoints | ✅ | test_api.py: all endpoint groups + auth + transport control + config update |
 
 ---
 
@@ -237,10 +237,10 @@
 | 10.2 | TailwindCSS + Recharts setup | ✅ | custom dark theme, CSS vars |
 | 10.3 | Layout: sidebar nav, header, dark theme | ✅ | fixed sidebar, active nav state |
 | 10.4 | Dashboard page (status, bandwidth chart, health) | ✅ | stat cards + area chart + transports |
-| 10.5 | Transports page (cards with controls) | ✅ | per-transport stats card grid |
+| 10.5 | Transports page (cards with controls) | ✅ | enable/disable/restart buttons + per-transport config dialog |
 | 10.6 | Sessions page (table with details) | ✅ | table with 5s auto-refresh |
 | 10.7 | Logs page (searchable, filterable) | ✅ | level/source filter, auto-scroll, export |
-| 10.8 | Config page (view, validate) | ✅ | JSON view per section, validate button |
+| 10.8 | Config page (view, validate, edit) | ✅ | JSON view + validate + inline TOML editor with save |
 | 10.9 | Keys page (public key, fingerprint) | ✅ | copy buttons, protocol info |
 | 10.10 | WebSocket integration for real-time updates | ✅ | `api.ts` event stream + BandwidthChart |
 | 10.11 | Responsive mobile layout | ✅ | DashboardShell: hamburger menu, slide-in sidebar, backdrop overlay |

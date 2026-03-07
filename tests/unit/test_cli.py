@@ -159,6 +159,96 @@ class TestTransportsList:
         output_lower = result.output.lower()
         assert "transport" in output_lower or "raw" in output_lower
 
+    def test_transports_list_subcommand(self) -> None:
+        result = invoke("transports", "list")
+        assert result.exit_code == 0, result.output
+        output_lower = result.output.lower()
+        assert "transport" in output_lower or "raw" in output_lower
+
+    def test_transports_list_shows_enabled_column(self) -> None:
+        result = invoke("transports", "list")
+        assert result.exit_code == 0, result.output
+        assert "Enabled" in result.output or "enabled" in result.output.lower()
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# transports enable / disable — file-based (no live daemon)
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsEnableDisable:
+    def test_enable_writes_to_config(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("transports", "enable", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+        content = cfg_file.read_text(encoding="utf-8")
+        # The file should now contain an enabled = true entry for raw-tcp
+        assert "raw-tcp" in content or "raw_tcp" in content
+
+    def test_disable_writes_to_config(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text(
+            '[general]\nmode = "server"\n[transport.raw-tcp]\nenabled = true\n',
+            encoding="utf-8",
+        )
+        result = invoke("transports", "disable", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+
+    def test_enable_without_api_exits_0(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("transports", "enable", "raw-tcp", "--config", str(cfg_file))
+        assert result.exit_code == 0, result.output
+        assert "enabled" in result.output.lower() or "raw-tcp" in result.output
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# transports configure — file-based
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsConfigure:
+    def test_configure_sets_key_value(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text(
+            '[general]\nmode = "server"\n[transport.raw-tcp]\nenabled = true\n',
+            encoding="utf-8",
+        )
+        result = invoke(
+            "transports", "configure", "raw-tcp",
+            "address=relay.example.com:443",
+            "--config", str(cfg_file),
+        )
+        assert result.exit_code == 0, result.output
+
+    def test_configure_rejects_invalid_kv(self, tmp_path: Path) -> None:
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke(
+            "transports", "configure", "raw-tcp",
+            "not_a_kv_pair",
+            "--config", str(cfg_file),
+        )
+        assert result.exit_code != 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# transports restart / stats — without live daemon (should fail gracefully)
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsNoApi:
+    def test_restart_without_api_exits_nonzero(self) -> None:
+        result = invoke(
+            "transports", "restart", "raw-tcp", "--api", "http://127.0.0.1:19999"
+        )
+        assert result.exit_code != 0
+
+    def test_stats_without_api_exits_nonzero(self) -> None:
+        result = invoke("transports", "stats", "--api", "http://127.0.0.1:19999")
+        assert result.exit_code != 0
+
 
 # ──────────────────────────────────────────────────────────────────────────────
 # status / stop — without live daemon

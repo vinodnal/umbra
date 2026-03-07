@@ -16,6 +16,33 @@ class TransportStatusModel(BaseModel):
     connected_at: float | None = None
 
 
+class TransportDetailModel(BaseModel):
+    """Extended transport info including enabled state and live stats."""
+
+    name: str
+    description: str = ""
+    installed: bool = True
+    enabled: bool = True
+    status: str = "inactive"
+    bytes_sent: int = 0
+    bytes_received: int = 0
+    latency_ms: float | None = None
+    connected_at: float | None = None
+    config: dict[str, Any] = {}
+
+
+class TransportConfigRequest(BaseModel):
+    """Request body for updating a transport's config fields."""
+
+    config: dict[str, Any]
+
+
+class ConfigUpdateRequest(BaseModel):
+    """Request body for updating the full config (raw TOML)."""
+
+    raw: str
+
+
 class TunnelStatusResponse(BaseModel):
     state: str
     mode: str = "server"  # "server" | "client"
@@ -59,6 +86,7 @@ class TransportInfoModel(BaseModel):
     name: str
     description: str = ""
     installed: bool = True
+    enabled: bool = True
 
 
 class LogEntry(BaseModel):

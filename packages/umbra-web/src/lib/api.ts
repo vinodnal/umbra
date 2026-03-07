@@ -98,6 +98,20 @@ export interface Transport {
   name: string;
   description: string;
   installed: boolean;
+  enabled: boolean;
+}
+
+export interface TransportDetail {
+  name: string;
+  description: string;
+  installed: boolean;
+  enabled: boolean;
+  status: string;
+  bytes_sent: number;
+  bytes_received: number;
+  latency_ms: number | null;
+  connected_at: number | null;
+  config: Record<string, unknown>;
 }
 
 export interface LogEntry {
@@ -147,6 +161,20 @@ export const api = {
   stats: () => apiFetch<Stats>('/stats'),
   sessions: () => apiFetch<Session[]>('/sessions'),
   transports: () => apiFetch<Transport[]>('/transports'),
+  transportDetail: (name: string) => apiFetch<TransportDetail>(`/transports/${encodeURIComponent(name)}`),
+  enableTransport: (name: string) =>
+    apiFetch<{ ok: boolean; message: string }>(`/transports/${encodeURIComponent(name)}/enable`, { method: 'POST' }),
+  disableTransport: (name: string) =>
+    apiFetch<{ ok: boolean; message: string }>(`/transports/${encodeURIComponent(name)}/disable`, { method: 'POST' }),
+  restartTransport: (name: string) =>
+    apiFetch<{ ok: boolean; message: string }>(`/transports/${encodeURIComponent(name)}/restart`, { method: 'POST' }),
+  getTransportConfig: (name: string) =>
+    apiFetch<Record<string, unknown>>(`/transports/${encodeURIComponent(name)}/config`),
+  updateTransportConfig: (name: string, config: Record<string, unknown>) =>
+    apiFetch<{ ok: boolean; message: string }>(`/transports/${encodeURIComponent(name)}/config`, {
+      method: 'PUT',
+      body: JSON.stringify({ config }),
+    }),
   logs: async (n = 100, level?: string, source?: string): Promise<LogEntry[]> => {
     const params = new URLSearchParams({ n: String(n) });
     if (level && level !== 'all') params.set('level', level);
@@ -155,6 +183,11 @@ export const api = {
     return Array.isArray(res) ? res : (res.logs ?? []);
   },
   config: () => apiFetch<Config>('/config'),
+  updateConfig: (raw: string) =>
+    apiFetch<{ ok: boolean; message: string }>('/config', {
+      method: 'PUT',
+      body: JSON.stringify({ raw }),
+    }),
   validateConfig: () =>
     apiFetch<{ valid: boolean; message?: string }>('/config/validate', { method: 'POST' }),
   publicKey: () => apiFetch<PublicKeyInfo>('/keys/public'),
