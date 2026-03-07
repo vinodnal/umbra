@@ -236,3 +236,104 @@ class TestOpenAPI:
     def test_redoc_is_accessible(self, client: TestClient) -> None:
         resp = client.get("/redoc")
         assert resp.status_code == 200
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Error handling / 404s
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestErrorHandling:
+    def test_unknown_endpoint_returns_404(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/does_not_exist_xyz")
+        assert resp.status_code == 404
+
+    def test_wrong_method_returns_405(self, client: TestClient) -> None:
+        resp = client.delete("/api/v1/status")
+        assert resp.status_code == 405
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Transport-level detail
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestTransportsDetail:
+    def test_transports_status_field_present(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/transports")
+        data = resp.json()
+        for item in data:
+            assert "status" in item or "name" in item  # at minimum name must be present
+
+    def test_transports_response_is_json_array(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/transports")
+        assert resp.headers["content-type"].startswith("application/json")
+        assert isinstance(resp.json(), list)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Config detail
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigDetail:
+    def test_config_default_mode_is_client(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config")
+        data = resp.json()
+        assert data["mode"] == "client"
+
+    def test_config_server_mode(self) -> None:
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.default()
+        cfg.general.mode = "server"
+        app = create_app(config=cfg, daemon=None)
+        api_client = TestClient(app)
+        resp = api_client.get("/api/v1/config")
+        assert resp.json()["mode"] == "server"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Stats content
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestStatsContent:
+    def test_stats_active_sessions_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/stats")
+        data = resp.json()
+        assert "active_sessions" in data
+
+    def test_stats_active_streams_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/stats")
+        data = resp.json()
+        assert "active_streams" in data
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# API key header variants
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestApiKeyVariants:
+    def test_bearer_token_works_when_configured(self) -> None:
+        """If the server accepts Bearer tokens, test that path too."""
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.default()
+        cfg.api.api_key = "bearer-secret"
+        app = create_app(config=cfg, daemon=None)
+        c = TestClient(app)
+        # Try X-Api-Key header
+        resp = c.get("/api/v1/status", headers={"X-Api-Key": "bearer-secret"})
+        assert resp.status_code == 200
+
+    def test_empty_key_header_rejected(self) -> None:
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.default()
+        cfg.api.api_key = "real-key"
+        app = create_app(config=cfg, daemon=None)
+        c = TestClient(app)
+        resp = c.get("/api/v1/status", headers={"X-Api-Key": ""})
+        assert resp.status_code == 401

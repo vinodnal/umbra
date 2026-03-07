@@ -264,3 +264,294 @@ class TestRegistry:
         assert available == sorted(available)
         assert "a-transport" in available
         assert "b-transport" in available
+
+    def test_load_failure_raises_transport_error(self) -> None:
+        """Loading a transport from an invalid entry point raises TransportError."""
+        from umbra.common.errors import TransportError
+        from umbra.core.registry import TransportRegistry
+
+        reg = TransportRegistry()
+        # Manually inject a bad entry point value
+        reg._discovered = {"bad": "not.a.valid.module:BadClass"}
+        with pytest.raises(TransportError):
+            reg.get("bad")
+
+    def test_register_overwrites(self) -> None:
+        from umbra.core.registry import TransportRegistry
+
+        class V1:
+            pass
+
+        class V2:
+            pass
+
+        reg = TransportRegistry()
+        reg.register("t", V1)
+        reg.register("t", V2)
+        assert reg.get("t") is V2
+
+
+# ─── MuxFrame ──────────────────────────────────────────────────────────────────
+
+
+class TestMuxFrame:
+    def test_to_bytes_roundtrip_data_frame(self) -> None:
+        from umbra.core.mux import FrameFlag, FrameType, MuxFrame
+
+        frame = MuxFrame(
+            version=0,
+            frame_type=FrameType.DATA,
+            flags=int(FrameFlag.SYN),
+            stream_id=42,
+            data=b"hello",
+        )
+        raw = frame.to_bytes()
+        assert len(raw) == 12 + 5  # header + payload
+
+        parsed, data_len = MuxFrame.from_header(raw[:12])
+        assert parsed.frame_type == FrameType.DATA
+        assert parsed.flags == int(FrameFlag.SYN)
+        assert parsed.stream_id == 42
+        assert data_len == 5
+
+    def test_flag_checker_syn(self) -> None:
+        from umbra.core.mux import FrameFlag, FrameType, MuxFrame
+
+        frame = MuxFrame(
+            version=0, frame_type=FrameType.DATA, flags=int(FrameFlag.SYN), stream_id=1
+        )
+        assert frame.has_flag(FrameFlag.SYN)
+        assert not frame.has_flag(FrameFlag.FIN)
+
+    def test_flag_checker_combined_flags(self) -> None:
+        from umbra.core.mux import FrameFlag, FrameType, MuxFrame
+
+        flags = int(FrameFlag.SYN) | int(FrameFlag.ACK)
+        frame = MuxFrame(version=0, frame_type=FrameType.DATA, flags=flags, stream_id=1)
+        assert frame.has_flag(FrameFlag.SYN)
+        assert frame.has_flag(FrameFlag.ACK)
+        assert not frame.has_flag(FrameFlag.FIN)
+        assert not frame.has_flag(FrameFlag.RST)
+
+    def test_from_header_wrong_version_raises(self) -> None:
+        import struct
+
+        from umbra.common.errors import ProtocolError
+        from umbra.core.mux import MuxFrame
+
+        # Build header with version=1 (unsupported)
+        bad_header = struct.pack(">BBHI", 1, 0, 0, 1) + struct.pack(">I", 0)
+        with pytest.raises(ProtocolError, match="version"):
+            MuxFrame.from_header(bad_header)
+
+    def test_from_header_too_short_raises(self) -> None:
+        from umbra.common.errors import ProtocolError
+        from umbra.core.mux import MuxFrame
+
+        with pytest.raises(ProtocolError):
+            MuxFrame.from_header(b"\x00" * 4)
+
+    def test_to_bytes_no_data(self) -> None:
+        from umbra.core.mux import FrameType, MuxFrame
+
+        frame = MuxFrame(version=0, frame_type=FrameType.PING, flags=0, stream_id=0)
+        raw = frame.to_bytes()
+        assert len(raw) == 12  # header only
+
+    def test_go_away_frame(self) -> None:
+        from umbra.core.mux import FrameType, MuxFrame
+
+        frame = MuxFrame(version=0, frame_type=FrameType.GO_AWAY, flags=0, stream_id=0)
+        raw = frame.to_bytes()
+        parsed, _ = MuxFrame.from_header(raw[:12])
+        assert parsed.frame_type == FrameType.GO_AWAY
+
+
+# ─── PTEnvironment ─────────────────────────────────────────────────────────────
+
+
+class TestPTEnvironment:
+    def test_defaults_when_no_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from umbra.core.pt import PTEnvironment
+
+        for var in (
+            "TOR_PT_MANAGED_TRANSPORT_VER",
+            "TOR_PT_STATE_LOCATION",
+            "TOR_PT_CLIENT_TRANSPORTS",
+            "TOR_PT_SERVER_TRANSPORTS",
+            "TOR_PT_SERVER_BINDADDR",
+            "TOR_PT_ORPORT",
+            "TOR_PT_EXIT_ON_STDIN_CLOSE",
+        ):
+            monkeypatch.delenv(var, raising=False)
+
+        env = PTEnvironment()
+        assert env.version == "2"
+        assert env.client_transports == []
+        assert env.server_transports == []
+        assert env.server_bindaddr == {}
+        assert env.is_client is False
+        assert env.is_server is False
+        assert env.exit_on_stdin_close is False
+
+    def test_client_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from umbra.core.pt import PTEnvironment
+
+        monkeypatch.setenv("TOR_PT_CLIENT_TRANSPORTS", "umbra,umbra-tls")
+        monkeypatch.delenv("TOR_PT_SERVER_TRANSPORTS", raising=False)
+        env = PTEnvironment()
+        assert env.client_transports == ["umbra", "umbra-tls"]
+        assert env.is_client is True
+        assert env.is_server is False
+
+    def test_server_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from umbra.core.pt import PTEnvironment
+
+        monkeypatch.setenv("TOR_PT_SERVER_TRANSPORTS", "umbra")
+        monkeypatch.setenv("TOR_PT_SERVER_BINDADDR", "umbra-0.0.0.0:9000")
+        monkeypatch.setenv("TOR_PT_ORPORT", "127.0.0.1:9001")
+        monkeypatch.delenv("TOR_PT_CLIENT_TRANSPORTS", raising=False)
+        env = PTEnvironment()
+        assert env.server_transports == ["umbra"]
+        assert env.server_bindaddr == {"umbra": "0.0.0.0:9000"}
+        assert env.orport == "127.0.0.1:9001"
+        assert env.is_server is True
+
+    def test_exit_on_stdin_close(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from umbra.core.pt import PTEnvironment
+
+        monkeypatch.setenv("TOR_PT_EXIT_ON_STDIN_CLOSE", "1")
+        env = PTEnvironment()
+        assert env.exit_on_stdin_close is True
+
+    def test_multiple_bindaddrs(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from umbra.core.pt import PTEnvironment
+
+        monkeypatch.setenv("TOR_PT_SERVER_BINDADDR", "umbra-0.0.0.0:9000,obfs4-0.0.0.0:9001")
+        monkeypatch.delenv("TOR_PT_SERVER_TRANSPORTS", raising=False)
+        env = PTEnvironment()
+        assert env.server_bindaddr["umbra"] == "0.0.0.0:9000"
+        assert env.server_bindaddr["obfs4"] == "0.0.0.0:9001"
+
+
+# ─── PT helpers ────────────────────────────────────────────────────────────────
+
+
+class TestPTHelpers:
+    def test_pt_cmethod_output(self, capsys: pytest.CaptureFixture) -> None:
+        from umbra.core.pt import pt_cmethod
+
+        pt_cmethod("umbra", "socks5", "127.0.0.1:1080")
+        captured = capsys.readouterr()
+        assert captured.out.strip() == "CMETHOD umbra socks5 127.0.0.1:1080"
+
+    def test_pt_cmethod_done_output(self, capsys: pytest.CaptureFixture) -> None:
+        from umbra.core.pt import pt_cmethod_done
+
+        pt_cmethod_done()
+        assert capsys.readouterr().out.strip() == "CMETHODS DONE"
+
+    def test_pt_smethod_output(self, capsys: pytest.CaptureFixture) -> None:
+        from umbra.core.pt import pt_smethod
+
+        pt_smethod("umbra", "0.0.0.0:9000")
+        captured = capsys.readouterr()
+        assert captured.out.strip() == "SMETHOD umbra 0.0.0.0:9000"
+
+    def test_pt_smethod_with_extra_args(self, capsys: pytest.CaptureFixture) -> None:
+        from umbra.core.pt import pt_smethod
+
+        pt_smethod("umbra", "0.0.0.0:9000", extra_args="pubkey=abc123")
+        captured = capsys.readouterr()
+        assert "ARGS:pubkey=abc123" in captured.out
+
+    def test_pt_smethod_done_output(self, capsys: pytest.CaptureFixture) -> None:
+        from umbra.core.pt import pt_smethod_done
+
+        pt_smethod_done()
+        assert capsys.readouterr().out.strip() == "SMETHODS DONE"
+
+    def test_pt_error_output(self, capsys: pytest.CaptureFixture) -> None:
+        from umbra.core.pt import pt_error
+
+        pt_error("config missing")
+        assert "ENV-ERROR" in capsys.readouterr().out
+
+    def test_pt_version_output(self, capsys: pytest.CaptureFixture) -> None:
+        from umbra.core.pt import pt_version
+
+        pt_version("2")
+        assert capsys.readouterr().out.strip() == "VERSION 2"
+
+    def test_generate_bridge_line(self) -> None:
+        import base64
+
+        from umbra.core.pt import generate_bridge_line
+
+        pubkey = b"\xab" * 32
+        line = generate_bridge_line("umbra", "203.0.113.1:9000", pubkey)
+        assert line.startswith("Bridge umbra 203.0.113.1:9000")
+        expected_b64 = base64.b64encode(pubkey).decode()
+        assert expected_b64 in line
+
+
+# ─── BaseTransport ─────────────────────────────────────────────────────────────
+
+
+class TestBaseTransport:
+    def _make_transport(self, tid: str) -> object:
+        from umbra.common.types import TransportId
+        from umbra.core.transport import BaseTransport
+
+        class ConcreteTransport(BaseTransport):
+            async def connect(self, address: str, **kwargs: object) -> None:
+                self._on_connected()
+
+            async def accept(self, **kwargs: object) -> ConcreteTransport:
+                raise NotImplementedError
+
+            async def send(self, data: bytes) -> None:
+                self._ensure_connected()
+                self._record_sent(len(data))
+
+            async def recv(self, max_bytes: int = 65535) -> bytes:
+                self._ensure_connected()
+                return b""
+
+            async def close(self) -> None:
+                self._on_disconnected()
+
+        return ConcreteTransport(TransportId(tid))
+
+    def test_initial_not_connected(self) -> None:
+        t = self._make_transport("test-transport")
+        assert not t.is_connected  # type: ignore[union-attr]
+
+    def test_stats_transport_id(self) -> None:
+        t = self._make_transport("test-transport")
+        assert str(t.stats.transport_id) == "test-transport"  # type: ignore[union-attr]
+
+    def test_ensure_connected_raises_when_disconnected(self) -> None:
+        from umbra.common.errors import TransportDisconnectedError
+
+        t = self._make_transport("t")
+        with pytest.raises(TransportDisconnectedError):
+            t._ensure_connected()  # type: ignore[union-attr]
+
+    async def test_connect_sets_connected(self) -> None:
+        t = self._make_transport("t")
+        await t.connect("localhost:80")  # type: ignore[union-attr]
+        assert t.is_connected  # type: ignore[union-attr]
+
+    async def test_record_sent_updates_stats(self) -> None:
+        t = self._make_transport("t")
+        await t.connect("localhost:80")  # type: ignore[union-attr]
+        await t.send(b"hello")  # type: ignore[union-attr]
+        assert t.stats.bytes_sent == 5  # type: ignore[union-attr]
+        assert t.stats.messages_sent == 1  # type: ignore[union-attr]
+
+    async def test_close_marks_disconnected(self) -> None:
+        t = self._make_transport("t")
+        await t.connect("localhost:80")  # type: ignore[union-attr]
+        await t.close()  # type: ignore[union-attr]
+        assert not t.is_connected  # type: ignore[union-attr]

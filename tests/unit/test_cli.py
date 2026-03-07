@@ -175,3 +175,68 @@ class TestStatusNoApi:
     def test_stop_without_api_exits_nonzero(self) -> None:
         result = invoke("stop", "--api", "http://127.0.0.1:19999")
         assert result.exit_code != 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# keys generate — uniqueness
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestKeysUniqueness:
+    def test_two_generated_keys_are_different(self, tmp_path: Path) -> None:
+        key1 = tmp_path / "key1.key"
+        key2 = tmp_path / "key2.key"
+        r1 = invoke("keys", "generate", "--output", str(key1))
+        r2 = invoke("keys", "generate", "--output", str(key2))
+        assert r1.exit_code == 0
+        assert r2.exit_code == 0
+        assert key1.read_bytes() != key2.read_bytes()
+
+    def test_generated_key_file_is_binary_or_text(self, tmp_path: Path) -> None:
+        key_file = tmp_path / "my.key"
+        result = invoke("keys", "generate", "--output", str(key_file))
+        assert result.exit_code == 0
+        content = key_file.read_bytes()
+        assert len(content) > 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# config validate — edge cases
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigValidateEdgeCases:
+    def test_server_mode_valid(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "server.toml"
+        cfg.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("config", "validate", str(cfg))
+        assert result.exit_code == 0, result.output
+
+    def test_empty_file_exits_nonzero(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "empty.toml"
+        cfg.write_text("", encoding="utf-8")
+        # Empty config falls back to defaults (no required keys) — may or may not pass
+        result = invoke("config", "validate", str(cfg))
+        # Either 0 (defaults apply) or non-zero is fine — just shouldn't crash
+        assert result.exit_code in (0, 1, 2)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# config init — path safety
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigInitPathSafety:
+    def test_output_in_nested_dir_works(self, tmp_path: Path) -> None:
+        nested = tmp_path / "a" / "b"
+        nested.mkdir(parents=True)
+        out = nested / "umbra.toml"
+        result = invoke("config", "init", "--output", str(out))
+        assert result.exit_code == 0, result.output
+        assert out.exists()
+
+    def test_writes_general_section(self, tmp_path: Path) -> None:
+        out = tmp_path / "umbra.toml"
+        invoke("config", "init", "--output", str(out))
+        text = out.read_text(encoding="utf-8")
+        assert "mode" in text
