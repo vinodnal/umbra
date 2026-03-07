@@ -136,11 +136,13 @@ uv run git-cliff --output CHANGELOG.md  # regenerate full changelog
 ```bash
 git checkout dev
 uv sync
-uv run pre-commit install --install-hooks
-uv run pre-commit install --hook-type commit-msg   # ← required for commit validation
 pnpm install
-uv run umbra dev setup                             # generate keys, patch dev configs
+uv run umbra dev setup   # generates keys, patches dev configs, installs all pre-commit hooks
 ```
+
+> `umbra dev setup` runs both `pre-commit install --install-hooks` and
+> `pre-commit install --hook-type commit-msg` automatically.
+> The manual two-step in README/CONTRIBUTING is only needed when bypassing `umbra dev setup`.
 
 ### Daily dev workflow (`umbra dev` — preferred over raw commands)
 

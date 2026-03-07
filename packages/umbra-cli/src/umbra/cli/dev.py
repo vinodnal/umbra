@@ -253,13 +253,21 @@ def dev_setup(
     console.print()
     try:
         _uv = shutil.which("uv") or sys.executable
+        # Install standard hooks (pre-commit, pre-push, …)
         subprocess.run(  # noqa: S603
             [_uv, "run", "pre-commit", "install", "--install-hooks"],
             cwd=root,
             check=True,
             capture_output=True,
         )
-        console.print("[green]pre-commit hooks installed[/green]")
+        # Install the commit-msg hook that enforces Conventional Commits via commitizen
+        subprocess.run(  # noqa: S603
+            [_uv, "run", "pre-commit", "install", "--hook-type", "commit-msg"],
+            cwd=root,
+            check=True,
+            capture_output=True,
+        )
+        console.print("[green]pre-commit hooks installed (incl. commit-msg)[/green]")
     except (subprocess.CalledProcessError, FileNotFoundError) as exc:
         console.print(f"[yellow]pre-commit install skipped: {exc}[/yellow]")
 

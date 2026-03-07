@@ -179,7 +179,9 @@ checks **automatically on every `git commit`**, catching issues before they
 reach CI.  The `commit-msg` hook validates commit messages against the
 [Conventional Commits](https://www.conventionalcommits.org/) specification.
 
-They are installed automatically by `umbra dev setup`.  To install manually:
+They are installed **automatically** by `umbra dev setup` (which runs both
+`pre-commit install --install-hooks` and `pre-commit install --hook-type commit-msg`).
+To install manually without running `dev setup`:
 
 ```bash
 uv run pre-commit install --install-hooks
