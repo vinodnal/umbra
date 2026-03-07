@@ -94,7 +94,7 @@ def _save_state(root: Path, state: dict[str, Any]) -> None:
 
 
 def _pid_alive(pid: int) -> bool:
-    if platform.system() == "Windows":
+    if sys.platform == "win32":
         import ctypes
         import ctypes.wintypes
 
@@ -124,7 +124,7 @@ def _pid_alive(pid: int) -> bool:
 
 def _kill_pid(pid: int) -> None:
     try:
-        if platform.system() == "Windows":
+        if sys.platform == "win32":
             # Step 1 — ask the process to shut down gracefully.
             # CTRL_BREAK_EVENT is delivered to every process in the group
             # (the group was created with CREATE_NEW_PROCESS_GROUP in dev_up).
