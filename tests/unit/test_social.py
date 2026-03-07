@@ -3,7 +3,11 @@
 Tests:
 - SessionStore persistence (session_store.py)
 - WhatsAppConfig validation (config.py)
+- MessengerConfig validation (config.py)
+- InstagramConfig validation (config.py)
 - TwitterConfig validation (config.py)
+- MessengerTransport unit behaviour (messenger.py) — aiohttp mocked
+- InstagramTransport unit behaviour (instagram.py) — instagrapi mocked
 - TwitterTransport unit behaviour (twitter.py) — twikit mocked
 """
 
@@ -411,3 +415,355 @@ class TestTwitterTransportFilterNew:
 
 # Keep Any available at module level for fixture typing
 from typing import Any  # noqa: E402
+
+# ─── MessengerConfig ────────────────────────────────────────────────────────────
+
+
+class TestMessengerConfig:
+    def test_defaults(self) -> None:
+        from umbra.transport.social.config import MessengerConfig
+
+        cfg = MessengerConfig()
+        assert cfg.encoding == "base65536"
+        assert cfg.rate_limit == "15/minute"
+        assert cfg.max_message_size == 9_000
+        assert cfg.poll_interval == 3.0
+        assert cfg.recv_timeout == 300.0
+        assert cfg.session_dir == "state/messenger/"
+
+    def test_invalid_encoding(self) -> None:
+        import pydantic
+
+        from umbra.transport.social.config import MessengerConfig
+
+        with pytest.raises(pydantic.ValidationError, match="encoding"):
+            MessengerConfig(encoding="rot13")
+
+    def test_invalid_rate_limit(self) -> None:
+        import pydantic
+
+        from umbra.transport.social.config import MessengerConfig
+
+        with pytest.raises(pydantic.ValidationError, match="rate_limit"):
+            MessengerConfig(rate_limit="fast")
+
+    def test_custom_fields(self) -> None:
+        from umbra.transport.social.config import MessengerConfig
+
+        cfg = MessengerConfig(
+            username="fbuser",
+            password="secret",
+            address="100005475062230",
+            poll_interval=5.0,
+        )
+        assert cfg.username == "fbuser"
+        assert cfg.address == "100005475062230"
+        assert cfg.poll_interval == 5.0
+
+
+# ─── InstagramConfig ────────────────────────────────────────────────────────────
+
+
+class TestInstagramConfig:
+    def test_defaults(self) -> None:
+        from umbra.transport.social.config import InstagramConfig
+
+        cfg = InstagramConfig()
+        assert cfg.encoding == "base65536"
+        assert cfg.rate_limit == "3/minute"
+        assert cfg.max_message_size == 20_000
+        assert cfg.poll_interval == 10.0
+        assert cfg.recv_timeout == 300.0
+        assert cfg.session_dir == "state/instagram/"
+
+    def test_invalid_encoding(self) -> None:
+        import pydantic
+
+        from umbra.transport.social.config import InstagramConfig
+
+        with pytest.raises(pydantic.ValidationError, match="encoding"):
+            InstagramConfig(encoding="hex")
+
+    def test_invalid_rate_limit(self) -> None:
+        import pydantic
+
+        from umbra.transport.social.config import InstagramConfig
+
+        with pytest.raises(pydantic.ValidationError, match="rate_limit"):
+            InstagramConfig(rate_limit="once")
+
+    def test_custom_fields(self) -> None:
+        from umbra.transport.social.config import InstagramConfig
+
+        cfg = InstagramConfig(
+            username="iguser",
+            password="pass123",
+            address="987654321",
+            poll_interval=15.0,
+        )
+        assert cfg.username == "iguser"
+        assert cfg.address == "987654321"
+        assert cfg.poll_interval == 15.0
+
+
+# ─── MessengerTransport ────────────────────────────────────────────────────────
+
+
+class TestMessengerTransportInit:
+    def test_default_init(self) -> None:
+        from umbra.transport.social.messenger import MessengerTransport
+
+        t = MessengerTransport()
+        assert str(t.transport_id) == "messenger"
+        assert not t.is_connected
+        assert t._username == ""
+        assert t._poll_interval == 3.0
+
+    def test_custom_init(self) -> None:
+        from umbra.transport.social.messenger import MessengerTransport
+
+        t = MessengerTransport(
+            username="fbuser",
+            password="secret",
+            poll_interval=5.0,
+            rate_limit="10/minute",
+        )
+        assert t._username == "fbuser"
+        assert t._poll_interval == 5.0
+
+
+class TestMessengerHTMLParsing:
+    """Test HTML parsing helpers without network access."""
+
+    def test_parse_form_extracts_action_and_fields(self) -> None:
+        from umbra.transport.social.messenger import _parse_form
+
+        html = """
+        <html><body>
+        <form action="/messages/send/123" method="post">
+          <input type="hidden" name="fb_dtsg" value="TOKEN123">
+          <input type="hidden" name="jazoest" value="2123">
+          <input type="text" name="body" value="">
+        </form>
+        </body></html>
+        """
+        action, fields = _parse_form(html)
+        assert action == "/messages/send/123"
+        assert fields["fb_dtsg"] == "TOKEN123"
+        assert fields["jazoest"] == "2123"
+
+    def test_parse_form_no_form(self) -> None:
+        from umbra.transport.social.messenger import _parse_form
+
+        action, fields = _parse_form("<html><body>no form here</body></html>")
+        assert action == ""
+        assert fields == {}
+
+    def test_filter_new_excludes_seen(self) -> None:
+        from umbra.transport.social.messenger import _filter_new
+
+        msgs = [
+            {"id": "1", "author": "other", "text": "old"},
+            {"id": "2", "author": "other", "text": "new"},
+        ]
+        # After seeing id="1", only id="2" should be returned
+        result = _filter_new(msgs, last_seen_id="1", own_uid="")
+        assert len(result) == 1
+        assert result[0]["id"] == "2"
+
+    def test_filter_new_excludes_all_before_cursor(self) -> None:
+        from umbra.transport.social.messenger import _filter_new
+
+        msgs = [
+            {"id": "1", "author": "other", "text": "very old"},
+            {"id": "2", "author": "other", "text": "old"},  # cursor
+            {"id": "3", "author": "other", "text": "new"},
+        ]
+        result = _filter_new(msgs, last_seen_id="2", own_uid="")
+        assert len(result) == 1
+        assert result[0]["id"] == "3"
+
+    def test_filter_new_excludes_own(self) -> None:
+        from umbra.transport.social.messenger import _filter_new
+
+        msgs = [
+            {"id": "1", "author": "uid:123", "text": "my own message"},
+            {"id": "2", "author": "uid:456", "text": "peer message"},
+        ]
+        result = _filter_new(msgs, last_seen_id=None, own_uid="123")
+        assert len(result) == 1
+        assert result[0]["id"] == "2"
+
+    def test_filter_new_empty(self) -> None:
+        from umbra.transport.social.messenger import _filter_new
+
+        assert _filter_new([], last_seen_id=None, own_uid="") == []
+
+
+@pytest.mark.asyncio
+async def test_messenger_connect_raises_without_aiohttp(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    """If aiohttp is unavailable, connect() raises TransportError."""
+    import sys
+
+    from umbra.common.errors import TransportError
+    from umbra.transport.social.messenger import MessengerTransport
+
+    t = MessengerTransport(session_dir=str(tmp_path))  # type: ignore[arg-type]
+
+    saved = sys.modules.get("aiohttp")
+    sys.modules["aiohttp"] = None  # type: ignore[assignment]
+    try:
+        with pytest.raises((TransportError, ImportError)):
+            await t.connect("12345")
+    finally:
+        if saved is not None:
+            sys.modules["aiohttp"] = saved
+        else:
+            del sys.modules["aiohttp"]
+
+
+@pytest.mark.asyncio
+async def test_messenger_enqueue_and_recv(tmp_path: pytest.TempPathFactory) -> None:
+    """_enqueue pushes decoded data; recv() returns it."""
+    from umbra.core.encoding import get_encoder
+    from umbra.transport.social.messenger import MessengerTransport
+
+    t = MessengerTransport(
+        session_dir=str(tmp_path),  # type: ignore[arg-type]
+        encoding="base64",
+    )
+    t._connected = True  # bypass connect for unit test
+
+    enc = get_encoder("base64")
+    payload = b"hello messenger"
+    text = enc.encode(payload).decode("utf-8")
+
+    t._enqueue(text)
+    # _enqueue puts data in the queue; recv() will return it immediately
+    data = await t.recv()
+    assert data == payload
+
+
+# ─── InstagramTransport ────────────────────────────────────────────────────────
+
+
+class TestInstagramTransportInit:
+    def test_default_init(self) -> None:
+        from umbra.transport.social.instagram import InstagramTransport
+
+        t = InstagramTransport()
+        assert str(t.transport_id) == "instagram"
+        assert not t.is_connected
+        assert t._username == ""
+        assert t._poll_interval == 10.0
+
+    def test_custom_init(self) -> None:
+        from umbra.transport.social.instagram import InstagramTransport
+
+        t = InstagramTransport(
+            username="iguser",
+            password="pass",
+            poll_interval=20.0,
+            rate_limit="2/minute",
+        )
+        assert t._username == "iguser"
+        assert t._poll_interval == 20.0
+
+
+class TestInstagramFilterNew:
+    def test_filters_own_messages(self) -> None:
+        from umbra.transport.social.instagram import _filter_new
+
+        msg1 = MagicMock()
+        msg1.id = "100"
+        msg1.user_id = "111"  # own
+        msg2 = MagicMock()
+        msg2.id = "101"
+        msg2.user_id = "999"  # peer
+
+        result = _filter_new([msg1, msg2], last_seen_id=None, own_pk="111")
+        assert len(result) == 1
+        assert result[0].id == "101"
+
+    def test_skips_already_seen(self) -> None:
+        from umbra.transport.social.instagram import _filter_new
+
+        msg1 = MagicMock()
+        msg1.id = "100"
+        msg1.user_id = "999"
+        msg2 = MagicMock()
+        msg2.id = "101"
+        msg2.user_id = "999"
+
+        result = _filter_new([msg1, msg2], last_seen_id="100", own_pk="")
+        assert len(result) == 1
+        assert result[0].id == "101"
+
+    def test_empty_input(self) -> None:
+        from umbra.transport.social.instagram import _filter_new
+
+        assert _filter_new([], last_seen_id=None, own_pk="") == []
+
+
+@pytest.mark.asyncio
+async def test_instagram_connect_raises_without_instagrapi(
+    tmp_path: pytest.TempPathFactory,
+) -> None:
+    """If instagrapi is not installed, connect() raises TransportError."""
+    import sys
+
+    from umbra.common.errors import TransportError
+    from umbra.transport.social.instagram import InstagramTransport
+
+    t = InstagramTransport(session_dir=str(tmp_path))  # type: ignore[arg-type]
+
+    saved = sys.modules.get("instagrapi")
+    sys.modules["instagrapi"] = None  # type: ignore[assignment]
+    try:
+        with pytest.raises((TransportError, ImportError)):
+            await t.connect("12345")
+    finally:
+        if saved is not None:
+            sys.modules["instagrapi"] = saved
+        else:
+            del sys.modules["instagrapi"]
+
+
+@pytest.mark.asyncio
+async def test_instagram_enqueue_and_recv(tmp_path: pytest.TempPathFactory) -> None:
+    """_enqueue pushes decoded data; recv() returns it."""
+    from umbra.core.encoding import get_encoder
+    from umbra.transport.social.instagram import InstagramTransport
+
+    t = InstagramTransport(
+        session_dir=str(tmp_path),  # type: ignore[arg-type]
+        encoding="base64",
+    )
+    t._connected = True  # bypass connect for unit test
+
+    enc = get_encoder("base64")
+    payload = b"hello instagram"
+    text = enc.encode(payload).decode("utf-8")
+
+    t._enqueue(text)
+    # _enqueue puts data in the queue; recv() will return it immediately
+    data = await t.recv()
+    assert data == payload
+
+
+@pytest.mark.asyncio
+async def test_instagram_close_cancels_poll_task(tmp_path: pytest.TempPathFactory) -> None:
+    from umbra.transport.social.instagram import InstagramTransport
+
+    t = InstagramTransport(session_dir=str(tmp_path))  # type: ignore[arg-type]
+    t._connected = True
+
+    async def fake_poll() -> None:
+        await asyncio.sleep(9999)
+
+    t._poll_task = asyncio.create_task(fake_poll())
+    await t.close()
+    assert not t.is_connected
+    assert t._poll_task is None or t._poll_task.done()

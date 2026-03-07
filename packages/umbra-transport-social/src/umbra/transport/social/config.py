@@ -68,7 +68,116 @@ class WhatsAppConfig(BaseTransportConfig):
         return v
 
 
-__all__ = ["TwitterConfig", "WhatsAppConfig"]
+__all__ = ["InstagramConfig", "MessengerConfig", "TwitterConfig", "WhatsAppConfig"]
+
+
+# ── Messenger config ───────────────────────────────────────────────────────────
+
+
+class MessengerConfig(BaseTransportConfig):
+    """Configuration for the Facebook Messenger transport (aiohttp/mbasic)."""
+
+    username: str = ""
+    """Facebook email or username used to authenticate."""
+
+    password: str = ""
+    """Account password. Prefer setting via ``UMBRA_TRANSPORT_MESSENGER_PASSWORD``."""
+
+    address: str = ""
+    """Numeric Facebook user ID or Messenger thread ID of the peer/relay account.
+    Example: ``"100005475062230"``
+    """
+
+    session_dir: str = "state/messenger/"
+    """Directory where session cookies are persisted as ``cookies.json``."""
+
+    encoding: str = "base65536"
+    """Encoding scheme for DM payloads.
+    One of ``"base65536"``, ``"base2048"``, ``"base64"``, ``"file_attachment"``.
+    """
+
+    rate_limit: str = "15/minute"
+    """Token-bucket rate limit for outgoing DMs.
+    Format: ``"<tokens>/<unit>"`` where unit is ``second``, ``minute``, or ``hour``.
+    """
+
+    max_message_size: int = 9_000
+    """Maximum encoded payload size per Messenger message (characters)."""
+
+    poll_interval: float = 3.0
+    """Seconds between consecutive thread-page polls on the receive path."""
+
+    recv_timeout: float = 300.0
+    """Seconds ``recv()`` waits for data before raising ``TransportDisconnectedError``."""
+
+    @field_validator("encoding")
+    @classmethod
+    def validate_encoding(cls, v: str) -> str:
+        if v not in _ALLOWED_ENCODINGS:
+            raise ValueError(f"encoding must be one of {_ALLOWED_ENCODINGS!r}, got {v!r}")
+        return v
+
+    @field_validator("rate_limit")
+    @classmethod
+    def validate_rate_limit(cls, v: str) -> str:
+        if not _RATE_LIMIT_RE.match(v):
+            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
+        return v
+
+
+# ── Instagram config ───────────────────────────────────────────────────────────
+
+
+class InstagramConfig(BaseTransportConfig):
+    """Configuration for the Instagram DM transport (instagrapi thread-pool)."""
+
+    username: str = ""
+    """Instagram username used to authenticate."""
+
+    password: str = ""
+    """Account password. Prefer setting via ``UMBRA_TRANSPORT_INSTAGRAM_PASSWORD``."""
+
+    address: str = ""
+    """Numeric Instagram user ID of the peer/relay account.
+    Example: ``"123456789"``
+    Obtain via instagrapi: ``cl.user_id_from_username("relay_account")``.
+    """
+
+    session_dir: str = "state/instagram/"
+    """Directory where instagrapi session JSON is persisted."""
+
+    encoding: str = "base65536"
+    """Encoding scheme for DM payloads.
+    One of ``"base65536"``, ``"base2048"``, ``"base64"``, ``"file_attachment"``.
+    """
+
+    rate_limit: str = "3/minute"
+    """Token-bucket rate limit — Instagram DM limits are tight.
+    Format: ``"<tokens>/<unit>"`` where unit is ``second``, ``minute``, or ``hour``.
+    """
+
+    max_message_size: int = 20_000
+    """Maximum encoded payload size per Instagram DM (characters)."""
+
+    poll_interval: float = 10.0
+    """Seconds between consecutive DM-thread polls on the receive path."""
+
+    recv_timeout: float = 300.0
+    """Seconds ``recv()`` waits for data before raising ``TransportDisconnectedError``."""
+
+    @field_validator("encoding")
+    @classmethod
+    def validate_encoding(cls, v: str) -> str:
+        if v not in _ALLOWED_ENCODINGS:
+            raise ValueError(f"encoding must be one of {_ALLOWED_ENCODINGS!r}, got {v!r}")
+        return v
+
+    @field_validator("rate_limit")
+    @classmethod
+    def validate_rate_limit(cls, v: str) -> str:
+        if not _RATE_LIMIT_RE.match(v):
+            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
+        return v
 
 
 # ── Twitter/X config ───────────────────────────────────────────────────────────

@@ -127,8 +127,8 @@
 | 4.6 | WhatsApp: `transport.py` — WhatsAppTransport | 🔵 | `whatsapp.py` exists (stub) |
 | 4.7 | WhatsApp: `bridge.py` — Bridge subprocess manager | 🔵 | Part of whatsapp.py |
 | 4.8 | WhatsApp: `config.py` — WhatsApp-specific config | ✅ | |
-| 4.9 | Messenger: `transport.py` — MessengerTransport (stub) | 🔵 | `messenger.py` exists |
-| 4.10 | Instagram: `transport.py` — InstagramTransport (stub) | 🔵 | `instagram.py` exists |
+| 4.9 | Messenger: `transport.py` — MessengerTransport (aiohttp mbasic) | ✅ | Full impl: session auth, poll loop, asyncio.Queue recv |
+| 4.10 | Instagram: `transport.py` — InstagramTransport (instagrapi thread-pool) | ✅ | Full impl: session auth, anyio thread pool, poll loop |
 | 4.11 | Twitter/X: `twitter.py` — TwitterTransport (twikit) | 🔵 | Full impl; requires `twikit>=2.3`, poll-based recv |
 | 4.12 | Twitter/X: `TwitterConfig` + entry point registration | ✅ | `config.py`, `pyproject.toml`, `umbra-common/config.py` |
 | 4.13 | Unit tests for encoding, rate limiter, session store | ✅ | |
