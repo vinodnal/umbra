@@ -24,15 +24,23 @@ building new transport plugins for Umbra.
 git clone https://github.com/your-org/umbra.git
 cd umbra
 
-# 2. Install all workspace packages and their dependencies
+# 2. Switch to the development branch
+git checkout dev
+
+# 3. Install all workspace packages and their dependencies
 uv sync
 
-# 3. Install pre-commit hooks (linting + type-checking run automatically on commit)
+# 4. Install pre-commit hooks (linting + type-checking run automatically on commit)
 uv run pre-commit install --install-hooks
 
-# 4. Install Node.js deps for the web dashboard (required for the full dev stack)
+# 5. Install Node.js deps for the web dashboard (required for the full dev stack)
 pnpm install
 ```
+
+> **Branch strategy:** All work is done on `dev` or short-lived topic branches
+> (`feat/*`, `fix/*`, etc.) cut from `dev`. Changes reach `main` only through a
+> reviewed pull request. Direct commits to `main` are blocked by the pre-commit
+> hook and CI.
 
 `uv sync` installs every package declared in `packages/` plus all their
 development extras.  A single virtual environment is created at `.venv/`.
@@ -352,7 +360,8 @@ over stdin/stdout JSON-RPC.  To develop on it:
 ```bash
 cd packages/umbra-transport-social/bridge/whatsapp
 npm install
-node index.js   # prints QR code; scan with WhatsApp mobile
+npx tsc              # compile TypeScript to dist/
+node dist/bridge.js  # prints QR code; scan with WhatsApp mobile
 ```
 
 The bridge exposes three RPC methods: `send`, `recv`, `status`.  The Python

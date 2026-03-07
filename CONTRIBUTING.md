@@ -39,6 +39,22 @@ we can assign it before you start work.
 
 ---
 
+## Branch Strategy
+
+| Branch | Purpose |
+|--------|---------|
+| `main` | Stable, releasable code. **Never commit directly.** |
+| `dev` | Integration branch — all work merges here first. |
+| `feat/*`, `fix/*`, etc. | Short-lived topic branches cut from `dev`. |
+
+The usual flow:
+
+```
+feat/my-feature  →  dev  →  (PR)  →  main
+```
+
+---
+
 ## Development Workflow
 
 ### Fork & clone
@@ -46,13 +62,16 @@ we can assign it before you start work.
 ```bash
 git clone https://github.com/<your-fork>/umbra.git
 cd umbra
+git checkout dev          # always start from dev
 uv sync
 uv run pre-commit install --install-hooks
 ```
 
-### Create a branch
+### Create a topic branch from dev
 
 ```bash
+git checkout dev
+git pull origin dev
 git checkout -b feat/my-awesome-feature
 # or
 git checkout -b fix/issue-42
@@ -75,6 +94,7 @@ Branch naming conventions:
 - Add or update tests for every behaviour change.
 - Update `PROGRESS.md` if you complete a tracked task.
 - Keep commits small and atomic.
+- Pre-commit hooks run ruff and mypy automatically on every commit.
 
 ### Run the full test + lint suite
 
@@ -89,10 +109,15 @@ All four commands must exit with `0` before submitting a PR.
 
 ### Submit a Pull Request
 
-1. Push your branch and open a PR against `main`.
-2. Fill in the PR template (summary, related issue, testing notes).
-3. Ensure all CI checks pass.
-4. Request a review from a maintainer.
+**Topic branch → `dev`:**
+1. Push your topic branch and open a PR targeting `dev`.
+2. Ensure all CI checks pass and get a review.
+3. Squash-merge into `dev`.
+
+**`dev` → `main` (release):**
+1. Open a PR from `dev` to `main`.
+2. All CI checks must be green.
+3. A maintainer reviews and merges (no squash — preserve history).
 
 ---
 

@@ -72,9 +72,20 @@ TOML-based (`umbra.toml`), validated by Pydantic models in `umbra.common.config`
 
 WhatsApp transport uses **Baileys (TypeScript)** via a Node.js subprocess communicating over stdin/stdout JSON-RPC — not native Python. Bridge code lives in `packages/umbra-transport-social/bridge/whatsapp/`. Do not attempt to use Python WhatsApp libraries (they are abandoned).
 
+## Branch Strategy
+
+- **`main`** — stable, protected. Never commit directly. Only accepts merges via PR from `dev`.
+- **`dev`** — integration branch. All day-to-day work commits here or on topic branches merged into `dev`.
+- **Topic branches** (`feat/*`, `fix/*`, `chore/*`, etc.) — cut from `dev`, PR back to `dev`.
+
+Flow: `topic → dev (PR) → main (PR/release)`
+
+Pre-commit blocks direct commits to `main`. CI runs on every push to `dev` and every PR targeting `main`.
+
 ## Build & Dev Commands
 
 ```bash
+git checkout dev                     # Always work on dev, never main
 uv sync                              # Install all workspace packages
 uv run pytest tests/unit/            # Run unit tests
 uv run pytest tests/integration/     # Integration tests
