@@ -74,6 +74,7 @@ class ClientDaemon:
         self._cancel_scope: anyio.CancelScope | None = None
         self._connection_scope: anyio.CancelScope | None = None
         self._reconnect_attempts: int = 0
+        self._should_restart: bool = False
 
     @classmethod
     def from_config(cls, config: UmbraConfig) -> ClientDaemon:
@@ -136,6 +137,12 @@ class ClientDaemon:
         self._stats.state = TunnelState.STOPPED
         if self._cancel_scope is not None:
             self._cancel_scope.cancel()
+
+    async def restart(self) -> None:
+        """Signal the daemon to stop and restart (sets flag, then closes)."""
+        log.info("client.restart_requested")
+        self._should_restart = True
+        await self.close()
 
     async def reconnect_transport(self, transport_name: str) -> None:
         """Drop the active connection so the reconnect loop reconnects immediately.
@@ -225,6 +232,20 @@ class ClientDaemon:
                 self._reconnect_attempts += 1
                 await anyio.sleep(backoff)
                 # Exponential growth with ±25 % jitter.
+                backoff = min(max_backoff, backoff * 2) * (0.75 + 0.5 * random.random())  # noqa: S311
+            except BaseExceptionGroup as exc_group:
+                # anyio wraps task-group errors in ExceptionGroup — unwrap and
+                # re-raise if they are all expected reconnect errors; otherwise
+                # treat as unexpected.
+                flat = list(exc_group.exceptions)
+                if all(isinstance(e, TransportError | HandshakeError | OSError) for e in flat):
+                    first = flat[0]
+                    log.warning("client.reconnecting", error=str(first), backoff=round(backoff, 2))
+                else:
+                    log.error("client.unexpected_error", error=str(exc_group), exc_info=True)
+                self._stats.state = TunnelState.RECONNECTING
+                self._reconnect_attempts += 1
+                await anyio.sleep(backoff)
                 backoff = min(max_backoff, backoff * 2) * (0.75 + 0.5 * random.random())  # noqa: S311
             except Exception as exc:
                 # Unexpected error — log and reconnect rather than crashing.

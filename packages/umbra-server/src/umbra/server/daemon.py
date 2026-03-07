@@ -98,6 +98,7 @@ class ServerDaemon:
         self._tunnel_server = TunnelServer(local_key, allowed_keys)
         self._active_transport_id: str = ""
         self._cancel_scope: anyio.CancelScope | None = None
+        self._should_restart: bool = False
 
     @classmethod
     def from_config(cls, config: UmbraConfig) -> ServerDaemon:
@@ -136,6 +137,12 @@ class ServerDaemon:
         self._stats.state = TunnelState.STOPPED
         if self._cancel_scope is not None:
             self._cancel_scope.cancel()
+
+    async def restart(self) -> None:
+        """Signal the daemon to stop and restart (sets flag, then closes)."""
+        log.info("server.restart_requested")
+        self._should_restart = True
+        await self.close()
 
     @property
     def public_key(self) -> bytes:

@@ -147,13 +147,21 @@ def start(
     if actual_mode == "client":
         from umbra.client.daemon import ClientDaemon
 
-        d = ClientDaemon.from_config(cfg)
-        anyio.run(d.run)
+        while True:
+            d = ClientDaemon.from_config(cfg)
+            anyio.run(d.run)
+            if not d._should_restart:
+                break
+            console.print("[yellow]Restarting client daemon...[/yellow]")
     elif actual_mode == "server":
         from umbra.server.daemon import ServerDaemon
 
-        d = ServerDaemon.from_config(cfg)  # type: ignore[assignment]
-        anyio.run(d.run)
+        while True:
+            d = ServerDaemon.from_config(cfg)  # type: ignore[assignment]
+            anyio.run(d.run)
+            if not d._should_restart:
+                break
+            console.print("[yellow]Restarting server daemon...[/yellow]")
     else:
         err_console.print(f"Unknown mode: {actual_mode!r}")
         raise typer.Exit(1)

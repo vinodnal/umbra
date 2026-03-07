@@ -83,7 +83,8 @@ class Socks5Server:
                 await stream.aclose()
 
         listener = await anyio.create_tcp_listener(local_host=host, local_port=int(port_str))
-        await listener.serve(handler)
+        async with listener:
+            await listener.serve(handler)
 
     async def _handle_connection(self, stream: anyio.abc.ByteStream) -> None:
         # ── Greeting ─────────────────────────────────────────────────────────

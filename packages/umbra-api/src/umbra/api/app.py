@@ -677,17 +677,14 @@ def create_app(
         dependencies=[Depends(check_api_key)],
     )
     async def restart_daemon(background_tasks: BackgroundTasks) -> OkResponse:
-        """Signal the daemon to stop; the process manager (systemd/supervisor) should restart it."""
+        """Signal the daemon to stop and restart itself."""
         log.info("api.restart_requested")
         await _broadcast("daemon_restarting", {})
-        if daemon and hasattr(daemon, "close"):
+        if daemon and hasattr(daemon, "restart"):
+            background_tasks.add_task(daemon.restart)
+        elif daemon and hasattr(daemon, "close"):
             background_tasks.add_task(daemon.close)
-        return OkResponse(
-            message=(
-                "Restart signal sent. The daemon will stop — restart it via the process manager"
-                " or run `umbra start` again."
-            )
-        )
+        return OkResponse(message="Restarting daemon…")
 
     # ── Stats ──────────────────────────────────────────────────────────────────
 
