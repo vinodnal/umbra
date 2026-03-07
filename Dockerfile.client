@@ -22,8 +22,10 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
-USER umbra
 
-RUN mkdir -p keys/ state/
+# State and key directories — must be created as root before switching user
+RUN mkdir -p keys/ state/ && chown -R umbra:umbra /app
+
+USER umbra
 
 ENTRYPOINT ["umbra-client"]
