@@ -125,16 +125,27 @@ def _pid_alive(pid: int) -> bool:
 def _kill_pid(pid: int) -> None:
     try:
         if platform.system() == "Windows":
-            # /T kills the entire process tree rooted at <pid>.
-            # Without /T only the direct PID (cmd.exe wrapper) is killed,
-            # leaving uv.exe and the Python daemon as orphaned processes.
+            # Step 1 — ask the process to shut down gracefully.
+            # CTRL_BREAK_EVENT is delivered to every process in the group
+            # (the group was created with CREATE_NEW_PROCESS_GROUP in dev_up).
+            # Python's asyncio/anyio event loop translates it to
+            # KeyboardInterrupt → task-group cancellation → daemon.close().
+            import contextlib
+
+            with contextlib.suppress(OSError, PermissionError):
+                os.kill(pid, signal.CTRL_BREAK_EVENT)
+            # Give the daemon up to 5 s to complete graceful teardown.
+            for _ in range(50):
+                time.sleep(0.1)
+                if not _pid_alive(pid):
+                    return
+            # Step 2 — still alive: force-kill the whole process tree.
             subprocess.call(  # noqa: S603
                 ["taskkill", "/F", "/T", "/PID", str(pid)],  # noqa: S607
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
-            # taskkill is fire-and-forget; poll until the process is gone
-            # (up to 3 s) before returning so callers see the true state.
+            # Poll until gone (up to 3 s) so callers see the true state.
             for _ in range(30):
                 time.sleep(0.1)
                 if not _pid_alive(pid):

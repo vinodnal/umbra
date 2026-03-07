@@ -147,9 +147,24 @@ class ClientDaemon:
 
         async with anyio.create_task_group() as tg:
             self._cancel_scope = tg.cancel_scope
+            tg.start_soon(self._handle_signals)
             if self._config.api.enabled:
                 tg.start_soon(self._run_api)
             tg.start_soon(self._connect_loop)
+
+    async def _handle_signals(self) -> None:
+        """POSIX only: cancel the daemon on SIGTERM so teardown is graceful."""
+        import sys
+
+        if sys.platform == "win32":
+            return
+        import signal as _signal
+
+        with anyio.open_signal_receiver(_signal.SIGTERM) as sigiter:
+            async for _ in sigiter:
+                log.info("client.sigterm")
+                await self.close()
+                return
 
     async def _run_api(self) -> None:
         """Start the embedded API server with a reference to this daemon."""
