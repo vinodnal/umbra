@@ -234,18 +234,6 @@ class ClientDaemon:
             log.error("api.crashed", error=str(exc), exc_info=True)
             log.warning("api.disabled", reason="see api.crashed log entry above")
 
-    async def _run_api_safe(self) -> None:
-        """Wrapper around ``_run_api`` that catches errors without crashing the daemon.
-
-        An API failure is non-fatal — the tunnel continues to serve clients
-        even if the management API goes down.
-        """
-        try:
-            await self._run_api()
-        except Exception as exc:
-            log.error("api.crashed", error=str(exc), exc_info=True)
-            log.warning("api.disabled", reason="see api.crashed log entry above")
-
     async def _connect_loop(self) -> None:
         """Connection loop with exponential back-off and jitter on failure.
 
