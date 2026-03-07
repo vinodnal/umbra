@@ -72,6 +72,7 @@ class ClientDaemon:
         self._active_transport: object | None = None
         self._active_transport_id: str = ""
         self._cancel_scope: anyio.CancelScope | None = None
+        self._connection_scope: anyio.CancelScope | None = None
         self._reconnect_attempts: int = 0
 
     @classmethod
@@ -135,6 +136,17 @@ class ClientDaemon:
         self._stats.state = TunnelState.STOPPED
         if self._cancel_scope is not None:
             self._cancel_scope.cancel()
+
+    async def reconnect_transport(self, transport_name: str) -> None:
+        """Drop the active connection so the reconnect loop reconnects immediately.
+
+        Cancels the inner connection scope for the current ``_connect_once`` run
+        without stopping the daemon.  The ``_connect_loop`` will immediately pick
+        a fresh connection using the highest-priority enabled transport.
+        """
+        log.info("client.reconnect_requested", transport=transport_name)
+        if self._connection_scope is not None:
+            self._connection_scope.cancel()
 
     async def run(self) -> None:
         """Start the daemon. Blocks until cancelled."""
@@ -284,12 +296,14 @@ class ClientDaemon:
         # hang forever on a dead connection.
         try:
             async with anyio.create_task_group() as tg:
+                self._connection_scope = tg.cancel_scope
                 tg.start_soon(self._run_mux, tg.cancel_scope)
                 tg.start_soon(self._serve_socks5)
                 if self._config.client.http_listen:
                     tg.start_soon(self._serve_http)
                 tg.start_soon(self._keepalive, tg.cancel_scope)
         finally:
+            self._connection_scope = None
             self._tunnel = None
             await _close_silent(transport)
             self._active_transport = None

@@ -259,6 +259,7 @@ export default function TransportsPage() {
   const [error, setError] = useState('');
   const [actioning, setActioning] = useState<Record<string, string>>({});
   const [configTarget, setConfigTarget] = useState<string | null>(null);
+  const [restartingDaemon, setRestartingDaemon] = useState(false);
 
   const load = async () => {
     try {
@@ -303,6 +304,19 @@ export default function TransportsPage() {
     }
   };
 
+  const restartDaemon = async () => {
+    setRestartingDaemon(true);
+    try {
+      const r = await api.restart();
+      toast.success(r.message ?? 'Restart signal sent');
+      setTimeout(() => void load(), 3000);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to restart daemon');
+    } finally {
+      setRestartingDaemon(false);
+    }
+  };
+
   const activeMap = new Map(status?.transports.map((t) => [t.name, t]) ?? []);
 
   return (
@@ -315,11 +329,24 @@ export default function TransportsPage() {
       )}
 
       <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
-        <motion.div variants={item}>
-          <h1 className="text-2xl font-bold text-foreground">Transports</h1>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Manage installed transport plugins — enable, disable, restart, and configure.
-          </p>
+        <motion.div variants={item} className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-foreground">Transports</h1>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Manage installed transport plugins — enable, disable, restart, and configure.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void restartDaemon()}
+            disabled={restartingDaemon}
+            className="gap-1.5 border-amber-500/30 text-amber-400 hover:bg-amber-500/10"
+            title="Restart the daemon to apply transport config changes"
+          >
+            <RotateCcw className={`h-3.5 w-3.5 ${restartingDaemon ? 'animate-spin' : ''}`} />
+            {restartingDaemon ? 'Restarting…' : 'Restart Daemon'}
+          </Button>
         </motion.div>
 
         {error && (

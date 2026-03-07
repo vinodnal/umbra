@@ -841,22 +841,26 @@ def create_app(
                 message=f"Daemon not running; transport '{name}' will start when daemon starts."
             )
 
-        # Ask the daemon's transport manager to reconnect the named transport.
-        tm = getattr(daemon, "_transport_manager", None)
-        if tm is not None and hasattr(tm, "restart"):
+        # ClientDaemon exposes reconnect_transport() — cancel the current connection
+        # so the reconnect loop immediately picks a fresh one.
+        reconnect_fn = getattr(daemon, "reconnect_transport", None)
+        if reconnect_fn is not None:
 
-            async def _do_restart() -> None:
+            async def _do_reconnect() -> None:
                 try:
-                    await tm.restart(name)
+                    await reconnect_fn(name)
                 except Exception as exc:
                     log.warning("api.transport_restart_failed", transport=name, error=str(exc))
 
-            background_tasks.add_task(_do_restart)
+            background_tasks.add_task(_do_reconnect)
             log.info("api.transport_restart_scheduled", transport=name)
-            return OkResponse(message=f"Transport '{name}' restart scheduled.")
+            return OkResponse(message=f"Transport '{name}' restarting — reconnecting immediately.")
 
-        log.info("api.transport_restart_noop", transport=name, reason="no transport manager")
-        return OkResponse(message=f"Transport '{name}' restart requested (no live manager found).")
+        # ServerDaemon is a listener, not a connector; restart the whole daemon instead.
+        log.info("api.transport_restart_noop", transport=name, reason="server daemon (listener)")
+        return OkResponse(
+            message="Transport restart is not applicable for server daemons. Use daemon restart."
+        )
 
     @app.get(
         "/api/v1/transports/{name}/config",
