@@ -176,7 +176,9 @@ umbra dev up
 
 # Monitor / inspect
 umbra dev ps
-umbra dev logs server
+umbra dev logs                  # follow all components combined
+umbra dev logs server             # follow server only
+umbra dev up --follow             # start + follow logs immediately
 
 # Stop
 umbra dev down

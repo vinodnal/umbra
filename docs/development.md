@@ -77,9 +77,13 @@ uv run umbra dev down        # stop everything
 uv run umbra dev up --component server   # start only server
 uv run umbra dev up --component client   # start only client
 uv run umbra dev up --component web      # start only web
-uv run umbra dev logs server             # tail server logs
-uv run umbra dev logs client -f          # follow client logs
-uv run umbra dev logs web -n 100         # last 100 web lines
+uv run umbra dev logs                     # follow all components combined
+uv run umbra dev logs server             # follow server only
+uv run umbra dev logs server,client      # follow server + client merged
+uv run umbra dev logs -n 100             # 100 lines history per component
+uv run umbra dev logs --no-follow server # dump last 50 lines and exit
+uv run umbra dev up --follow             # start stack and tail logs immediately
+uv run umbra dev up -f -n 5             # start + follow with 5 lines history
 uv run umbra dev doctor                  # check tools, keys, ports
 ```
 
@@ -201,10 +205,10 @@ Hook config lives in `.pre-commit-config.yaml`.
 |---------|-------------|
 | `umbra dev doctor` | Check all tools and key/config files |
 | `umbra dev setup [--force]` | Generate keys, register allowed keys, patch dev configs |
-| `umbra dev up [--component ...] [--no-setup]` | Start background dev processes |
+| `umbra dev up [--component ...] [--no-setup] [-f] [-n N]` | Start background dev processes; `-f` follows combined logs immediately |
 | `umbra dev down [--component ...]` | Stop tracked processes |
 | `umbra dev ps` | Show PID / status / port for each component |
-| `umbra dev logs <component> [-f] [-n N]` | Tail component log file |
+| `umbra dev logs [component\|all] [-f] [-n N] [--no-prefix]` | Tail one, several (`server,client`), or all component logs merged into one stream |
 | `umbra dev test [--unit] [--integration] [-v]` | Run pytest |
 | `umbra dev lint [--fix]` | ruff check + format |
 | `umbra dev typecheck [--python] [--ts]` | mypy + tsc |
