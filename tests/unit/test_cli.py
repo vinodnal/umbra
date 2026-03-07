@@ -383,3 +383,47 @@ class TestTransportsShow:
     def test_show_without_api_exits_nonzero_for_unknown(self) -> None:
         result = invoke("transports", "show", "totally-unknown-transport-xyz")
         assert result.exit_code != 0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# umbra restart
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestRestart:
+    def test_restart_no_server_exits_nonzero(self) -> None:
+        """With no daemon running, should fail with a connection error."""
+        result = invoke("restart", "--api", "http://127.0.0.1:19999")
+        assert result.exit_code != 0
+
+    def test_restart_help_is_accessible(self) -> None:
+        result = invoke("restart", "--help")
+        assert result.exit_code == 0
+        assert "restart" in result.output.lower() or "daemon" in result.output.lower()
+
+    def test_restart_is_registered_as_top_level_command(self) -> None:
+        """Ensure the command appears in the main help output."""
+        result = invoke("--help")
+        assert result.exit_code == 0
+        assert "restart" in result.output
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# umbra config reload
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigReloadCLI:
+    def test_config_reload_no_server_exits_nonzero(self) -> None:
+        result = invoke("config", "reload", "--api", "http://127.0.0.1:19999")
+        assert result.exit_code != 0
+
+    def test_config_reload_help_is_accessible(self) -> None:
+        result = invoke("config", "reload", "--help")
+        assert result.exit_code == 0
+        assert "reload" in result.output.lower()
+
+    def test_config_reload_is_registered_in_config_subcommands(self) -> None:
+        result = invoke("config", "--help")
+        assert result.exit_code == 0
+        assert "reload" in result.output

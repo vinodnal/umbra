@@ -170,6 +170,29 @@ export interface TransportSchema {
   fields: Record<string, TransportFieldSchema>;
 }
 
+export interface ConfigFieldSchema {
+  type: string;
+  title: string;
+  description: string;
+  default: unknown;
+  enum: unknown[] | null;
+  required: boolean;
+  hot_reload: boolean; // true ⟹ can apply via POST /config/reload (no restart needed)
+  sensitive: boolean;
+}
+
+export interface ConfigSectionSchema {
+  section: string;
+  title: string;
+  description: string;
+  fields: Record<string, ConfigFieldSchema>;
+  requires_restart: boolean;
+}
+
+export interface FullConfigSchema {
+  sections: Record<string, ConfigSectionSchema>;
+}
+
 // ── API methods ──────────────────────────────────────────────────────────────
 
 export const api = {
@@ -211,6 +234,10 @@ export const api = {
   publicKey: () => apiFetch<PublicKeyInfo>('/keys/public'),
   start: () => apiFetch<{ ok: boolean; message: string }>('/start', { method: 'POST' }),
   stop: () => apiFetch<{ ok: boolean; message: string }>('/stop', { method: 'POST' }),
+  restart: () => apiFetch<{ ok: boolean; message: string }>('/restart', { method: 'POST' }),
+  reloadConfig: () =>
+    apiFetch<{ ok: boolean; message: string }>('/config/reload', { method: 'POST' }),
+  configSchema: () => apiFetch<FullConfigSchema>('/config/schema'),
   disconnectSession: (sessionId: string) =>
     apiFetch<{ ok: boolean; message: string }>(
       `/sessions/${encodeURIComponent(sessionId)}/disconnect`,

@@ -6,9 +6,12 @@ Endpoints:
     POST /api/v1/sessions/{id}/disconnect      — force-disconnect a session
     POST /api/v1/start                         — request daemon start
     POST /api/v1/stop                          — initiate graceful shutdown
+    POST /api/v1/restart                       — signal daemon to stop (process manager restarts)
     GET  /api/v1/config                        — current running config (raw TOML + parsed)
     PUT  /api/v1/config                        — update config (write to umbra.toml)
     POST /api/v1/config/validate               — validate umbra.toml on disk
+    POST /api/v1/config/reload                 — hot-reload config (log level, API key, etc.)
+    GET  /api/v1/config/schema                 — config section schemas for form UI
     GET  /api/v1/keys/public                   — server public key
     GET  /api/v1/logs                          — recent log entries (ring buffer)
     GET  /api/v1/stats                         — detailed stats
@@ -20,7 +23,7 @@ Endpoints:
     GET  /api/v1/transports/{name}/config      — transport-specific config fields
     PUT  /api/v1/transports/{name}/config      — update transport config fields
     GET  /api/v1/transports/{name}/schema      — transport config field schema (UI form)
-    WS   /ws/events                            — real-time event stream (JSON lines)
+    WS   /ws/events                            — real-time event stream (JSON lines, server push)
     GET  /health                               — liveness check
     GET  /metrics                              — Prometheus text format (if enabled)
 """
@@ -50,10 +53,14 @@ from fastapi.responses import Response
 from umbra.common.config import UmbraConfig
 from umbra.common.logging import get_logger
 from umbra.common.utils import format_bytes, format_duration
+from umbra.common.version import get_version
 
 from .models import (
+    ConfigFieldSchema,
     ConfigResponse,
+    ConfigSectionSchema,
     ConfigUpdateRequest,
+    FullConfigSchemaResponse,
     KeyInfoResponse,
     LogEntry,
     LogsResponse,
@@ -151,16 +158,63 @@ def create_app(
     if not any(isinstance(h, _StdlibLogHandler) for h in _stdlib_logging.root.handlers):
         _stdlib_logging.root.addHandler(_handler)
 
+    # ── WebSocket client registry + broadcast helper ───────────────────────────
+
+    _ws_clients: list[WebSocket] = []
+
+    async def _broadcast(event_type: str, data: dict[str, Any] | None = None) -> None:
+        """Send a JSON event to all connected WebSocket clients."""
+        import json as _json
+
+        payload = _json.dumps({"type": event_type, **(data or {})})
+        dead: list[WebSocket] = []
+        for ws in list(_ws_clients):
+            try:
+                await ws.send_text(payload)
+            except Exception:
+                dead.append(ws)
+        for ws in dead:
+            with suppress(ValueError):
+                _ws_clients.remove(ws)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+        import anyio
+
         log.info("api.started", listen=cfg.api.listen, mode=cfg.general.mode)
-        yield
+
+        async def _push_status() -> None:
+            """Periodically broadcast status snapshots to all WS clients."""
+            while True:
+                await anyio.sleep(5)
+                if not _ws_clients or daemon is None:
+                    continue
+                try:
+                    stats = daemon.stats
+                    await _broadcast(
+                        "status_update",
+                        {
+                            "state": stats.state.value,
+                            "active_sessions": stats.active_sessions,
+                            "active_streams": stats.active_streams,
+                            "bytes_sent": stats.bytes_sent,
+                            "bytes_received": stats.bytes_received,
+                        },
+                    )
+                except Exception:  # noqa: S110
+                    pass
+
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(_push_status)
+            yield
+            tg.cancel_scope.cancel()
+
         log.info("api.stopped")
 
     app = FastAPI(
         title="Umbra API",
         description="REST API for the Umbra tunneling system.",
-        version="0.1.0",
+        version=get_version(),
         lifespan=lifespan,
         docs_url="/docs",
         redoc_url="/redoc",
@@ -186,7 +240,7 @@ def create_app(
 
     @app.get("/health", tags=["health"])
     async def health() -> dict[str, str]:
-        return {"status": "ok", "version": "0.1.0"}
+        return {"status": "ok", "version": get_version()}
 
     # ── Status ────────────────────────────────────────────────────────────────
 
@@ -389,6 +443,165 @@ def create_app(
                 return ValidateConfigResponse(valid=False, message=str(exc))
         return ValidateConfigResponse(valid=False, message="No umbra.toml found")
 
+    @app.post(
+        "/api/v1/config/reload",
+        response_model=OkResponse,
+        tags=["config"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def reload_config() -> OkResponse:
+        """Hot-reload select fields from umbra.toml without a full daemon restart.
+
+        Fields that can be reloaded live: general.log.level, api.api_key,
+        api.cors_origins, server.allowed_keys_dir.
+        All other changes require a daemon restart.
+        """
+        import tomllib
+
+        config_path = _find_config_path()
+        if not config_path:
+            raise HTTPException(status_code=404, detail="No umbra.toml found to reload")
+
+        try:
+            from pathlib import Path
+
+            with Path(config_path).open("rb") as f:
+                data = tomllib.load(f)
+            new_cfg = UmbraConfig.model_validate(data)
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid config: {exc}") from exc
+
+        reloaded: list[str] = []
+
+        if new_cfg.general.log.level != cfg.general.log.level:
+            cfg.general.log.level = new_cfg.general.log.level
+            reloaded.append("general.log.level")
+
+        if new_cfg.api.api_key != cfg.api.api_key:
+            cfg.api.api_key = new_cfg.api.api_key
+            reloaded.append("api.api_key")
+
+        if new_cfg.api.cors_origins != cfg.api.cors_origins:
+            cfg.api.cors_origins = new_cfg.api.cors_origins
+            reloaded.append("api.cors_origins")
+
+        if new_cfg.server.allowed_keys_dir != cfg.server.allowed_keys_dir:
+            cfg.server.allowed_keys_dir = new_cfg.server.allowed_keys_dir
+            reloaded.append("server.allowed_keys_dir")
+
+        log.info("api.config_reloaded", fields=reloaded)
+        await _broadcast("config_reloaded", {"fields": reloaded})
+
+        msg = (
+            f"Hot-reloaded: {', '.join(reloaded)}. Other changes require daemon restart."
+            if reloaded
+            else "Config re-read — no hot-reloadable fields changed. Restart daemon for other changes."  # noqa: E501
+        )
+        return OkResponse(message=msg)
+
+    @app.get(
+        "/api/v1/config/schema",
+        response_model=FullConfigSchemaResponse,
+        tags=["config"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def get_config_schema() -> FullConfigSchemaResponse:
+        """Return JSON schema for all top-level config sections.
+
+        The web UI uses this to render a structured, typed view of the config
+        instead of raw JSON dumps. Fields with ``hot_reload=true`` can be applied
+        via POST /api/v1/config/reload without restarting the daemon.
+        """
+        from umbra.common.config import (
+            ApiConfig as _ApiConfig,
+        )
+        from umbra.common.config import (
+            ClientConfig as _ClientConfig,
+        )
+        from umbra.common.config import (
+            GeneralConfig as _GeneralConfig,
+        )
+        from umbra.common.config import (
+            MetricsConfig as _MetricsConfig,
+        )
+        from umbra.common.config import (
+            ServerConfig as _ServerConfig,
+        )
+
+        # Qualified field names (section.field) that support hot-reload.
+        _HOT_RELOAD = frozenset(
+            {"general.log.level", "api.api_key", "api.cors_origins", "server.allowed_keys_dir"}
+        )
+        _SENSITIVE = frozenset({"password", "api_key", "token", "secret", "cookie"})
+
+        def _build_section(
+            section_name: str,
+            model_cls: type[Any],
+            title: str,
+            description: str,
+        ) -> ConfigSectionSchema:
+            raw = model_cls.model_json_schema()
+            props: dict[str, Any] = raw.get("properties", {})
+            required_list: list[str] = raw.get("required", [])
+            fields: dict[str, ConfigFieldSchema] = {}
+            for fname, fdef in props.items():
+                ftype: str = fdef.get("type", "")
+                if not ftype and "anyOf" in fdef:
+                    non_null = [x.get("type", "") for x in fdef["anyOf"] if x.get("type") != "null"]
+                    ftype = non_null[0] if non_null else "string"
+                qualified = f"{section_name}.{fname}"
+                fields[fname] = ConfigFieldSchema(
+                    type=str(ftype) if ftype else "string",
+                    title=str(fdef.get("title", fname.replace("_", " ").title())),
+                    description=str(fdef.get("description", "")),
+                    default=fdef.get("default"),
+                    enum=fdef.get("enum"),
+                    required=fname in required_list,
+                    hot_reload=qualified in _HOT_RELOAD,
+                    sensitive=any(tok in fname.lower() for tok in _SENSITIVE),
+                )
+            return ConfigSectionSchema(
+                section=section_name,
+                title=title,
+                description=description,
+                fields=fields,
+                requires_restart=not all(f.hot_reload for f in fields.values()),
+            )
+
+        sections: dict[str, ConfigSectionSchema] = {
+            "general": _build_section(
+                "general",
+                _GeneralConfig,
+                "General",
+                "Core daemon settings (mode, private key, logging).",
+            ),
+            "client": _build_section(
+                "client",
+                _ClientConfig,
+                "Client",
+                "Client-mode settings (SOCKS5 proxy, reconnect strategy, server key).",
+            ),
+            "server": _build_section(
+                "server",
+                _ServerConfig,
+                "Server",
+                "Server-mode settings (listen address, allowed keys, session limits).",
+            ),
+            "api": _build_section(
+                "api",
+                _ApiConfig,
+                "API",
+                "REST API settings (listen address, API key, CORS origins).",
+            ),
+            "metrics": _build_section(
+                "metrics",
+                _MetricsConfig,
+                "Metrics",
+                "Prometheus metrics export settings.",
+            ),
+        }
+        return FullConfigSchemaResponse(sections=sections)
+
     # ── Keys ──────────────────────────────────────────────────────────────────
 
     @app.get(
@@ -439,6 +652,7 @@ def create_app(
         log.info("api.start_requested")
         if daemon is not None:
             return OkResponse(message="Daemon is already running")
+        await _broadcast("daemon_start_requested", {})
         return OkResponse(message="Start the umbra daemon process to connect")
 
     @app.post(
@@ -449,11 +663,31 @@ def create_app(
     )
     async def stop_daemon(background_tasks: BackgroundTasks) -> OkResponse:
         log.info("api.stop_requested")
+        await _broadcast("daemon_stopping", {})
         if daemon and hasattr(daemon, "close"):
             # Schedule after response so the client receives 200 before the
             # daemon's task group (which includes this uvicorn server) is cancelled.
             background_tasks.add_task(daemon.close)
         return OkResponse(message="Shutdown initiated")
+
+    @app.post(
+        "/api/v1/restart",
+        response_model=OkResponse,
+        tags=["tunnel"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def restart_daemon(background_tasks: BackgroundTasks) -> OkResponse:
+        """Signal the daemon to stop; the process manager (systemd/supervisor) should restart it."""
+        log.info("api.restart_requested")
+        await _broadcast("daemon_restarting", {})
+        if daemon and hasattr(daemon, "close"):
+            background_tasks.add_task(daemon.close)
+        return OkResponse(
+            message=(
+                "Restart signal sent. The daemon will stop — restart it via the process manager"
+                " or run `umbra start` again."
+            )
+        )
 
     # ── Stats ──────────────────────────────────────────────────────────────────
 
@@ -773,8 +1007,6 @@ def create_app(
             pass  # prometheus_client not available — skip
 
     # ── WebSocket events ──────────────────────────────────────────────────────
-
-    _ws_clients: list[WebSocket] = []
 
     @app.websocket("/ws/events")
     async def ws_events(websocket: WebSocket) -> None:

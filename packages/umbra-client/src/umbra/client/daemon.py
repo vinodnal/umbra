@@ -35,6 +35,7 @@ import anyio
 from umbra.common.errors import HandshakeError, ProtocolError, TransportError
 from umbra.common.logging import configure_logging, get_logger
 from umbra.common.types import TransportId, TunnelState, TunnelStats
+from umbra.common.version import get_version
 from umbra.core.crypto import KeyPair
 from umbra.core.registry import get_registry
 from umbra.core.tunnel import TunnelClient
@@ -141,7 +142,7 @@ class ClientDaemon:
             level=self._config.general.log.level.value,
             fmt=self._config.general.log.format,
         )
-        log.info("client.starting", version="0.1.0")
+        log.info("client.starting", version=get_version())
         self._stats.state = TunnelState.STARTING
         self._stats.started_at = time.time()
 

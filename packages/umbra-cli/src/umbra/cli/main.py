@@ -187,6 +187,34 @@ def stop(
         raise typer.Exit(1)  # noqa: B904
 
 
+# ─── Restart ───────────────────────────────────────────────────────────────────
+
+
+@app.command()
+def restart(
+    api_url: str = typer.Option(
+        _DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."
+    ),
+    role: str = typer.Option(
+        "", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."
+    ),
+) -> None:
+    """Signal the running Umbra daemon to stop (process manager will restart it)."""
+    import httpx
+
+    url = _resolve_api_url(api_url, role)
+    try:
+        r = httpx.post(f"{url}/api/v1/restart", timeout=5)
+        if r.status_code == 200:
+            console.print(f"[yellow]{r.json().get('message', 'Restart signal sent.')}[/yellow]")
+        else:
+            err_console.print(f"Error: {r.text}")
+            raise typer.Exit(1)
+    except httpx.ConnectError:
+        err_console.print(f"Cannot connect to API at {url}.")
+        raise typer.Exit(1)  # noqa: B904
+
+
 # ─── Config subcommands ────────────────────────────────────────────────────────
 
 config_app = typer.Typer(help="Configuration management.")
@@ -235,6 +263,36 @@ def config_validate(
         err_console.print(f"Validation errors in {config!r}:")
         for error in exc.errors():
             err_console.print(f"  {' → '.join(str(x) for x in error['loc'])}: {error['msg']}")
+        raise typer.Exit(1)  # noqa: B904
+
+
+@config_app.command("reload")
+def config_reload(
+    api_url: str = typer.Option(
+        _DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."
+    ),
+    role: str = typer.Option(
+        "", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."
+    ),
+) -> None:
+    """Hot-reload config in the running daemon.
+
+    Applies log level, API key, CORS origins, and allowed_keys_dir from the
+    current umbra.toml without restarting the daemon. Other changes require
+    a full restart.
+    """
+    import httpx
+
+    url = _resolve_api_url(api_url, role)
+    try:
+        r = httpx.post(f"{url}/api/v1/config/reload", timeout=5)
+        if r.status_code == 200:
+            console.print(f"[green]{r.json().get('message', 'OK')}[/green]")
+        else:
+            err_console.print(f"Error: {r.status_code} {r.text}")
+            raise typer.Exit(1)
+    except httpx.ConnectError:
+        err_console.print(f"Cannot connect to API at {url}.")
         raise typer.Exit(1)  # noqa: B904
 
 

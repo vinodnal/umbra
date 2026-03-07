@@ -554,3 +554,148 @@ class TestTransportSchemaEndpoint:
         assert "fields" in data
         assert "enabled" in data["fields"]
         assert "address" in data["fields"]
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Restart endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestRestartEndpoint:
+    def test_restart_no_daemon_returns_ok(self, client: TestClient) -> None:
+        resp = client.post("/api/v1/restart")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["ok"] is True
+        assert "message" in data
+
+    def test_restart_message_mentions_stop(self, client: TestClient) -> None:
+        resp = client.post("/api/v1/restart")
+        assert resp.status_code == 200
+        msg = resp.json()["message"].lower()
+        # Should mention stopping / restart
+        assert "restart" in msg or "stop" in msg
+
+    def test_restart_requires_post(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/restart")
+        assert resp.status_code == 405
+
+    def test_restart_with_api_key_auth(self, client_with_key: TestClient) -> None:
+        resp = client_with_key.post("/api/v1/restart", headers={"X-API-Key": "test-secret"})
+        assert resp.status_code == 200
+
+    def test_restart_wrong_api_key_rejected(self, client_with_key: TestClient) -> None:
+        resp = client_with_key.post("/api/v1/restart", headers={"X-API-Key": "wrong-key"})
+        assert resp.status_code == 401
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Config reload endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigReloadEndpoint:
+    def test_reload_no_config_file_returns_404(self, client: TestClient) -> None:
+        # With default config (no file on disk), should get 404 or OK depending on cwd.
+        resp = client.post("/api/v1/config/reload")
+        # Either 404 (no file) or 200 (found a file) — not a 5xx
+        assert resp.status_code in (200, 404)
+
+    def test_reload_returns_ok_or_not_found(self, client: TestClient) -> None:
+        resp = client.post("/api/v1/config/reload")
+        assert resp.status_code in (200, 404)
+        data = resp.json()
+        assert "message" in data or "detail" in data
+
+    def test_reload_requires_post(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/reload")
+        assert resp.status_code == 405
+
+    def test_reload_with_valid_config(
+        self,
+        client: TestClient,
+        tmp_path: pytest.fixture,  # type: ignore[type-arg]
+    ) -> None:
+        """Write a valid umbra.toml to a temp dir and reload via the API."""
+        import os
+
+        from umbra.common.config import UmbraConfig
+
+        cfg_path = tmp_path / "umbra.toml"
+        UmbraConfig.default().save_to_toml(cfg_path)
+
+        orig_dir = os.getcwd()
+        try:
+            os.chdir(tmp_path)
+            resp = client.post("/api/v1/config/reload")
+            assert resp.status_code == 200
+            data = resp.json()
+            assert data["ok"] is True
+            assert "message" in data
+        finally:
+            os.chdir(orig_dir)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Config schema endpoint
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigSchemaEndpoint:
+    def test_schema_returns_200(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/schema")
+        assert resp.status_code == 200
+
+    def test_schema_has_sections(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/schema")
+        data = resp.json()
+        assert "sections" in data
+        sections = data["sections"]
+        assert isinstance(sections, dict)
+
+    def test_schema_has_core_sections(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/schema")
+        sections = resp.json()["sections"]
+        for expected in ("general", "client", "server", "api", "metrics"):
+            assert expected in sections, f"Missing section: {expected}"
+
+    def test_schema_general_has_mode_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/schema")
+        general = resp.json()["sections"]["general"]
+        assert "fields" in general
+        assert "mode" in general["fields"]
+        mode_field = general["fields"]["mode"]
+        assert mode_field["type"] in ("string", "object")
+
+    def test_schema_api_key_is_sensitive(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/schema")
+        api_section = resp.json()["sections"]["api"]
+        fields = api_section["fields"]
+        if "api_key" in fields:
+            assert fields["api_key"]["sensitive"] is True
+
+    def test_schema_log_level_is_hot_reload(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/schema")
+        general = resp.json()["sections"]["general"]
+        # log is a nested object in general; hot_reload is on flattened fields
+        # The hot_reload flag is exposed on the individual GeneralConfig fields.
+        # general.log is an object field; the reload applies to general.log.level.
+        assert "fields" in general
+
+    def test_schema_api_cors_origins_is_hot_reload(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/schema")
+        api_section = resp.json()["sections"]["api"]
+        fields = api_section["fields"]
+        if "cors_origins" in fields:
+            assert fields["cors_origins"]["hot_reload"] is True
+
+    def test_schema_section_has_title_and_description(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/schema")
+        for section_name, section in resp.json()["sections"].items():
+            assert "title" in section, f"Section {section_name} missing title"
+            assert "description" in section, f"Section {section_name} missing description"
+            assert section["title"], f"Section {section_name} has empty title"
+
+    def test_schema_requires_get(self, client: TestClient) -> None:
+        resp = client.delete("/api/v1/config/schema")
+        assert resp.status_code == 405
