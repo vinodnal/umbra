@@ -400,6 +400,231 @@ def load_config_or_default(path: str | Path = "umbra.toml") -> UmbraConfig:
         return UmbraConfig.default()
 
 
+# ─── Config Manager ────────────────────────────────────────────────────────────
+
+
+def _deep_merge(base: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+    """Deep-merge *updates* into *base*, returning a new dict."""
+    result = dict(base)
+    for k, v in updates.items():
+        if k in result and isinstance(result[k], dict) and isinstance(v, dict):
+            result[k] = _deep_merge(result[k], v)
+        else:
+            result[k] = v
+    return result
+
+
+def _diff_config(
+    old: dict[str, Any],
+    new: dict[str, Any],
+    prefix: str = "",
+) -> list[str]:
+    """Return dotted-path field names that differ between *old* and *new*."""
+    changed: list[str] = []
+    all_keys: set[str] = set(old) | set(new)
+    for k in all_keys:
+        full_key = f"{prefix}.{k}" if prefix else k
+        old_val = old.get(k)
+        new_val = new.get(k)
+        if isinstance(old_val, dict) and isinstance(new_val, dict):
+            changed.extend(_diff_config(old_val, new_val, full_key))
+        elif old_val != new_val:
+            changed.append(full_key)
+    return changed
+
+
+class ConfigManager:
+    """Process-wide configuration manager.
+
+    Tracks the source TOML file so that all writes go back to it (not a
+    hardcoded ``umbra.toml``).  Transport config models are discovered
+    dynamically via entry points and ``config_model`` class attributes.
+
+    Use ``init_config_manager()`` once at daemon startup and
+    ``get_config_manager()`` everywhere else.  The class can also be
+    instantiated directly for one-off CLI operations.
+    """
+
+    def __init__(self, path: str | Path = "umbra.toml") -> None:
+        self._path: Path = Path(path).resolve()
+        self._config: UmbraConfig = UmbraConfig.default()
+        self._loaded: bool = False
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    # ── Load / reload / save ──────────────────────────────────────────────────
+
+    def load(self) -> ConfigManager:
+        """Read the TOML file into memory. Returns *self* for chaining."""
+        if not self._path.exists():
+            self._config = UmbraConfig.default()
+            self._loaded = True
+            return self
+        with open(self._path, "rb") as f:
+            data = tomllib.load(f)
+        data = _apply_env_overrides(data)
+        self._config = UmbraConfig.model_validate(data)
+        self._loaded = True
+        return self
+
+    def reload(self) -> list[str]:
+        """Re-read from disk; return list of dotted field paths that changed."""
+        old_dump = self._config.model_dump() if self._loaded else {}
+        self.load()
+        new_dump = self._config.model_dump()
+        return _diff_config(old_dump, new_dump)
+
+    def save(self) -> None:
+        """Serialize the in-memory config to *self._path*."""
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path.write_text(self._config.to_toml(), encoding="utf-8")
+
+    # ── Accessors ─────────────────────────────────────────────────────────────
+
+    def get(self) -> UmbraConfig:
+        """Return the current in-memory config (auto-loads on first call)."""
+        if not self._loaded:
+            self.load()
+        return self._config
+
+    def validate(self) -> tuple[bool, list[str]]:
+        """Validate the on-disk config file. Returns ``(ok, error_messages)``."""
+        if not self._path.exists():
+            return False, [f"Config file not found: {self._path}"]
+        try:
+            with open(self._path, "rb") as f:
+                data = tomllib.load(f)
+            UmbraConfig.model_validate(data)
+            return True, []
+        except Exception as exc:
+            return False, [str(exc)]
+
+    # ── Mutations ─────────────────────────────────────────────────────────────
+
+    def update(self, section: str, updates: dict[str, Any]) -> None:
+        """Deep-merge *updates* into a top-level config section, then save.
+
+        Only the supplied keys change; all other fields retain their current
+        values.  Raises ``ConfigError`` for unknown sections.
+        """
+        _SECTION_MODELS: dict[str, type[Any]] = {
+            "general": GeneralConfig,
+            "client": ClientConfig,
+            "server": ServerConfig,
+            "api": ApiConfig,
+            "metrics": MetricsConfig,
+        }
+        if section not in _SECTION_MODELS:
+            from .errors import ConfigError
+
+            raise ConfigError(f"Unknown config section: {section!r}")
+        if not self._loaded:
+            self.load()
+        existing = getattr(self._config, section).model_dump()
+        merged = _deep_merge(existing, updates)
+        model_cls = _SECTION_MODELS[section]
+        setattr(self._config, section, model_cls.model_validate(merged))
+        self.save()
+
+    def update_transport(self, name: str, updates: dict[str, Any]) -> None:
+        """Deep-merge *updates* into a transport's config, then save."""
+        if not self._loaded:
+            self.load()
+        existing = self._config.transport.get(name, BaseTransportConfig())
+        merged = _deep_merge(existing.model_dump(), updates)
+        cls = self.get_transport_config_class(name)
+        self._config.transport[name] = cls.model_validate(merged)
+        self.save()
+
+    # ── Schema ────────────────────────────────────────────────────────────────
+
+    def section_schema(self, section: str) -> dict[str, Any]:
+        """Return the Pydantic JSON schema dict for a config section."""
+        _SECTION_MODELS: dict[str, type[Any]] = {
+            "general": GeneralConfig,
+            "client": ClientConfig,
+            "server": ServerConfig,
+            "api": ApiConfig,
+            "metrics": MetricsConfig,
+        }
+        cls = _SECTION_MODELS.get(section)
+        return cls.model_json_schema() if cls is not None else {}
+
+    def transport_schema(self, name: str) -> dict[str, Any]:
+        """Return the Pydantic JSON schema dict for a transport's config model."""
+        return self.get_transport_config_class(name).model_json_schema()
+
+    # ── Transport config class discovery ─────────────────────────────────────
+
+    def get_transport_config_class(self, name: str) -> type[BaseTransportConfig]:
+        """Return the richest available config model class for *name*.
+
+        Discovery order:
+        1. ``umbra.transport.configs`` entry points (lightest, no heavy deps).
+        2. ``config_model`` class attribute on the transport class (discovered
+           via ``umbra.transports`` entry points — avoids importing umbra-core).
+        3. Hardcoded ``_TRANSPORT_CONFIG_CLASSES`` dict (always available).
+        """
+        from importlib.metadata import entry_points as _eps
+
+        # 1. Dedicated config entry points
+        try:
+            for ep in _eps(group="umbra.transport.configs"):
+                if ep.name == name:
+                    return ep.load()  # type: ignore[no-any-return]
+        except Exception:  # noqa: S110 — intentional fallthrough to next discovery tier
+            pass
+
+        # 2. config_model attribute on the transport class
+        try:
+            for ep in _eps(group="umbra.transports"):
+                if ep.name == name:
+                    transport_cls = ep.load()
+                    cm = getattr(transport_cls, "config_model", None)
+                    if cm is not None:
+                        return cm  # type: ignore[no-any-return]
+                    break
+        except Exception:  # noqa: S110 — intentional fallthrough to hardcoded dict
+            pass
+
+        # 3. Hardcoded fallback
+        return _TRANSPORT_CONFIG_CLASSES.get(name, BaseTransportConfig)
+
+
+# ── Module-level singleton ────────────────────────────────────────────────────
+
+_manager: ConfigManager | None = None
+
+
+def init_config_manager(path: str | Path = "umbra.toml") -> ConfigManager:
+    """Initialize (or re-initialize) the process-wide ``ConfigManager`` singleton.
+
+    Call once at daemon startup *before* constructing the daemon object so that
+    ``get_config_manager()`` works for the API and CLI inside that process.
+    Returns the initialized manager.
+    """
+    global _manager
+    _manager = ConfigManager(path)
+    _manager.load()
+    return _manager
+
+
+def get_config_manager() -> ConfigManager:
+    """Return the process-wide singleton.
+
+    Raises ``ConfigError`` if ``init_config_manager()`` has not been called.
+    """
+    if _manager is None:
+        from .errors import ConfigError
+
+        raise ConfigError(
+            "ConfigManager not initialized. Call init_config_manager() before starting the daemon."
+        )
+    return _manager
+
+
 def generate_sample_toml() -> str:
     """Generate a sample umbra.toml with comments."""
     return """\

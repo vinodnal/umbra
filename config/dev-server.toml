@@ -4,8 +4,10 @@
 [general]
 mode = "server"
 private_key = "keys/server.key"
-log_level = "debug"
-log_format = "console"
+
+[general.log]
+level = "debug"
+format = "console"
 
 [server]
 listen = "0.0.0.0:9000"

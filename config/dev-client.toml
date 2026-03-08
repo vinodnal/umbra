@@ -7,8 +7,10 @@
 [general]
 mode = "client"
 private_key = "keys/client.key"
-log_level = "debug"
-log_format = "console"
+
+[general.log]
+level = "debug"
+format = "console"
 
 [client]
 # Base64-encoded server public key — filled in by "umbra dev setup"
