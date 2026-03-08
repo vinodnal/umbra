@@ -193,6 +193,12 @@ export interface FullConfigSchema {
   sections: Record<string, ConfigSectionSchema>;
 }
 
+export interface ConfigSectionResponse {
+  section: string;
+  data: Record<string, unknown>;
+  schema_: ConfigSectionSchema;
+}
+
 // ── API methods ──────────────────────────────────────────────────────────────
 
 export const api = {
@@ -238,6 +244,13 @@ export const api = {
   reloadConfig: () =>
     apiFetch<{ ok: boolean; message: string }>('/config/reload', { method: 'POST' }),
   configSchema: () => apiFetch<FullConfigSchema>('/config/schema'),
+  getConfigSection: (section: string) =>
+    apiFetch<ConfigSectionResponse>(`/config/section/${encodeURIComponent(section)}`),
+  updateConfigSection: (section: string, data: Record<string, unknown>) =>
+    apiFetch<{ ok: boolean; message: string }>(
+      `/config/section/${encodeURIComponent(section)}`,
+      { method: 'PUT', body: JSON.stringify({ data }) },
+    ),
   disconnectSession: (sessionId: string) =>
     apiFetch<{ ok: boolean; message: string }>(
       `/sessions/${encodeURIComponent(sessionId)}/disconnect`,

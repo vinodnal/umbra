@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import {
   CheckCircle,
@@ -55,17 +55,115 @@ function FieldValueDisplay({ value, sensitive }: { value: unknown; sensitive: bo
   );
 }
 
+/** Coerce a string form value to the appropriate type based on the JSON schema type. */
+function coerceFieldValue(raw: string, schemaType: string | undefined): unknown {
+  if (schemaType === 'boolean') return raw === 'true';
+  if (schemaType === 'integer') return parseInt(raw, 10);
+  if (schemaType === 'number') return parseFloat(raw);
+  if (schemaType === 'array' || schemaType === 'object') {
+    try { return JSON.parse(raw); } catch { return raw; }
+  }
+  return raw;
+}
+
+function FieldInput({
+  fieldKey,
+  value,
+  schemaType,
+  sensitive,
+  onChange,
+}: {
+  fieldKey: string;
+  value: string;
+  schemaType: string | undefined;
+  sensitive: boolean;
+  onChange: (v: string) => void;
+}) {
+  if (schemaType === 'boolean') {
+    return (
+      <input
+        type="checkbox"
+        checked={value === 'true'}
+        onChange={(e) => onChange(e.target.checked ? 'true' : 'false')}
+        className="h-4 w-4 rounded border-border"
+      />
+    );
+  }
+  if (schemaType === 'object' || schemaType === 'array') {
+    return (
+      <textarea
+        rows={2}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full resize-none rounded-md border border-border bg-black/40 px-2 py-1.5 font-mono text-xs text-foreground/90 focus:outline-none focus:ring-1 focus:ring-umbra-500"
+        spellCheck={false}
+      />
+    );
+  }
+  return (
+    <input
+      type={sensitive ? 'password' : schemaType === 'integer' || schemaType === 'number' ? 'number' : 'text'}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      autoComplete={sensitive ? 'new-password' : 'off'}
+      className="w-full rounded-md border border-border bg-black/40 px-2 py-1.5 font-mono text-xs text-foreground/90 focus:outline-none focus:ring-1 focus:ring-umbra-500"
+    />
+  );
+}
+
 function ConfigSectionCard({
   sectionName,
   sectionData,
   schema,
+  onSaved,
 }: {
   sectionName: string;
   sectionData: Record<string, unknown> | undefined;
   schema: ConfigSectionSchema | undefined;
+  onSaved: () => void;
 }) {
   const fields = schema?.fields ?? {};
-  const allKeys = Object.keys(fields).length > 0 ? Object.keys(fields) : Object.keys(sectionData ?? {});
+  const allKeys =
+    Object.keys(fields).length > 0 ? Object.keys(fields) : Object.keys(sectionData ?? {});
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValues, setEditValues] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  const startEdit = useCallback(() => {
+    const initial: Record<string, string> = {};
+    for (const key of allKeys) {
+      const val = sectionData?.[key];
+      initial[key] = val === null || val === undefined ? '' : typeof val === 'object' ? JSON.stringify(val) : String(val);
+    }
+    setEditValues(initial);
+    setIsEditing(true);
+  }, [allKeys, sectionData]);
+
+  const cancelEdit = () => {
+    setIsEditing(false);
+    setEditValues({});
+  };
+
+  const saveSection = async () => {
+    setSaving(true);
+    try {
+      const payload: Record<string, unknown> = {};
+      for (const key of allKeys) {
+        const raw = editValues[key] ?? '';
+        const schemaType = fields[key]?.type;
+        payload[key] = coerceFieldValue(raw, schemaType);
+      }
+      const result = await api.updateConfigSection(sectionName, payload);
+      toast.success(result.message);
+      setIsEditing(false);
+      onSaved();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to save section');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Card>
@@ -79,12 +177,51 @@ function ConfigSectionCard({
               <CardDescription className="mt-0.5 text-xs">{schema.description}</CardDescription>
             )}
           </div>
-          {schema?.requires_restart === false && (
-            <Badge variant="secondary" className="gap-1 text-[10px] text-amber-400 border-amber-500/20">
-              <Zap className="h-2.5 w-2.5" />
-              Hot Reload
-            </Badge>
-          )}
+          <div className="flex items-center gap-2">
+            {schema?.requires_restart === false && (
+              <Badge variant="secondary" className="gap-1 text-[10px] text-amber-400 border-amber-500/20">
+                <Zap className="h-2.5 w-2.5" />
+                Hot Reload
+              </Badge>
+            )}
+            {isEditing ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={cancelEdit}
+                  disabled={saving}
+                  className="h-7 gap-1 px-2 text-[11px]"
+                >
+                  <X className="h-3 w-3" />
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => void saveSection()}
+                  disabled={saving}
+                  className="h-7 gap-1 px-2 text-[11px]"
+                >
+                  {saving ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Save className="h-3 w-3" />
+                  )}
+                  {saving ? 'Saving…' : 'Save'}
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={startEdit}
+                className="h-7 gap-1 px-2 text-[11px]"
+              >
+                <Edit2 className="h-3 w-3" />
+                Edit
+              </Button>
+            )}
+          </div>
         </div>
       </CardHeader>
       <CardContent>
@@ -111,8 +248,18 @@ function ConfigSectionCard({
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <FieldValueDisplay value={value} sensitive={isSensitive} />
-                  {fieldDef?.description && (
+                  {isEditing ? (
+                    <FieldInput
+                      fieldKey={key}
+                      value={editValues[key] ?? ''}
+                      schemaType={fieldDef?.type}
+                      sensitive={isSensitive}
+                      onChange={(v) => setEditValues((prev) => ({ ...prev, [key]: v }))}
+                    />
+                  ) : (
+                    <FieldValueDisplay value={value} sensitive={isSensitive} />
+                  )}
+                  {fieldDef?.description && !isEditing && (
                     <p className="mt-1 text-[11px] text-muted-foreground/50 leading-tight">
                       {fieldDef.description}
                     </p>
@@ -146,7 +293,7 @@ export default function ConfigPage() {
   const [viewMode, setViewMode] = useState<'structured' | 'raw'>('structured');
   const [editedRaw, setEditedRaw] = useState('');
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const [c, s] = await Promise.all([
@@ -162,11 +309,11 @@ export default function ConfigPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [load]);
 
   const validate = async () => {
     setValidating(true);
@@ -428,6 +575,7 @@ export default function ConfigPage() {
                     sectionName={sectionName}
                     sectionData={sectionData}
                     schema={sectionSchema}
+                    onSaved={() => void load()}
                   />
                 );
               })}
