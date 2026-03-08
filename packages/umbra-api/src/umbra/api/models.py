@@ -151,6 +151,22 @@ class FullConfigSchemaResponse(BaseModel):
     sections: dict[str, ConfigSectionSchema] = {}
 
 
+class ConfigSectionUpdateRequest(BaseModel):
+    """Partial update for one config section — only provided keys are changed."""
+
+    data: dict[str, Any]
+
+
+class ConfigSectionResponse(BaseModel):
+    """One config section: current values + field schema for UI form rendering."""
+
+    section: str
+    data: dict[str, Any]
+    schema_: ConfigSectionSchema = ConfigSectionSchema(section="")
+
+    model_config = {"populate_by_name": True}
+
+
 class ErrorResponse(BaseModel):
     error: str
     message: str

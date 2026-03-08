@@ -12,6 +12,8 @@ Endpoints:
     POST /api/v1/config/validate               — validate umbra.toml on disk
     POST /api/v1/config/reload                 — hot-reload config (log level, API key, etc.)
     GET  /api/v1/config/schema                 — config section schemas for form UI
+    GET  /api/v1/config/section/{section}      — values + schema for one config section
+    PUT  /api/v1/config/section/{section}      — partial update one config section
     GET  /api/v1/keys/public                   — server public key
     GET  /api/v1/logs                          — recent log entries (ring buffer)
     GET  /api/v1/stats                         — detailed stats
@@ -58,7 +60,9 @@ from umbra.common.version import get_version
 from .models import (
     ConfigFieldSchema,
     ConfigResponse,
+    ConfigSectionResponse,
     ConfigSectionSchema,
+    ConfigSectionUpdateRequest,
     ConfigUpdateRequest,
     FullConfigSchemaResponse,
     KeyInfoResponse,
@@ -121,6 +125,54 @@ class _StdlibLogHandler(_stdlib_logging.Handler):
         _log_buffer.append(entry)
         if len(_log_buffer) > _MAX_LOGS:
             del _log_buffer[0]
+
+
+# ── Config section schema helpers (module-level so endpoints can share them) ──
+
+# Qualified field names that support hot-reload without a daemon restart.
+_CONFIG_HOT_RELOAD: frozenset[str] = frozenset(
+    {"general.log.level", "api.api_key", "api.cors_origins", "server.allowed_keys_dir"}
+)
+# Token substrings that flag a field as sensitive (masked in the UI).
+_CONFIG_SENSITIVE: frozenset[str] = frozenset(
+    {"password", "api_key", "token", "secret", "cookie"}
+)
+
+
+def _build_section_schema(
+    section_name: str,
+    model_cls: type[Any],
+    title: str,
+    description: str = "",
+) -> ConfigSectionSchema:
+    """Build a ``ConfigSectionSchema`` from a Pydantic model class."""
+    raw = model_cls.model_json_schema()
+    props: dict[str, Any] = raw.get("properties", {})
+    required_list: list[str] = raw.get("required", [])
+    fields: dict[str, Any] = {}
+    for fname, fdef in props.items():
+        ftype: str = fdef.get("type", "")
+        if not ftype and "anyOf" in fdef:
+            non_null = [x.get("type", "") for x in fdef["anyOf"] if x.get("type") != "null"]
+            ftype = non_null[0] if non_null else "string"
+        qualified = f"{section_name}.{fname}"
+        fields[fname] = ConfigFieldSchema(
+            type=str(ftype) if ftype else "string",
+            title=str(fdef.get("title", fname.replace("_", " ").title())),
+            description=str(fdef.get("description", "")),
+            default=fdef.get("default"),
+            enum=fdef.get("enum"),
+            required=fname in required_list,
+            hot_reload=qualified in _CONFIG_HOT_RELOAD,
+            sensitive=any(tok in fname.lower() for tok in _CONFIG_SENSITIVE),
+        )
+    return ConfigSectionSchema(
+        section=section_name,
+        title=title,
+        description=description,
+        fields=fields,
+        requires_restart=not all(f.hot_reload for f in fields.values()),
+    )
 
 
 def create_app(
@@ -348,8 +400,20 @@ def create_app(
     # ── Config ────────────────────────────────────────────────────────────────
 
     def _find_config_path() -> str | None:
-        """Return path to the first existing umbra.toml, or None."""
+        """Return path to the active config file, or None.
+
+        Prefers the path tracked by ConfigManager (the file that was actually
+        loaded via --config), then falls back to the standard search locations.
+        """
         from pathlib import Path
+
+        from umbra.common.config import get_config_manager
+        from umbra.common.errors import ConfigError
+
+        try:
+            return str(get_config_manager().path)
+        except ConfigError:
+            pass
 
         candidates = ["umbra.toml", str(Path.home() / ".config/umbra/umbra.toml")]
         for candidate in candidates:
@@ -528,72 +592,32 @@ def create_app(
             ServerConfig as _ServerConfig,
         )
 
-        # Qualified field names (section.field) that support hot-reload.
-        _HOT_RELOAD = frozenset(
-            {"general.log.level", "api.api_key", "api.cors_origins", "server.allowed_keys_dir"}
-        )
-        _SENSITIVE = frozenset({"password", "api_key", "token", "secret", "cookie"})
-
-        def _build_section(
-            section_name: str,
-            model_cls: type[Any],
-            title: str,
-            description: str,
-        ) -> ConfigSectionSchema:
-            raw = model_cls.model_json_schema()
-            props: dict[str, Any] = raw.get("properties", {})
-            required_list: list[str] = raw.get("required", [])
-            fields: dict[str, ConfigFieldSchema] = {}
-            for fname, fdef in props.items():
-                ftype: str = fdef.get("type", "")
-                if not ftype and "anyOf" in fdef:
-                    non_null = [x.get("type", "") for x in fdef["anyOf"] if x.get("type") != "null"]
-                    ftype = non_null[0] if non_null else "string"
-                qualified = f"{section_name}.{fname}"
-                fields[fname] = ConfigFieldSchema(
-                    type=str(ftype) if ftype else "string",
-                    title=str(fdef.get("title", fname.replace("_", " ").title())),
-                    description=str(fdef.get("description", "")),
-                    default=fdef.get("default"),
-                    enum=fdef.get("enum"),
-                    required=fname in required_list,
-                    hot_reload=qualified in _HOT_RELOAD,
-                    sensitive=any(tok in fname.lower() for tok in _SENSITIVE),
-                )
-            return ConfigSectionSchema(
-                section=section_name,
-                title=title,
-                description=description,
-                fields=fields,
-                requires_restart=not all(f.hot_reload for f in fields.values()),
-            )
-
         sections: dict[str, ConfigSectionSchema] = {
-            "general": _build_section(
+            "general": _build_section_schema(
                 "general",
                 _GeneralConfig,
                 "General",
                 "Core daemon settings (mode, private key, logging).",
             ),
-            "client": _build_section(
+            "client": _build_section_schema(
                 "client",
                 _ClientConfig,
                 "Client",
                 "Client-mode settings (SOCKS5 proxy, reconnect strategy, server key).",
             ),
-            "server": _build_section(
+            "server": _build_section_schema(
                 "server",
                 _ServerConfig,
                 "Server",
                 "Server-mode settings (listen address, allowed keys, session limits).",
             ),
-            "api": _build_section(
+            "api": _build_section_schema(
                 "api",
                 _ApiConfig,
                 "API",
                 "REST API settings (listen address, API key, CORS origins).",
             ),
-            "metrics": _build_section(
+            "metrics": _build_section_schema(
                 "metrics",
                 _MetricsConfig,
                 "Metrics",
@@ -601,6 +625,125 @@ def create_app(
             ),
         }
         return FullConfigSchemaResponse(sections=sections)
+
+    @app.get(
+        "/api/v1/config/section/{section}",
+        response_model=ConfigSectionResponse,
+        tags=["config"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def get_config_section(section: str) -> ConfigSectionResponse:
+        """Return current values and field schema for one config section."""
+        section_model = getattr(cfg, section, None)
+        if section_model is None:
+            raise HTTPException(status_code=404, detail=f"Unknown section: {section!r}")
+
+        from umbra.common.config import (
+            ApiConfig as _ApiCfg,
+        )
+        from umbra.common.config import (
+            ClientConfig as _ClientCfg,
+        )
+        from umbra.common.config import (
+            GeneralConfig as _GeneralCfg,
+        )
+        from umbra.common.config import (
+            MetricsConfig as _MetricsCfg,
+        )
+        from umbra.common.config import (
+            ServerConfig as _ServerCfg,
+        )
+
+        _SECTION_META: dict[str, tuple[type[Any], str, str]] = {
+            "general": (_GeneralCfg, "General", "Core daemon settings (mode, private key, logging)."),  # noqa: E501
+            "client": (_ClientCfg, "Client", "Client-mode settings (SOCKS5 proxy, reconnect strategy, server key)."),  # noqa: E501
+            "server": (_ServerCfg, "Server", "Server-mode settings (listen address, allowed keys, session limits)."),  # noqa: E501
+            "api": (_ApiCfg, "API", "REST API settings (listen address, API key, CORS origins)."),
+            "metrics": (_MetricsCfg, "Metrics", "Prometheus metrics export settings."),
+        }
+        section_data = section_model.model_dump() if hasattr(section_model, "model_dump") else {}
+        meta = _SECTION_META.get(section, (type(section_model), section.capitalize(), ""))
+        return ConfigSectionResponse(
+            section=section,
+            data=section_data,
+            schema_=_build_section_schema(section, meta[0], meta[1], meta[2]),
+        )
+
+    @app.put(
+        "/api/v1/config/section/{section}",
+        response_model=OkResponse,
+        tags=["config"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def update_config_section(
+        section: str,
+        body: ConfigSectionUpdateRequest,
+    ) -> OkResponse:
+        """Persist a partial update to one config section.
+
+        Applies hot-reloadable fields (log level, API key, CORS, allowed_keys_dir)
+        immediately; all other changes are written to the config file but require
+        a daemon restart to take effect.
+        """
+        if getattr(cfg, section, None) is None:
+            raise HTTPException(status_code=404, detail=f"Unknown section: {section!r}")
+
+        if not body.data:
+            raise HTTPException(status_code=422, detail="data must not be empty")
+
+        from umbra.common.config import get_config_manager
+        from umbra.common.errors import ConfigError
+
+        config_path = _find_config_path() or "umbra.toml"
+        try:
+            mgr = get_config_manager()
+            mgr.update(section, body.data)
+            config_path = str(mgr.path)
+        except ConfigError:
+            from pathlib import Path
+            import tomllib
+
+            import tomli_w
+
+            from umbra.common.config import _deep_merge
+
+            p = Path(config_path)
+            try:
+                with p.open("rb") as f:
+                    raw = tomllib.load(f)
+            except Exception:
+                raw = {}
+            raw.setdefault(section, {})
+            raw[section] = _deep_merge(raw[section], body.data)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(tomli_w.dumps(raw).encode())
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid config: {exc}") from exc
+
+        # Apply hot-reloadable fields live.
+        _HOT_RELOAD_FIELDS = {
+            "general": ["log"],
+            "api": ["api_key", "cors_origins"],
+            "server": ["allowed_keys_dir"],
+        }
+        reloaded: list[str] = []
+        for key in _HOT_RELOAD_FIELDS.get(section, []):
+            if key in body.data:
+                section_model = getattr(cfg, section, None)
+                if section_model is not None and hasattr(section_model, key):
+                    setattr(section_model, key, body.data[key])
+                    reloaded.append(f"{section}.{key}")
+
+        if reloaded:
+            await _broadcast("config_reloaded", {"fields": reloaded})
+
+        log.info("api.config_section_updated", section=section, fields=list(body.data.keys()))
+        msg = f"Section '{section}' updated in {config_path}."
+        if reloaded:
+            msg += f" Applied live: {', '.join(reloaded)}."
+        else:
+            msg += " Restart the daemon to apply."
+        return OkResponse(message=msg)
 
     # ── Keys ──────────────────────────────────────────────────────────────────
 
@@ -733,11 +876,17 @@ def create_app(
 
     def _modify_transport_config(name: str, updates: dict[str, Any]) -> str:
         """Apply *updates* to transport section in the config file and return path."""
-        from umbra.common.config import update_transport_in_toml
+        from umbra.common.config import get_config_manager, update_transport_in_toml
+        from umbra.common.errors import ConfigError
 
-        config_path = _find_config_path() or "umbra.toml"
-        update_transport_in_toml(config_path, name, updates)
-        return config_path
+        try:
+            mgr = get_config_manager()
+            mgr.update_transport(name, updates)
+            return str(mgr.path)
+        except ConfigError:
+            config_path = _find_config_path() or "umbra.toml"
+            update_transport_in_toml(config_path, name, updates)
+            return config_path
 
     @app.get(
         "/api/v1/transports",
