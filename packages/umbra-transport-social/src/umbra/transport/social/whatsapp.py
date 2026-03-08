@@ -31,6 +31,7 @@ import anyio
 import anyio.abc
 from anyio.streams.buffered import BufferedByteReceiveStream
 
+from umbra.common.config import WhatsAppConfig
 from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -58,6 +59,8 @@ class WhatsAppTransport(BaseTransport):
 
     See docs/ARCHITECTURE.md §10 for the full WhatsApp bridge design.
     """
+
+    config_model = WhatsAppConfig
 
     def __init__(
         self,

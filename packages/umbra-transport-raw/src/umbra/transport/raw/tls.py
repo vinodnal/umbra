@@ -17,6 +17,7 @@ import ssl
 import anyio
 import anyio.abc
 
+from umbra.common.config import RawTlsConfig
 from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -35,6 +36,8 @@ class TlsTransport(BaseTransport):
     This is the recommended baseline transport for Umbra. TLS blends in with
     normal HTTPS traffic; SNI spoofing allows domain fronting through CDNs.
     """
+
+    config_model = RawTlsConfig
 
     def __init__(self) -> None:
         super().__init__(_TRANSPORT_ID)

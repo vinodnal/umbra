@@ -37,6 +37,7 @@ from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
 from umbra.core.transport import BaseTransport
+from umbra.transport.webrtc.config import WebRTCConfig
 
 log = get_logger(__name__)
 _TRANSPORT_ID = TransportId("webrtc")
@@ -77,6 +78,8 @@ class WebRTCTransport(BaseTransport):
         channel_name:  RTCDataChannel label (default ``"umbra"``).
         connect_timeout: Seconds to wait for the data channel to open.
     """
+
+    config_model = WebRTCConfig
 
     def __init__(
         self,

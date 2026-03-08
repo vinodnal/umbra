@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 import anyio
 import anyio.abc
 
+from umbra.common.config import RawTcpConfig
 from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -33,6 +34,8 @@ class TcpTransport(BaseTransport):
     Implements the ``Transport`` protocol over a plain TCP connection.
     Suitable for local development, intranet, or when wrapped by a VPN.
     """
+
+    config_model = RawTcpConfig
 
     def __init__(self) -> None:
         super().__init__(_TRANSPORT_ID)

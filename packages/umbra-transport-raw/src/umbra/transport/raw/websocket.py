@@ -17,6 +17,7 @@ import contextlib
 import websockets.asyncio.client as ws_client
 import websockets.exceptions
 
+from umbra.common.config import RawWsConfig
 from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -34,6 +35,8 @@ class WebSocketTransport(BaseTransport):
     WebSocket traffic is indistinguishable from normal browser traffic to a
     DPI firewall, especially when using wss:// with a valid SNI hostname.
     """
+
+    config_model = RawWsConfig
 
     def __init__(self) -> None:
         super().__init__(_TRANSPORT_ID)
