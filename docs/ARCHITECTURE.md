@@ -736,6 +736,11 @@ $ umbra status
 | `DELETE` | `/api/v1/sessions/{id}` | Terminate a session |
 | `GET` | `/api/v1/config` | Current effective configuration |
 | `PUT` | `/api/v1/config` | Update configuration (hot-reload) |
+| `POST` | `/api/v1/config/reload` | Hot-reload log level, API key, CORS origins |
+| `POST` | `/api/v1/config/validate` | Validate `umbra.toml` on disk |
+| `GET` | `/api/v1/config/schema` | JSON schema for all core config sections |
+| `GET` | `/api/v1/config/section/{section}` | Current values + field schema for one section |
+| `PUT` | `/api/v1/config/section/{section}` | Partial-update one config section |
 | `GET` | `/api/v1/logs` | Recent log entries (paginated) |
 | `GET` | `/api/v1/keys` | List authorized public keys |
 | `POST` | `/api/v1/keys` | Add a new authorized key |
@@ -1140,6 +1145,77 @@ Total: Double encryption for most transports. Even DNS tunnel
 ## 12. Configuration System
 
 ### Config File: `umbra.toml`
+
+> **Note:** Log settings now live under `[general.log]`, not as flat keys in `[general]`.
+> Use `level` and `format` sub-keys, not `log_level` / `log_format`.
+
+```toml
+[general.log]
+level = "info"   # trace | debug | info | warn | error
+format = "console"  # "console" | "json"
+```
+
+### ConfigManager
+
+`umbra.common.config.ConfigManager` is a process-wide singleton that tracks the
+source TOML path and routes all writes back to it. It replaces the earlier
+`load_config_or_default()` + ad-hoc TOML writes.
+
+```
+ConfigManager
+├── path          → absolute Path to the loaded TOML file
+├── load()        → read file; return self  (auto-called by get())
+├── reload()      → re-read from disk; return list of changed dotted paths
+├── save()        → write in-memory config back to path
+├── get()         → return UmbraConfig (auto-loads on first call)
+├── validate()    → (ok: bool, errors: list[str])  — validates on-disk TOML
+├── update(section, updates)
+│     deep-merge *updates* into a core section; saves to disk;
+│     raises ConfigError for unknown sections
+├── update_transport(name, updates)
+│     deep-merge *updates* into transport[name]; saves to disk
+├── section_schema(section)   → raw Pydantic JSON schema dict
+├── transport_schema(name)    → raw Pydantic JSON schema dict
+└── get_transport_config_class(name)
+      discovery order:
+      1. umbra.transport.configs entry points (no heavy deps)
+      2. config_model class attr on the transport class
+      3. hardcoded _TRANSPORT_CONFIG_CLASSES fallback
+```
+
+**Lifecycle:**
+```
+Daemon startup  →  init_config_manager(path)  →  ConfigManager loaded
+                                                        │
+                    get_config_manager()  ──────────────┘  (anywhere in process)
+```
+
+CLI commands that are not running inside a daemon (e.g., `umbra config set`)
+instantiate `ConfigManager` directly and do not use the singleton.
+
+### Transport Config Discovery
+
+Every transport can expose a rich config model by:
+
+1. **Entry-point declaration** in `pyproject.toml`:
+
+```toml
+[project.entry-points."umbra.transport.configs"]
+raw-tcp = "umbra.transport.raw.tcp_config:RawTcpConfig"
+```
+
+2. **`config_model` class attribute** on the transport class:
+
+```python
+class TcpTransport(BaseTransport):
+    config_model = RawTcpConfig
+```
+
+3. **Hardcoded fallback** in `_TRANSPORT_CONFIG_CLASSES` (always available).
+
+This three-tier discovery means third-party transport packages can declare
+rich config schemas without any special registration beyond a `pyproject.toml`
+entry point.
 
 ```toml
 # ═══════════════════════════════════════════════════════════════

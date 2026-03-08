@@ -83,6 +83,8 @@
 | 1.4 | `errors.py` — Exception hierarchy | ✅ | |
 | 1.5 | `utils.py` — Shared utilities (rate limiter, retry, etc.) | ✅ | |
 | 1.6 | Unit tests for all common modules | ✅ | 78 tests pass |
+| 1.7 | `ConfigManager` — load/save/reload/update singleton + transport config discovery | ✅ | `init_config_manager()` / `get_config_manager()` |
+| 1.8 | Tests for `ConfigManager`, `_deep_merge`, `_diff_config`, singleton helpers | ✅ | 37 new tests added |
 
 ---
 
