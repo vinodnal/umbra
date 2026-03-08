@@ -137,9 +137,9 @@ def start(
     """Start the Umbra tunnel (client or server based on config)."""
     import anyio
 
-    from umbra.common.config import load_config_or_default
+    from umbra.common.config import init_config_manager
 
-    cfg = load_config_or_default(config)
+    cfg = init_config_manager(config).get()
     actual_mode = mode or cfg.general.mode
 
     console.print(f"[green]Starting Umbra in {actual_mode!r} mode...[/green]")
@@ -302,6 +302,119 @@ def config_reload(
     except httpx.ConnectError:
         err_console.print(f"Cannot connect to API at {url}.")
         raise typer.Exit(1)  # noqa: B904
+
+
+@config_app.command("get")
+def config_get(
+    field: str = typer.Argument(
+        ...,
+        help="Dotted field path: 'section.key' (e.g. 'general.mode') or bare section name.",
+    ),
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+) -> None:
+    """Print a config field value or an entire section."""
+    import tomli_w
+
+    from umbra.common.config import ConfigManager
+
+    mgr = ConfigManager(config)
+    mgr.load()
+
+    section, _, key = field.partition(".")
+    section_model = getattr(mgr.get(), section, None)
+    if section_model is None:
+        err_console.print(f"Unknown section: {section!r}")
+        raise typer.Exit(1)
+
+    if not key:
+        section_dict = (
+            section_model.model_dump(exclude_none=True)
+            if hasattr(section_model, "model_dump")
+            else {k: v for k, v in dict(section_model).items() if v is not None}
+        )
+        console.print(tomli_w.dumps({section: section_dict}).strip())
+        return
+
+    section_dict = (
+        section_model.model_dump() if hasattr(section_model, "model_dump") else dict(section_model)
+    )
+    if key not in section_dict:
+        err_console.print(f"Unknown field {key!r} in section {section!r}.")
+        raise typer.Exit(1)
+    console.print(repr(section_dict[key]))
+
+
+@config_app.command("set")
+def config_set(
+    field: str = typer.Argument(
+        ..., help="Dotted field path in 'section.key' format (e.g. 'general.mode')."
+    ),
+    value: str = typer.Argument(..., help="New value (JSON-typed: strings, numbers, booleans)."),
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+) -> None:
+    """Set a config field value and save to the config file."""
+    import json
+
+    from umbra.common.config import ConfigManager
+    from umbra.common.errors import ConfigError
+
+    section, _, key = field.partition(".")
+    if not section or not key:
+        err_console.print(
+            f"Field must be 'section.key' format (e.g. 'general.mode'), got: {field!r}"
+        )
+        raise typer.Exit(1)
+
+    try:
+        coerced: Any = json.loads(value)
+    except json.JSONDecodeError:
+        coerced = value  # treat as plain string
+
+    mgr = ConfigManager(config)
+    try:
+        mgr.load()
+        mgr.update(section, {key: coerced})
+        console.print(f"[green]Set {field!r} = {coerced!r} in {config!r}[/green]")
+    except ConfigError as exc:
+        err_console.print(f"Config error: {exc}")
+        raise typer.Exit(1)  # noqa: B904
+    except Exception as exc:
+        err_console.print(f"Error: {exc}")
+        raise typer.Exit(1)  # noqa: B904
+
+
+@config_app.command("edit")
+def config_edit(
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+) -> None:
+    """Open the config file in $EDITOR, then validate on save."""
+    import os
+    from pathlib import Path
+    import subprocess
+
+    from pydantic import ValidationError
+
+    from umbra.common.config import UmbraConfig
+
+    path = Path(config)
+    if not path.exists():
+        err_console.print(
+            f"Config file not found: {config!r}. Run 'umbra config init' to create one."
+        )
+        raise typer.Exit(1)
+
+    editor = os.environ.get(
+        "EDITOR", os.environ.get("VISUAL", "notepad" if os.name == "nt" else "vi")
+    )
+    subprocess.run([editor, str(path.resolve())], check=False)  # noqa: S603
+
+    try:
+        UmbraConfig.from_toml(config)
+        console.print(f"[green]✓ Config {config!r} is valid[/green]")
+    except ValidationError as exc:
+        err_console.print("[yellow]Warning: Config has validation errors after edit:[/yellow]")
+        for error in exc.errors():
+            err_console.print(f"  {' → '.join(str(x) for x in error['loc'])}: {error['msg']}")
 
 
 # ─── Keys subcommands ──────────────────────────────────────────────────────────
