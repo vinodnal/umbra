@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from click.testing import Result
+    import pytest
 
 runner = CliRunner()
 
@@ -427,3 +428,147 @@ class TestConfigReloadCLI:
         result = invoke("config", "--help")
         assert result.exit_code == 0
         assert "reload" in result.output
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# config get
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigGet:
+    def test_get_section_prints_toml(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("config", "get", "general", "--config", str(cfg))
+        assert result.exit_code == 0, result.output
+        assert "mode" in result.output
+
+    def test_get_field_prints_repr(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text('[general]\nmode = "server"\n', encoding="utf-8")
+        result = invoke("config", "get", "general.mode", "--config", str(cfg))
+        assert result.exit_code == 0, result.output
+        assert "server" in result.output
+
+    def test_get_unknown_section_exits_nonzero(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text("", encoding="utf-8")
+        result = invoke("config", "get", "no_such_section", "--config", str(cfg))
+        assert result.exit_code != 0
+
+    def test_get_unknown_field_exits_nonzero(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text("", encoding="utf-8")
+        result = invoke("config", "get", "general.no_such_field", "--config", str(cfg))
+        assert result.exit_code != 0
+
+    def test_get_missing_file_falls_back_to_defaults(self, tmp_path: Path) -> None:
+        missing = tmp_path / "ghost.toml"
+        result = invoke("config", "get", "general.mode", "--config", str(missing))
+        # ConfigManager returns defaults for missing file — exit 0.
+        assert result.exit_code == 0
+        assert "client" in result.output
+
+    def test_get_registered_in_config_subcommands(self) -> None:
+        result = invoke("config", "--help")
+        assert result.exit_code == 0
+        assert "get" in result.output
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# config set
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigSet:
+    def test_set_string_persists(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text('[general]\nmode = "client"\n', encoding="utf-8")
+        result = invoke("config", "set", "general.mode", "server", "--config", str(cfg))
+        assert result.exit_code == 0, result.output
+        # Verify the file was actually changed.
+        get_result = invoke("config", "get", "general.mode", "--config", str(cfg))
+        assert "server" in get_result.output
+
+    def test_set_integer_coercion(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text("[server]\nmax_sessions = 10\n", encoding="utf-8")
+        result = invoke("config", "set", "server.max_sessions", "99", "--config", str(cfg))
+        assert result.exit_code == 0, result.output
+        get_result = invoke("config", "get", "server.max_sessions", "--config", str(cfg))
+        assert "99" in get_result.output
+
+    def test_set_boolean_coercion(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text("[api]\nenabled = true\n", encoding="utf-8")
+        result = invoke("config", "set", "api.enabled", "false", "--config", str(cfg))
+        assert result.exit_code == 0, result.output
+        get_result = invoke("config", "get", "api.enabled", "--config", str(cfg))
+        assert "False" in get_result.output
+
+    def test_set_missing_dot_separator_exits_nonzero(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text("", encoding="utf-8")
+        result = invoke("config", "set", "nodot", "value", "--config", str(cfg))
+        assert result.exit_code != 0
+
+    def test_set_unknown_section_exits_nonzero(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text("", encoding="utf-8")
+        result = invoke("config", "set", "ghost_section.key", "val", "--config", str(cfg))
+        assert result.exit_code != 0
+
+    def test_set_invalid_mode_value_exits_nonzero(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text('[general]\nmode = "client"\n', encoding="utf-8")
+        result = invoke(
+            "config", "set", "general.mode", "invalid_mode_xyz", "--config", str(cfg)
+        )
+        assert result.exit_code != 0
+
+    def test_set_registered_in_config_subcommands(self) -> None:
+        result = invoke("config", "--help")
+        assert result.exit_code == 0
+        assert "set" in result.output
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# config edit
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigEdit:
+    def test_edit_missing_file_exits_nonzero(self, tmp_path: Path) -> None:
+        missing = tmp_path / "no_file.toml"
+        result = invoke("config", "edit", "--config", str(missing))
+        assert result.exit_code != 0
+        assert "not found" in result.output.lower() or "does not exist" in result.output.lower()
+
+    def test_edit_registered_in_config_subcommands(self) -> None:
+        result = invoke("config", "--help")
+        assert result.exit_code == 0
+        assert "edit" in result.output
+
+    def test_edit_help_is_accessible(self) -> None:
+        result = invoke("config", "edit", "--help")
+        assert result.exit_code == 0
+
+    def test_edit_valid_file_invokes_editor_and_validates(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cfg = tmp_path / "umbra.toml"
+        cfg.write_text('[general]\nmode = "client"\n', encoding="utf-8")
+        # Patch subprocess.run to a no-op so no real editor is opened.
+        import subprocess
+
+        calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0)
+
+        monkeypatch.setattr(subprocess, "run", fake_run)
+        monkeypatch.setenv("EDITOR", "fake-editor")
+        result = invoke("config", "edit", "--config", str(cfg))
+        assert result.exit_code == 0
+        assert any("fake-editor" in str(c) for c in calls)

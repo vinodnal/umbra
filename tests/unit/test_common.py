@@ -535,3 +535,258 @@ class TestAdditionalTypes:
         assert TransportStrategy.FAILOVER == "failover"
         assert TransportStrategy.ROUND_ROBIN == "round-robin"
         assert TransportStrategy.LOWEST_LATENCY == "lowest-latency"
+
+
+# ─── ConfigManager ─────────────────────────────────────────────────────────────
+
+
+class TestDeepMerge:
+    def test_shallow_merge(self) -> None:
+        from umbra.common.config import _deep_merge
+
+        result = _deep_merge({"a": 1, "b": 2}, {"b": 3, "c": 4})
+        assert result == {"a": 1, "b": 3, "c": 4}
+
+    def test_nested_merge(self) -> None:
+        from umbra.common.config import _deep_merge
+
+        base = {"log": {"level": "info", "format": "console"}}
+        updates = {"log": {"level": "debug"}}
+        result = _deep_merge(base, updates)
+        assert result == {"log": {"level": "debug", "format": "console"}}
+
+    def test_non_dict_value_overwrites(self) -> None:
+        from umbra.common.config import _deep_merge
+
+        result = _deep_merge({"key": {"nested": 1}}, {"key": "flat"})
+        assert result == {"key": "flat"}
+
+    def test_base_unchanged(self) -> None:
+        from umbra.common.config import _deep_merge
+
+        base = {"a": 1}
+        _deep_merge(base, {"a": 2})
+        assert base == {"a": 1}  # original must not be mutated
+
+
+class TestDiffConfig:
+    def test_no_changes(self) -> None:
+        from umbra.common.config import _diff_config
+
+        assert _diff_config({"a": 1}, {"a": 1}) == []
+
+    def test_simple_change(self) -> None:
+        from umbra.common.config import _diff_config
+
+        changed = _diff_config({"a": 1, "b": 2}, {"a": 1, "b": 3})
+        assert changed == ["b"]
+
+    def test_nested_change(self) -> None:
+        from umbra.common.config import _diff_config
+
+        changed = _diff_config({"log": {"level": "info"}}, {"log": {"level": "debug"}})
+        assert "log.level" in changed
+
+    def test_added_key_detected(self) -> None:
+        from umbra.common.config import _diff_config
+
+        changed = _diff_config({}, {"new_key": "x"})
+        assert "new_key" in changed
+
+    def test_removed_key_detected(self) -> None:
+        from umbra.common.config import _diff_config
+
+        changed = _diff_config({"old_key": "x"}, {})
+        assert "old_key" in changed
+
+
+class TestConfigManager:
+    def test_load_nonexistent_returns_defaults(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        mgr = ConfigManager(tmp_path / "no_such_file.toml")  # type: ignore[operator]
+        cfg = mgr.get()
+        assert cfg.general.mode == "client"
+
+    def test_load_valid_toml(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[general]\nmode = "server"\n')
+        mgr = ConfigManager(p)
+        cfg = mgr.get()
+        assert cfg.general.mode == "server"
+
+    def test_get_auto_loads_on_first_call(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[server]\nmax_sessions = 42\n')
+        mgr = ConfigManager(p)
+        # Don't call load() explicitly — get() should auto-load.
+        assert mgr.get().server.max_sessions == 42
+
+    def test_path_property(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "custom.toml"  # type: ignore[operator]
+        mgr = ConfigManager(p)
+        assert mgr.path == p.resolve()  # type: ignore[operator]
+
+    def test_save_roundtrip(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[server]\nmax_sessions = 25\n')
+        mgr = ConfigManager(p)
+        mgr.load()
+        mgr.save()
+        # Re-load from disk; value must survive the round-trip.
+        mgr2 = ConfigManager(p)
+        assert mgr2.get().server.max_sessions == 25
+
+    def test_update_known_section(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[server]\nmax_sessions = 10\n')
+        mgr = ConfigManager(p)
+        mgr.update("server", {"max_sessions": 99})
+        # Value must be written back to disk.
+        mgr2 = ConfigManager(p)
+        assert mgr2.get().server.max_sessions == 99
+
+    def test_update_unknown_section_raises(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+        from umbra.common.errors import ConfigError
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"")
+        mgr = ConfigManager(p)
+        with pytest.raises(ConfigError, match="Unknown config section"):
+            mgr.update("no_such_section", {"key": "val"})
+
+    def test_update_validates_data(self, tmp_path: pytest.TempPathFactory) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"")
+        mgr = ConfigManager(p)
+        with pytest.raises(ValidationError):
+            mgr.update("general", {"mode": "invalid_mode_xyz"})
+
+    def test_reload_detects_changes(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[server]\nmax_sessions = 10\n')
+        mgr = ConfigManager(p)
+        mgr.load()
+        # Overwrite file with new value.
+        p.write_bytes(b'[server]\nmax_sessions = 50\n')
+        changed = mgr.reload()
+        assert any("max_sessions" in c for c in changed)
+        assert mgr.get().server.max_sessions == 50
+
+    def test_reload_returns_empty_list_when_no_change(
+        self, tmp_path: pytest.TempPathFactory
+    ) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[server]\nmax_sessions = 10\n')
+        mgr = ConfigManager(p)
+        mgr.load()
+        # Reload without modifying the file.
+        changed = mgr.reload()
+        assert changed == []
+
+    def test_validate_ok(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[general]\nmode = "client"\n')
+        mgr = ConfigManager(p)
+        ok, errors = mgr.validate()
+        assert ok is True
+        assert errors == []
+
+    def test_validate_missing_file(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        mgr = ConfigManager(tmp_path / "ghost.toml")  # type: ignore[operator]
+        ok, errors = mgr.validate()
+        assert ok is False
+        assert len(errors) > 0
+
+    def test_validate_invalid_values(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[general]\nmode = "bad_mode"\n')
+        mgr = ConfigManager(p)
+        ok, errors = mgr.validate()
+        assert ok is False
+        assert any("mode" in e for e in errors)
+
+    def test_section_schema_general(self) -> None:
+        from umbra.common.config import ConfigManager
+
+        mgr = ConfigManager("umbra.toml")
+        schema = mgr.section_schema("general")
+        assert "properties" in schema
+        assert "mode" in schema["properties"]
+
+    def test_section_schema_unknown_returns_empty(self) -> None:
+        from umbra.common.config import ConfigManager
+
+        mgr = ConfigManager("umbra.toml")
+        schema = mgr.section_schema("not_a_real_section")
+        assert schema == {}
+
+    def test_update_transport_creates_entry(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"")
+        mgr = ConfigManager(p)
+        mgr.update_transport("raw-tcp", {"enabled": False})
+        mgr2 = ConfigManager(p)
+        tcp_cfg = mgr2.get().get_transport_config("raw-tcp")
+        assert tcp_cfg.enabled is False
+
+
+class TestInitGetConfigManager:
+    def test_get_before_init_raises(self) -> None:
+        import umbra.common.config as _cfg_mod
+
+        # Force the singleton to None temporarily.
+        original = _cfg_mod._manager
+        _cfg_mod._manager = None
+        try:
+            from umbra.common.errors import ConfigError
+
+            with pytest.raises(ConfigError, match="not initialized"):
+                _cfg_mod.get_config_manager()
+        finally:
+            _cfg_mod._manager = original
+
+    def test_init_and_get_returns_same_instance(
+        self, tmp_path: pytest.TempPathFactory
+    ) -> None:
+        from umbra.common.config import get_config_manager, init_config_manager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"")
+        mgr = init_config_manager(p)
+        assert get_config_manager() is mgr
+
+    def test_init_loads_config(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import init_config_manager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[server]\nmax_sessions = 77\n')
+        mgr = init_config_manager(p)
+        assert mgr.get().server.max_sessions == 77

@@ -699,3 +699,130 @@ class TestConfigSchemaEndpoint:
     def test_schema_requires_get(self, client: TestClient) -> None:
         resp = client.delete("/api/v1/config/schema")
         assert resp.status_code == 405
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Config section GET / PUT endpoints
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigSectionEndpoint:
+    def test_get_known_section_returns_200(self, client: TestClient) -> None:
+        for section in ("general", "client", "server", "api", "metrics"):
+            resp = client.get(f"/api/v1/config/section/{section}")
+            assert resp.status_code == 200, f"Expected 200 for section {section!r}"
+
+    def test_get_unknown_section_returns_404(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/no_such_section_xyz")
+        assert resp.status_code == 404
+
+    def test_get_section_response_has_data_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/general")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "data" in body
+        assert isinstance(body["data"], dict)
+
+    def test_get_section_response_has_schema_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/general")
+        body = resp.json()
+        # The field is serialised as "schema_" (trailing underscore — Pydantic escape).
+        assert "schema_" in body
+
+    def test_get_section_schema_has_fields(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/general")
+        schema = resp.json()["schema_"]
+        assert "fields" in schema
+        assert isinstance(schema["fields"], dict)
+        assert len(schema["fields"]) > 0, "schema_.fields must not be empty"
+
+    def test_get_section_general_data_has_mode(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/general")
+        data = resp.json()["data"]
+        assert "mode" in data
+        assert data["mode"] == "client"
+
+    def test_get_section_api_schema_marks_api_key_sensitive(
+        self, client: TestClient
+    ) -> None:
+        resp = client.get("/api/v1/config/section/api")
+        assert resp.status_code == 200
+        fields = resp.json()["schema_"]["fields"]
+        if "api_key" in fields:
+            assert fields["api_key"]["sensitive"] is True
+
+    def test_get_section_api_schema_cors_origins_hot_reload(
+        self, client: TestClient
+    ) -> None:
+        resp = client.get("/api/v1/config/section/api")
+        fields = resp.json()["schema_"]["fields"]
+        if "cors_origins" in fields:
+            assert fields["cors_origins"]["hot_reload"] is True
+
+    def test_put_known_section_returns_200(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/server",
+            json={"data": {"max_sessions": 50}},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["ok"] is True
+        assert "message" in body
+
+    def test_put_unknown_section_returns_404(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/unknown_section_xzy",
+            json={"data": {"key": "value"}},
+        )
+        assert resp.status_code == 404
+
+    def test_put_empty_data_returns_422(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/general",
+            json={"data": {}},
+        )
+        assert resp.status_code == 422
+
+    def test_put_missing_data_key_returns_422(self, client: TestClient) -> None:
+        # Body missing the "data" key entirely — FastAPI should reject with 422.
+        resp = client.put("/api/v1/config/section/general", json={})
+        assert resp.status_code == 422
+
+    def test_put_section_message_mentions_section_name(
+        self, client: TestClient
+    ) -> None:
+        resp = client.put(
+            "/api/v1/config/section/api",
+            json={"data": {"enabled": True}},
+        )
+        assert resp.status_code == 200
+        msg = resp.json()["message"]
+        assert "api" in msg
+
+    def test_put_section_uses_config_manager_when_initialized(
+        self, tmp_path: pytest.TempPathFactory
+    ) -> None:
+        """When ConfigManager is initialized, PUT must write to the tracked path."""
+        import os
+
+        from umbra.common.config import UmbraConfig, init_config_manager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        UmbraConfig.default().save_to_toml(p)
+        init_config_manager(p)
+        try:
+            app = create_app(config=UmbraConfig.default(), daemon=None)
+            c = TestClient(app)
+            resp = c.put(
+                "/api/v1/config/section/server",
+                json={"data": {"max_sessions": 77}},
+            )
+            assert resp.status_code == 200
+            # The config file must have been written.
+            assert p.exists()  # type: ignore[operator]
+        finally:
+            # Reset global singleton so other tests are not affected.
+            import umbra.common.config as _cfg_mod
+
+            _cfg_mod._manager = None
+            os.chdir(os.getcwd())  # no-op to satisfy linter
