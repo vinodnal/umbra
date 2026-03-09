@@ -448,19 +448,12 @@ class UmbraConfig(BaseModel):
     @classmethod
     def from_toml(cls, path: str | Path = "umbra.toml") -> UmbraConfig:
         """Load config from a TOML file, with env var overrides applied."""
-        path = Path(path)
-        if not path.exists():
+        p = Path(path)
+        if not p.exists():
             from .errors import ConfigNotFoundError
 
-            raise ConfigNotFoundError(str(path))
-
-        with open(path, "rb") as f:
-            data = tomllib.load(f)
-
-        # Apply environment variable overrides
-        data = _apply_env_overrides(data)
-
-        return cls.model_validate(data)
+            raise ConfigNotFoundError(str(p))
+        return _load_from_toml_with_env(p)
 
     @classmethod
     def default(cls) -> UmbraConfig:
@@ -622,8 +615,41 @@ def update_transport_in_toml(
     p.write_text(tomlkit.dumps(doc), encoding="utf-8")
 
 
+def _load_from_toml_with_env(path: Path) -> UmbraConfig:
+    """Load a TOML file then apply ``UMBRA_*`` env var overrides.
+
+    Uses :class:`umbra.common.settings.UmbraSettings` (pydantic-settings) for
+    proper nested-key support via double-underscore delimiter::
+
+        UMBRA_GENERAL__MODE=server
+        UMBRA_GENERAL__LOG__LEVEL=debug   # nested key — works correctly
+        UMBRA_API__API_KEY=my-secret-key
+
+    This replaces the deprecated :func:`_apply_env_overrides`.
+    """
+    with open(path, "rb") as f:
+        raw = tomllib.load(f)
+    from .settings import UmbraSettings  # lazy import to avoid circular dep
+
+    settings = UmbraSettings(**raw)
+    return UmbraConfig(
+        general=settings.general,
+        client=settings.client,
+        server=settings.server,
+        api=settings.api,
+        metrics=settings.metrics,
+        transport=settings.transport,
+    )
+
+
 def _apply_env_overrides(data: dict[str, Any]) -> dict[str, Any]:
-    """Apply UMBRA_<SECTION>_<KEY> environment variables over config dict."""
+    """Apply UMBRA_<SECTION>_<KEY> environment variables over config dict.
+
+    .. deprecated::
+        Use :func:`_load_from_toml_with_env` which supports nested keys via
+        ``UMBRA_<SECTION>__<KEY>`` (double-underscore).  This function only
+        handles flat top-level keys and will be removed in a future release.
+    """
     prefix = "UMBRA_"
     for key, value in os.environ.items():
         if not key.startswith(prefix):
@@ -708,10 +734,7 @@ class ConfigManager:
             self._config = UmbraConfig.default()
             self._loaded = True
             return self
-        with open(self._path, "rb") as f:
-            data = tomllib.load(f)
-        data = _apply_env_overrides(data)
-        self._config = UmbraConfig.model_validate(data)
+        self._config = _load_from_toml_with_env(self._path)
         self._loaded = True
         return self
 

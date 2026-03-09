@@ -1063,3 +1063,121 @@ class TestCrossFieldValidation:
             }
         )
         assert cfg.api.enabled is False
+
+
+class TestEnvOverrides:
+    """UMBRA_<SECTION>__<KEY> env vars override TOML values via UmbraSettings."""
+
+    def _make_toml(self, tmp_path: pytest.TempPathFactory, content: str) -> str:
+        from pathlib import Path
+
+        p = Path(str(tmp_path)) / "umbra.toml"
+        p.write_text(content, encoding="utf-8")
+        return str(p)
+
+    def test_flat_key_override(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UMBRA_GENERAL__MODE=bridge overrides general.mode from TOML."""
+        from umbra.common.config import ConfigManager
+
+        path = self._make_toml(tmp_path, '[general]\nmode = "client"\n')
+        monkeypatch.setenv("UMBRA_GENERAL__MODE", "bridge")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().general.mode == "bridge"
+
+    def test_nested_key_override(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UMBRA_GENERAL__LOG__LEVEL overrides general.log.level (nested key)."""
+        from umbra.common.config import ConfigManager
+        from umbra.common.types import LogLevel
+
+        path = self._make_toml(tmp_path, '[general]\n[general.log]\nlevel = "info"\n')
+        monkeypatch.setenv("UMBRA_GENERAL__LOG__LEVEL", "debug")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().general.log.level == LogLevel.DEBUG
+
+    def test_client_socks_listen_override(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UMBRA_CLIENT__SOCKS_LISTEN overrides client.socks_listen."""
+        from umbra.common.config import ConfigManager
+
+        path = self._make_toml(tmp_path, '[client]\nsocks_listen = "127.0.0.1:1080"\n')
+        monkeypatch.setenv("UMBRA_CLIENT__SOCKS_LISTEN", "0.0.0.0:1080")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().client.socks_listen == "0.0.0.0:1080"
+
+    def test_api_key_override(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UMBRA_API__API_KEY overrides api.api_key."""
+        from umbra.common.config import ConfigManager
+
+        path = self._make_toml(tmp_path, '[api]\napi_key = ""\n')
+        monkeypatch.setenv("UMBRA_API__API_KEY", "my-secret-key")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().api.api_key == "my-secret-key"
+
+    def test_numeric_field_override(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UMBRA_SERVER__MAX_SESSIONS overrides server.max_sessions as integer."""
+        from umbra.common.config import ConfigManager
+
+        path = self._make_toml(tmp_path, "[server]\nmax_sessions = 100\n")
+        monkeypatch.setenv("UMBRA_SERVER__MAX_SESSIONS", "500")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().server.max_sessions == 500
+
+    def test_env_wins_over_toml(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Env var takes precedence over the TOML file value."""
+        from umbra.common.config import ConfigManager
+
+        path = self._make_toml(tmp_path, '[general]\nprivate_key = "keys/umbra.key"\n')
+        monkeypatch.setenv("UMBRA_GENERAL__PRIVATE_KEY", "keys/override.key")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().general.private_key == "keys/override.key"
+
+    def test_umbra_settings_direct(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """UmbraSettings reads env vars over init kwargs."""
+        from umbra.common.settings import UmbraSettings
+
+        monkeypatch.setenv("UMBRA_GENERAL__MODE", "bridge")
+        settings = UmbraSettings(general={"mode": "client"})  # type: ignore[arg-type]
+        assert settings.general.mode == "bridge"
+
+    def test_from_toml_applies_env(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UmbraConfig.from_toml applies env var overrides."""
+        from umbra.common.config import UmbraConfig
+
+        path = self._make_toml(tmp_path, '[general]\nmode = "client"\n')
+        monkeypatch.setenv("UMBRA_GENERAL__MODE", "bridge")
+        cfg = UmbraConfig.from_toml(path)
+        assert cfg.general.mode == "bridge"
+
+    def test_unset_env_uses_toml_value(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When no env var is set, TOML value is used as-is."""
+        from umbra.common.config import ConfigManager
+
+        monkeypatch.delenv("UMBRA_GENERAL__MODE", raising=False)
+        path = self._make_toml(
+            tmp_path,
+            '[general]\nmode = "server"\n[server]\nlisten = "0.0.0.0:9000"\n',
+        )
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().general.mode == "server"

@@ -85,6 +85,11 @@
 | 1.6 | Unit tests for all common modules | ✅ | 78 tests pass |
 | 1.7 | `ConfigManager` — load/save/reload/update singleton + transport config discovery | ✅ | `init_config_manager()` / `get_config_manager()` |
 | 1.8 | Tests for `ConfigManager`, `_deep_merge`, `_diff_config`, singleton helpers | ✅ | 37 new tests added |
+| 1.9 | Config schema: `HostPort`/`RateLimit`/`SocialEncoding` Annotated types + `Literal` fields + `Field(description, ge, le)` on all fields | ✅ | feat/config-manager |
+| 1.10 | Config schema: cross-field `@model_validator` on `UmbraConfig` (server.listen, api_key) | ✅ | feat/config-manager |
+| 1.11 | API: `ConfigFieldSchema` extended with `pattern`/`minimum`/`maximum`; fallback PUT validation | ✅ | feat/config-manager |
+| 1.12 | Tests: `TestConfigSchema`, `TestCrossFieldValidation` (test_common.py) + `TestSchemaEnrichment` (test_api.py) + smoke scaffold | ✅ | feat/config-manager |
+| 1.13 | Settings: `UmbraSettings` (pydantic-settings) replaces `_apply_env_overrides`; nested key support via `UMBRA_<SECTION>__<KEY>` | ✅ | feat/config-manager |
 
 ---
 
