@@ -212,7 +212,7 @@
 | 8.8 | `status` command (via API) | ✅ | Rich table + `version` + `logs` commands |
 | 8.9 | Rich output formatting (tables, colors) | ✅ | Rich panels, tables, status indicators |
 | 8.10 | Unit tests for CLI commands | ✅ | test_cli.py: config/keys/transports/status |
-| 8.11 | `umbra dev` subcommand group | ✅ | setup/up/down/ps/logs/test/lint/typecheck/build/doctor |
+| 8.11 | `umbra dev` subcommand group | ✅ | setup/up/down/ps/logs/test/lint/typecheck/build/doctor + default Python watcher auto-restart for server/client |
 
 ---
 

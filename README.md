@@ -173,6 +173,8 @@ umbra dev build
 
 # Start the full dev stack (background processes)
 umbra dev up
+# Disable file watcher if needed
+umbra dev up --no-watch
 
 # Monitor / inspect
 umbra dev ps
@@ -183,6 +185,11 @@ umbra dev up --follow             # start + follow logs immediately
 # Stop
 umbra dev down
 ```
+
+By default, `umbra dev up` starts `server` and `client` with `--reload`,
+which uses [hupper](https://pypi.org/project/hupper/) to watch Python source
+files and restart each daemon independently on changes. The web dashboard
+process is not affected (Next.js HMR handles live reload there).
 
 ```bash
 # Test, lint, type-check

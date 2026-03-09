@@ -128,23 +128,16 @@ def _print_status(data: dict[str, Any], api_url: str = "") -> None:
 # ─── Start ─────────────────────────────────────────────────────────────────────
 
 
-@app.command()
-def start(
-    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
-    mode: str = typer.Option("", "--mode", "-m", help="Override mode (client/server)."),
-    daemon: bool = typer.Option(False, "--daemon", "-d", help="Run in background (daemon mode)."),
-) -> None:
-    """Start the Umbra tunnel (client or server based on config)."""
+def _run_daemon(config_path: str, mode: str) -> None:
+    """Run the daemon loop. Invoked directly or as a hupper worker entry point."""
     import anyio
 
     from umbra.common.config import init_config_manager
 
-    cfg = init_config_manager(config).get()
-    actual_mode = mode or cfg.general.mode
+    cfg = init_config_manager(config_path).get()
+    console.print(f"[green]Starting Umbra in {mode!r} mode...[/green]")
 
-    console.print(f"[green]Starting Umbra in {actual_mode!r} mode...[/green]")
-
-    if actual_mode == "client":
+    if mode == "client":
         from umbra.client.daemon import ClientDaemon
 
         while True:
@@ -153,7 +146,7 @@ def start(
             if not d._should_restart:
                 break
             console.print("[yellow]Restarting client daemon...[/yellow]")
-    elif actual_mode == "server":
+    elif mode == "server":
         from umbra.server.daemon import ServerDaemon
 
         while True:
@@ -163,8 +156,38 @@ def start(
                 break
             console.print("[yellow]Restarting server daemon...[/yellow]")
     else:
-        err_console.print(f"Unknown mode: {actual_mode!r}")
-        raise typer.Exit(1)
+        err_console.print(f"Unknown mode: {mode!r}")
+        raise SystemExit(1)
+
+
+@app.command()
+def start(
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+    mode: str = typer.Option("", "--mode", "-m", help="Override mode (client/server)."),
+    daemon: bool = typer.Option(False, "--daemon", "-d", help="Run in background (daemon mode)."),
+    reload: bool = typer.Option(
+        False, "--reload", help="Watch source files and auto-restart on changes (dev only)."
+    ),
+) -> None:
+    """Start the Umbra tunnel (client or server based on config)."""
+    from umbra.common.config import init_config_manager
+
+    cfg = init_config_manager(config).get()
+    actual_mode = mode or cfg.general.mode
+
+    if reload:
+        import hupper  # type: ignore[import-untyped]
+
+        console.print(
+            f"[green]Starting Umbra in {actual_mode!r} mode "
+            f"[dim](--reload: watching for changes)[/dim][/green]"
+        )
+        hupper.start_reloader(
+            "umbra.cli.main._run_daemon",
+            worker_kwargs={"config_path": config, "mode": actual_mode},
+        )
+    else:
+        _run_daemon(config, actual_mode)
 
 
 # ─── Stop ──────────────────────────────────────────────────────────────────────

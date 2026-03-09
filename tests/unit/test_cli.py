@@ -521,9 +521,7 @@ class TestConfigSet:
     def test_set_invalid_mode_value_exits_nonzero(self, tmp_path: Path) -> None:
         cfg = tmp_path / "umbra.toml"
         cfg.write_text('[general]\nmode = "client"\n', encoding="utf-8")
-        result = invoke(
-            "config", "set", "general.mode", "invalid_mode_xyz", "--config", str(cfg)
-        )
+        result = invoke("config", "set", "general.mode", "invalid_mode_xyz", "--config", str(cfg))
         assert result.exit_code != 0
 
     def test_set_registered_in_config_subcommands(self) -> None:
@@ -572,3 +570,132 @@ class TestConfigEdit:
         result = invoke("config", "edit", "--config", str(cfg))
         assert result.exit_code == 0
         assert any("fake-editor" in str(c) for c in calls)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# umbra start --reload (hupper integration)
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestReload:
+    def test_run_daemon_called_directly_when_no_reload(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """start() without --reload calls _run_daemon directly (no hupper)."""
+        import importlib
+        import types
+
+        import umbra.common.config as config_mod
+
+        main_cli = importlib.import_module("umbra.cli.main")
+
+        calls: list[tuple[str, str]] = []
+
+        def fake_run_daemon(config_path: str, mode: str) -> None:
+            calls.append((config_path, mode))
+
+        class _FakeCM:
+            def get(self) -> object:
+                return types.SimpleNamespace(general=types.SimpleNamespace(mode="server"))
+
+        monkeypatch.setattr(main_cli, "_run_daemon", fake_run_daemon)
+        monkeypatch.setattr(config_mod, "init_config_manager", lambda path: _FakeCM())
+
+        result = invoke("start", "--config", "umbra.toml")
+        assert result.exit_code == 0
+        assert calls == [("umbra.toml", "server")]
+
+    def test_run_process_called_when_reload(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """start --reload delegates to hupper.start_reloader with the correct dotted path."""
+        import sys
+        import types
+
+        import umbra.common.config as config_mod
+
+        recorded: dict[str, object] = {}
+
+        def fake_start_reloader(worker_path: str, **kwargs: object) -> None:
+            recorded["worker_path"] = worker_path
+            recorded["worker_kwargs"] = kwargs.get("worker_kwargs")
+
+        fake_hupper = types.ModuleType("hupper")
+        fake_hupper.start_reloader = fake_start_reloader  # type: ignore[attr-defined]
+        monkeypatch.setitem(sys.modules, "hupper", fake_hupper)
+
+        class _FakeCM:
+            def get(self) -> object:
+                return types.SimpleNamespace(general=types.SimpleNamespace(mode="server"))
+
+        monkeypatch.setattr(config_mod, "init_config_manager", lambda path: _FakeCM())
+
+        result = invoke("start", "--config", "umbra.toml", "--reload")
+        assert result.exit_code == 0
+        assert recorded["worker_path"] == "umbra.cli.main._run_daemon"
+        kw = recorded["worker_kwargs"]
+        assert isinstance(kw, dict)
+        assert kw["config_path"] == "umbra.toml"
+        assert kw["mode"] == "server"
+
+    def test_start_component_appends_reload_flag(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """_start_component(reload=True) appends --reload to the cmd for server."""
+        import shlex
+
+        from umbra.cli import dev as dev_cli
+
+        captured_cmds: list[list[str]] = []
+
+        class _FakeProc:
+            pid = 5555
+
+        def fake_popen(cmd: object, **kwargs: object) -> _FakeProc:
+            args = shlex.split(cmd) if isinstance(cmd, str) else list(cmd)  # type: ignore[arg-type]
+            captured_cmds.append(args)
+            return _FakeProc()
+
+        monkeypatch.setattr(dev_cli.subprocess, "Popen", fake_popen)
+        (tmp_path / ".umbra-dev-logs").mkdir()
+        state: dict[str, object] = {}
+        dev_cli._start_component(tmp_path, state, "server", reload=True)
+        assert captured_cmds, "Popen should have been called"
+        assert "--reload" in captured_cmds[0]
+
+    def test_dev_up_passes_reload_to_components(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """dev up --watch propagates reload=True to _start_component."""
+        from umbra.cli import dev as dev_cli
+
+        monkeypatch.setattr(dev_cli, "_find_root", lambda: tmp_path)
+        monkeypatch.setattr(dev_cli, "dev_setup", lambda: None)
+        (tmp_path / "keys").mkdir(parents=True)
+        (tmp_path / "keys" / "server.key").write_text("x", encoding="utf-8")
+
+        reload_flags: dict[str, bool] = {}
+
+        def fake_start(
+            root: Path,
+            state: dict[str, object],
+            name: str,
+            *,
+            reload: bool = False,
+        ) -> bool:
+            reload_flags[name] = reload
+            state[name] = {"pid": 1, "log": f".umbra-dev-logs/{name}.log"}
+            dev_cli._save_state(root, state)
+            return True
+
+        monkeypatch.setattr(dev_cli, "_start_component", fake_start)
+
+        result = invoke("dev", "up", "--component", "server", "--watch")
+        assert result.exit_code == 0, result.output
+        assert reload_flags.get("server") is True

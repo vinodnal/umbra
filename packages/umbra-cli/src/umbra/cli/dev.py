@@ -34,22 +34,25 @@ dev_app = typer.Typer(
 # api_port = port of the embedded REST API (None if not applicable).
 _COMPONENTS = {
     "server": {
-        "cmd": ["uv", "run", "umbra", "start", "--config", "config/dev-server.toml"],
+        "cmd": ["uv", "run", "--no-sync", "umbra", "start", "--config", "config/dev-server.toml"],
         "desc": "Tunnel server  (API :8081)",
         "port": 9000,
         "api_port": 8081,
+        "supports_reload": True,
     },
     "client": {
-        "cmd": ["uv", "run", "umbra", "start", "--config", "config/dev-client.toml"],
+        "cmd": ["uv", "run", "--no-sync", "umbra", "start", "--config", "config/dev-client.toml"],
         "desc": "Tunnel client  (SOCKS5 :1080 / HTTP :8080 / API :8082)",
         "port": 1080,
         "api_port": 8082,
+        "supports_reload": True,
     },
     "web": {
         "cmd": ["pnpm", "--filter", "umbra-web", "dev"],
         "desc": "Next.js dashboard  :3000",
         "port": 3000,
         "api_port": None,
+        "supports_reload": False,
     },
 }
 
@@ -93,6 +96,65 @@ def _save_state(root: Path, state: dict[str, Any]) -> None:
     (root / _DEV_STATE_FILE).write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
+def _start_component(root: Path, state: dict[str, Any], name: str, *, reload: bool = False) -> bool:
+    """Start one component, update state, and print status. Returns success."""
+    if name not in _COMPONENTS:
+        err_console.print(f"Unknown component: {name!r}. Choose from: {', '.join(_COMPONENTS)}")
+        return False
+
+    existing = state.get(name, {})
+    if existing and _pid_alive(existing.get("pid", -1)):
+        console.print(f"[yellow]{name:8s}[/yellow]  already running (PID {existing['pid']})")
+        return True
+
+    cfg = _COMPONENTS[name]
+    log_dir = root / _DEV_LOG_DIR
+    log_dir.mkdir(exist_ok=True)
+    log_file = log_dir / f"{name}.log"
+
+    with open(log_file, "w", encoding="utf-8") as lf:
+        lf.write(f"{'=' * 60}\nStarted at {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'=' * 60}\n")
+        is_windows = platform.system() == "Windows"
+        cmd_list = list(cfg["cmd"])  # type: ignore[call-overload]
+        if reload and cfg.get("supports_reload"):
+            cmd_list.append("--reload")
+        cmd_arg: list[str] | str = subprocess.list2cmdline(cmd_list) if is_windows else cmd_list
+        proc = subprocess.Popen(  # noqa: S603
+            cmd_arg,
+            cwd=root,
+            stdout=lf,
+            stderr=lf,
+            shell=is_windows,
+            creationflags=(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if is_windows else 0),
+        )
+
+    state[name] = {"pid": proc.pid, "log": str(log_file.relative_to(root)), "reload": reload}
+    _save_state(root, state)
+    console.print(
+        f"[green]{name:8s}[/green]  started (PID {proc.pid}) "
+        f"-> [dim]{cfg['desc']}[/dim]  log: [cyan].umbra-dev-logs/{name}.log[/cyan]"
+    )
+    return True
+
+
+def _stop_component(root: Path, state: dict[str, Any], name: str) -> None:
+    info = state.get(name)
+    if not info:
+        console.print(f"[dim]{name:8s}  not tracked[/dim]")
+        return
+    pid = info.get("pid", -1)
+    if _pid_alive(pid):
+        _kill_pid(pid)
+        if _pid_alive(pid):
+            err_console.print(f"{name:8s}  WARNING: process still alive after kill (PID {pid})")
+        else:
+            console.print(f"[red]{name:8s}[/red]  stopped (PID {pid})")
+    else:
+        console.print(f"[dim]{name:8s}  was not running (PID {pid})[/dim]")
+    del state[name]
+    _save_state(root, state)
+
+
 def _pid_alive(pid: int) -> bool:
     if sys.platform == "win32":
         import ctypes
@@ -129,7 +191,7 @@ def _kill_pid(pid: int) -> None:
             # CTRL_BREAK_EVENT is delivered to every process in the group
             # (the group was created with CREATE_NEW_PROCESS_GROUP in dev_up).
             # Python's asyncio/anyio event loop translates it to
-            # KeyboardInterrupt → task-group cancellation → daemon.close().
+            # KeyboardInterrupt -> task-group cancellation -> daemon.close().
             import contextlib
 
             with contextlib.suppress(OSError, PermissionError):
@@ -207,27 +269,27 @@ def dev_setup(
     server_key_path = keys_dir / "server.key"
     if server_key_path.exists() and not force:
         server_kp = KeyPair.load(server_key_path)
-        console.print(f"[dim]server key  exists   → {server_key_path.relative_to(root)}[/dim]")
+        console.print(f"[dim]server key  exists   -> {server_key_path.relative_to(root)}[/dim]")
     else:
         server_kp = KeyPair.generate_and_save(server_key_path)
-        console.print(f"[green]server key  created  → {server_key_path.relative_to(root)}[/green]")
+        console.print(f"[green]server key  created  -> {server_key_path.relative_to(root)}[/green]")
     console.print(f"             fingerprint: [cyan]{server_kp.fingerprint}[/cyan]")
 
     # ── Client key ────────────────────────────────────────────────────────────
     client_key_path = keys_dir / "client.key"
     if client_key_path.exists() and not force:
         client_kp = KeyPair.load(client_key_path)
-        console.print(f"[dim]client key  exists   → {client_key_path.relative_to(root)}[/dim]")
+        console.print(f"[dim]client key  exists   -> {client_key_path.relative_to(root)}[/dim]")
     else:
         client_kp = KeyPair.generate_and_save(client_key_path)
-        console.print(f"[green]client key  created  → {client_key_path.relative_to(root)}[/green]")
+        console.print(f"[green]client key  created  -> {client_key_path.relative_to(root)}[/green]")
     console.print(f"             fingerprint: [cyan]{client_kp.fingerprint}[/cyan]")
 
     # ── Register client public key ────────────────────────────────────────────
     client_pub_path = allowed_dir / "client.pub"
     client_pub_b64 = base64.b64encode(client_kp.public).decode()
     client_pub_path.write_text(f"base64:{client_pub_b64}\n", encoding="utf-8")
-    console.print(f"[green]allowed key written  → {client_pub_path.relative_to(root)}[/green]")
+    console.print(f"[green]allowed key written  -> {client_pub_path.relative_to(root)}[/green]")
 
     # ── Patch server_public_key in dev-client.toml ────────────────────────────
     server_pub_b64 = base64.b64encode(server_kp.public).decode()
@@ -384,6 +446,16 @@ def dev_up(
         int,
         typer.Option("--lines", "-n", help="Historical lines per component when --follow is set."),
     ] = 20,
+    watch: Annotated[
+        bool,
+        typer.Option(
+            "--watch/--no-watch",
+            help=(
+                "Watch Python files under packages/**/src/** and auto-restart "
+                "server+client on changes (enabled by default)."
+            ),
+        ),
+    ] = True,
 ) -> None:
     """Start dev stack components as background processes.
 
@@ -402,6 +474,14 @@ def dev_up(
         dev_setup()
         console.print()
 
+    # Sync the venv once before starting any components.  This avoids a
+    # Windows race condition where two concurrent `uv run` invocations both
+    # try to overwrite umbra.exe ("Access is denied" / os error 5).  The
+    # component commands use `--no-sync` so they never trigger a reinstall.
+    console.print("[dim]Syncing venv...[/dim]", end=" ")
+    _run(["uv", "sync"], cwd=root, check=False)
+    console.print("[dim]done[/dim]")
+
     state = _load_state(root)
 
     components_to_start = (
@@ -415,41 +495,7 @@ def dev_up(
             err_console.print(f"Unknown component: {name!r}. Choose from: {', '.join(_COMPONENTS)}")
             raise typer.Exit(1)
 
-        # Check if already running
-        existing = state.get(name, {})
-        if existing and _pid_alive(existing.get("pid", -1)):
-            console.print(f"[yellow]{name:8s}[/yellow]  already running (PID {existing['pid']})")
-            continue
-
-        cfg = _COMPONENTS[name]
-        log_file = log_dir / f"{name}.log"
-
-        with open(log_file, "w", encoding="utf-8") as lf:
-            lf.write(f"{'=' * 60}\nStarted at {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'=' * 60}\n")
-            # On Windows use shell=True so .cmd wrappers (pnpm, etc.) resolve.
-            # shell=True requires a string argument on Windows.
-            is_windows = platform.system() == "Windows"
-            cmd_list = list(cfg["cmd"])  # type: ignore[call-overload]
-            cmd_arg: list[str] | str = subprocess.list2cmdline(cmd_list) if is_windows else cmd_list
-            proc = subprocess.Popen(  # noqa: S603
-                cmd_arg,
-                cwd=root,
-                stdout=lf,
-                stderr=lf,
-                shell=is_windows,
-                # Detach on Windows so it survives the parent shell
-                creationflags=(
-                    getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if is_windows else 0
-                ),
-            )
-
-        state[name] = {"pid": proc.pid, "log": str(log_file.relative_to(root))}
-        _save_state(root, state)
-
-        console.print(
-            f"[green]{name:8s}[/green]  started (PID {proc.pid}) "
-            f"→ [dim]{cfg['desc']}[/dim]  log: [cyan].umbra-dev-logs/{name}.log[/cyan]"
-        )
+        _start_component(root, state, name, reload=watch)
 
     console.print()
     console.print("[bold]Dev stack endpoints:[/bold]")
@@ -473,6 +519,11 @@ def dev_up(
         "Status:        [cyan]umbra status[/cyan]  or  [cyan]umbra status --role client[/cyan]"
     )
     console.print("Stop:          [cyan]umbra dev down[/cyan]")
+    console.print(
+        f"Auto-reload:   [{'green' if watch else 'yellow'}]{'enabled' if watch else 'disabled'}"
+        f"[/{'green' if watch else 'yellow'}]  "
+        f"([dim]--reload via hupper[/dim] -> server + client)"
+    )
 
     if follow:
         console.print()
@@ -498,27 +549,13 @@ def dev_down(
         return
 
     targets = (
-        list(state.keys()) if component == "all" else [c.strip() for c in component.split(",")]
+        [k for k in state if not k.startswith("_")]
+        if component == "all"
+        else [c.strip() for c in component.split(",")]
     )
 
     for name in targets:
-        info = state.get(name)
-        if not info:
-            console.print(f"[dim]{name:8s}  not tracked[/dim]")
-            continue
-        pid = info.get("pid", -1)
-        if _pid_alive(pid):
-            _kill_pid(pid)
-            if _pid_alive(pid):
-                err_console.print(f"{name:8s}  WARNING: process still alive after kill (PID {pid})")
-            else:
-                console.print(f"[red]{name:8s}[/red]  stopped (PID {pid})")
-        else:
-            console.print(f"[dim]{name:8s}  was not running (PID {pid})[/dim]")
-        # Save state immediately after each kill so a Ctrl+C mid-shutdown
-        # never leaves already-killed entries in the state file.
-        del state[name]
-        _save_state(root, state)
+        _stop_component(root, state, name)
 
 
 # ── ps ────────────────────────────────────────────────────────────────────────
