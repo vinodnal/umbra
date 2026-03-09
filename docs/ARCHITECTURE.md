@@ -1166,7 +1166,7 @@ ConfigManager
 ├── path          → absolute Path to the loaded TOML file
 ├── load()        → read file; return self  (auto-called by get())
 ├── reload()      → re-read from disk; return list of changed dotted paths
-├── save()        → write in-memory config back to path
+├── save()        → write in-memory config back to path (preserves comments)
 ├── get()         → return UmbraConfig (auto-loads on first call)
 ├── validate()    → (ok: bool, errors: list[str])  — validates on-disk TOML
 ├── update(section, updates)
