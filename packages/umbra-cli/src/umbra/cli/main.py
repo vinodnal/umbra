@@ -445,6 +445,20 @@ def config_env(
 
     _SENSITIVE = frozenset({"password", "api_key", "token", "secret", "cookie"})
 
+    def _flatten_fields(
+        d: dict[str, Any],
+        prefix: str = "",
+    ) -> list[tuple[str, Any]]:
+        """Flatten a nested dict to a list of (dotted_key, value) tuples."""
+        result: list[tuple[str, Any]] = []
+        for k, v in d.items():
+            full_key = f"{prefix}{k}" if prefix else k
+            if isinstance(v, dict):
+                result.extend(_flatten_fields(v, f"{full_key}."))
+            else:
+                result.append((full_key, v))
+        return result
+
     table = Table(title="Config → Env Var Mapping  (UMBRA_<SECTION>__<KEY>)")
     table.add_column("Section", style="cyan")
     table.add_column("Field", style="magenta")
@@ -456,16 +470,17 @@ def config_env(
         sec_dict: dict[str, Any] = (
             sec_instance.model_dump() if hasattr(sec_instance, "model_dump") else {}
         )
-        for field_name, value in sec_dict.items():
-            env_var = f"UMBRA_{sec.upper()}__{field_name.upper()}"
-            is_sensitive = any(tok in field_name.lower() for tok in _SENSITIVE)
+        for field_path, value in _flatten_fields(sec_dict):
+            env_key = field_path.upper().replace(".", "__")
+            env_var = f"UMBRA_{sec.upper()}__{env_key}"
+            is_sensitive = any(tok in field_path.lower() for tok in _SENSITIVE)
             if is_sensitive and value:
                 val_str = "***"
             elif value is not None:
                 val_str = str(value)
             else:
                 val_str = "—"
-            table.add_row(sec, field_name, env_var, val_str)
+            table.add_row(sec, field_path, env_var, val_str)
 
     console.print(table)
     console.print()

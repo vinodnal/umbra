@@ -160,6 +160,9 @@ export interface TransportFieldSchema {
   description: string;
   default: unknown;
   enum: unknown[] | null;
+  pattern: string | null;
+  minimum: number | null;
+  maximum: number | null;
   required: boolean;
   sensitive: boolean;
 }

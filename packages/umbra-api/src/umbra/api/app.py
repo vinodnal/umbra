@@ -137,44 +137,120 @@ _CONFIG_HOT_RELOAD: frozenset[str] = frozenset(
 _CONFIG_SENSITIVE: frozenset[str] = frozenset({"password", "api_key", "token", "secret", "cookie"})
 
 
+def _resolve_ref(ref_path: str, defs: dict[str, Any]) -> dict[str, Any]:
+    """Look up a ``$ref`` path like ``#/$defs/LogLevel`` in *defs*."""
+    result = defs.get(ref_path.split("/")[-1], {})
+    return result if isinstance(result, dict) else {}
+
+
+def _non_null_branch(anyof: list[dict[str, Any]], defs: dict[str, Any]) -> dict[str, Any]:
+    """Return the first non-null branch of an ``anyOf``, resolving ``$ref`` if needed."""
+    for branch in anyof:
+        if branch.get("type") == "null":
+            continue
+        if "$ref" in branch:
+            return _resolve_ref(branch["$ref"], defs)
+        return branch
+    return {}
+
+
+def _resolve_fdef(fdef: dict[str, Any], defs: dict[str, Any]) -> dict[str, Any]:
+    """Resolve a top-level ``$ref`` in *fdef*, merging description/default from the original."""
+    if "$ref" not in fdef:
+        return fdef
+    ref_def = _resolve_ref(fdef["$ref"], defs)
+    merged = dict(ref_def)
+    for key in ("description", "default", "title", "examples"):
+        if key in fdef:
+            merged[key] = fdef[key]
+    return merged
+
+
+def _effective_type(fdef: dict[str, Any], defs: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Return ``(type_string, non_null_anyOf_branch)`` for a field definition."""
+    ftype = fdef.get("type", "")
+    anyof: list[dict[str, Any]] = fdef.get("anyOf", [])
+    non_null: dict[str, Any] = {}
+    if not ftype and anyof:
+        non_null = _non_null_branch(anyof, defs)
+        ftype = non_null.get("type", "string")
+    return (ftype or "string", non_null)
+
+
+def _build_one_field(
+    section_name: str,
+    dotted_name: str,
+    leaf_name: str,
+    fdef: dict[str, Any],
+    defs: dict[str, Any],
+    required_list: list[str],
+) -> ConfigFieldSchema:
+    """Build one ``ConfigFieldSchema`` from an already-resolved field definition."""
+    ftype, non_null = _effective_type(fdef, defs)
+    qualified = f"{section_name}.{dotted_name}"
+    enum: list[Any] | None = fdef.get("enum") or non_null.get("enum") or None
+    pattern: str | None = fdef.get("pattern") or non_null.get("pattern") or None
+    minimum: float | None = (
+        fdef.get("minimum")
+        if fdef.get("minimum") is not None
+        else (fdef.get("exclusiveMinimum") or non_null.get("minimum"))
+    )
+    maximum: float | None = (
+        fdef.get("maximum")
+        if fdef.get("maximum") is not None
+        else (fdef.get("exclusiveMaximum") or non_null.get("maximum"))
+    )
+    return ConfigFieldSchema(
+        type=ftype,
+        title=str(fdef.get("title", leaf_name.replace("_", " ").title())),
+        description=str(fdef.get("description", "")),
+        default=fdef.get("default"),
+        enum=enum,
+        pattern=pattern,
+        minimum=minimum,
+        maximum=maximum,
+        required=leaf_name in required_list,
+        hot_reload=qualified in _CONFIG_HOT_RELOAD,
+        sensitive=any(tok in dotted_name.lower() for tok in _CONFIG_SENSITIVE),
+    )
+
+
 def _build_section_schema(
     section_name: str,
     model_cls: type[Any],
     title: str,
     description: str = "",
 ) -> ConfigSectionSchema:
-    """Build a ``ConfigSectionSchema`` from a Pydantic model class."""
+    """Build a ``ConfigSectionSchema`` from a Pydantic model class.
+
+    Handles ``$ref`` resolution, ``anyOf`` nullable fields, nested sub-models
+    (flattened with dot-notation keys so env-var overrides match directly),
+    and enum / range constraints taken from Pydantic's JSON-schema output.
+    """
     raw = model_cls.model_json_schema()
+    defs: dict[str, Any] = raw.get("$defs", {})
     props: dict[str, Any] = raw.get("properties", {})
     required_list: list[str] = raw.get("required", [])
-    fields: dict[str, Any] = {}
+    fields: dict[str, ConfigFieldSchema] = {}
+
     for fname, fdef in props.items():
-        ftype: str = fdef.get("type", "")
-        if not ftype and "anyOf" in fdef:
-            non_null = [x.get("type", "") for x in fdef["anyOf"] if x.get("type") != "null"]
-            ftype = non_null[0] if non_null else "string"
-        qualified = f"{section_name}.{fname}"
-        fields[fname] = ConfigFieldSchema(
-            type=str(ftype) if ftype else "string",
-            title=str(fdef.get("title", fname.replace("_", " ").title())),
-            description=str(fdef.get("description", "")),
-            default=fdef.get("default"),
-            enum=fdef.get("enum"),
-            pattern=fdef.get("pattern"),
-            minimum=(
-                fdef.get("minimum")
-                if fdef.get("minimum") is not None
-                else fdef.get("exclusiveMinimum")
-            ),
-            maximum=(
-                fdef.get("maximum")
-                if fdef.get("maximum") is not None
-                else fdef.get("exclusiveMaximum")
-            ),
-            required=fname in required_list,
-            hot_reload=qualified in _CONFIG_HOT_RELOAD,
-            sensitive=any(tok in fname.lower() for tok in _CONFIG_SENSITIVE),
-        )
+        resolved = _resolve_fdef(fdef, defs)
+        ftype, _ = _effective_type(resolved, defs)
+
+        if ftype == "object" and "properties" in resolved:
+            # Flatten nested sub-model (e.g. GeneralConfig.log → log.level, log.format, log.file)
+            sub_required: list[str] = resolved.get("required", [])
+            for sname, sdef in resolved["properties"].items():
+                sdef_r = _resolve_fdef(sdef, defs)
+                dotted = f"{fname}.{sname}"
+                fields[dotted] = _build_one_field(
+                    section_name, dotted, sname, sdef_r, defs, sub_required
+                )
+        else:
+            fields[fname] = _build_one_field(
+                section_name, fname, fname, resolved, defs, required_list
+            )
+
     return ConfigSectionSchema(
         section=section_name,
         title=title,
@@ -1138,26 +1214,32 @@ def create_app(
         # Fields whose values should be masked in the UI (passwords, secrets).
         _SENSITIVE = frozenset({"password", "api_key", "api_secret", "token", "secret", "cookie"})
 
-        def _extract_type(field_def: dict[str, Any]) -> str:
-            """Resolve the primary JSON-schema type, handling anyOf/nullable."""
-            if "type" in field_def:
-                return str(field_def["type"])
-            if "anyOf" in field_def:
-                for sub in field_def["anyOf"]:
-                    t = sub.get("type", "")
-                    if t and t != "null":
-                        return str(t)
-            return "string"
-
+        t_defs: dict[str, Any] = raw_schema.get("$defs", {})
         fields: dict[str, TransportFieldSchema] = {}
         for field_name, field_def in properties.items():
-            title = str(field_def.get("title", field_name.replace("_", " ").title()))
+            resolved = _resolve_fdef(field_def, t_defs)
+            ftype, non_null = _effective_type(resolved, t_defs)
+            t_enum: list[Any] | None = resolved.get("enum") or non_null.get("enum") or None
+            t_pattern: str | None = resolved.get("pattern") or non_null.get("pattern") or None
+            t_minimum: float | None = (
+                resolved.get("minimum")
+                if resolved.get("minimum") is not None
+                else (resolved.get("exclusiveMinimum") or non_null.get("minimum"))
+            )
+            t_maximum: float | None = (
+                resolved.get("maximum")
+                if resolved.get("maximum") is not None
+                else (resolved.get("exclusiveMaximum") or non_null.get("maximum"))
+            )
             fields[field_name] = TransportFieldSchema(
-                type=_extract_type(field_def),
-                title=title,
-                description=str(field_def.get("description", "")),
-                default=field_def.get("default"),
-                enum=field_def.get("enum"),
+                type=ftype,
+                title=str(resolved.get("title", field_name.replace("_", " ").title())),
+                description=str(resolved.get("description", "")),
+                default=resolved.get("default"),
+                enum=t_enum,
+                pattern=t_pattern,
+                minimum=t_minimum,
+                maximum=t_maximum,
                 required=field_name in required_list,
                 sensitive=any(tok in field_name.lower() for tok in _SENSITIVE),
             )

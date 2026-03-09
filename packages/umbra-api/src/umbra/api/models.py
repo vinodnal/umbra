@@ -111,6 +111,9 @@ class TransportFieldSchema(BaseModel):
     description: str = ""
     default: Any = None
     enum: list[Any] | None = None
+    pattern: str | None = None
+    minimum: float | None = None
+    maximum: float | None = None
     required: bool = False
     sensitive: bool = False  # Password-like fields that should be masked in the UI
 
