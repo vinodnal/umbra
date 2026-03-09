@@ -621,7 +621,7 @@ class TestConfigManager:
         from umbra.common.config import ConfigManager
 
         p = tmp_path / "umbra.toml"  # type: ignore[operator]
-        p.write_bytes(b'[server]\nmax_sessions = 42\n')
+        p.write_bytes(b"[server]\nmax_sessions = 42\n")
         mgr = ConfigManager(p)
         # Don't call load() explicitly — get() should auto-load.
         assert mgr.get().server.max_sessions == 42
@@ -637,7 +637,7 @@ class TestConfigManager:
         from umbra.common.config import ConfigManager
 
         p = tmp_path / "umbra.toml"  # type: ignore[operator]
-        p.write_bytes(b'[server]\nmax_sessions = 25\n')
+        p.write_bytes(b"[server]\nmax_sessions = 25\n")
         mgr = ConfigManager(p)
         mgr.load()
         mgr.save()
@@ -649,7 +649,7 @@ class TestConfigManager:
         from umbra.common.config import ConfigManager
 
         p = tmp_path / "umbra.toml"  # type: ignore[operator]
-        p.write_bytes(b'[server]\nmax_sessions = 10\n')
+        p.write_bytes(b"[server]\nmax_sessions = 10\n")
         mgr = ConfigManager(p)
         mgr.update("server", {"max_sessions": 99})
         # Value must be written back to disk.
@@ -681,11 +681,11 @@ class TestConfigManager:
         from umbra.common.config import ConfigManager
 
         p = tmp_path / "umbra.toml"  # type: ignore[operator]
-        p.write_bytes(b'[server]\nmax_sessions = 10\n')
+        p.write_bytes(b"[server]\nmax_sessions = 10\n")
         mgr = ConfigManager(p)
         mgr.load()
         # Overwrite file with new value.
-        p.write_bytes(b'[server]\nmax_sessions = 50\n')
+        p.write_bytes(b"[server]\nmax_sessions = 50\n")
         changed = mgr.reload()
         assert any("max_sessions" in c for c in changed)
         assert mgr.get().server.max_sessions == 50
@@ -696,7 +696,7 @@ class TestConfigManager:
         from umbra.common.config import ConfigManager
 
         p = tmp_path / "umbra.toml"  # type: ignore[operator]
-        p.write_bytes(b'[server]\nmax_sessions = 10\n')
+        p.write_bytes(b"[server]\nmax_sessions = 10\n")
         mgr = ConfigManager(p)
         mgr.load()
         # Reload without modifying the file.
@@ -773,9 +773,7 @@ class TestInitGetConfigManager:
         finally:
             _cfg_mod._manager = original
 
-    def test_init_and_get_returns_same_instance(
-        self, tmp_path: pytest.TempPathFactory
-    ) -> None:
+    def test_init_and_get_returns_same_instance(self, tmp_path: pytest.TempPathFactory) -> None:
         from umbra.common.config import get_config_manager, init_config_manager
 
         p = tmp_path / "umbra.toml"  # type: ignore[operator]
@@ -787,6 +785,281 @@ class TestInitGetConfigManager:
         from umbra.common.config import init_config_manager
 
         p = tmp_path / "umbra.toml"  # type: ignore[operator]
-        p.write_bytes(b'[server]\nmax_sessions = 77\n')
+        p.write_bytes(b"[server]\nmax_sessions = 77\n")
         mgr = init_config_manager(p)
         assert mgr.get().server.max_sessions == 77
+
+
+# ─── config schema ────────────────────────────────────────────────────────────
+
+
+class TestConfigSchema:
+    """Verify that Pydantic JSON schemas contain descriptions, enums, and bounds."""
+
+    def test_general_mode_is_literal_enum(self) -> None:
+        from umbra.common.config import GeneralConfig
+
+        schema = GeneralConfig.model_json_schema()
+        mode_def = schema["properties"]["mode"]
+        enum_vals = mode_def.get("enum") or []
+        assert set(enum_vals) == {"client", "server", "bridge"}
+
+    def test_log_format_is_literal_enum(self) -> None:
+        from umbra.common.config import LogConfig
+
+        schema = LogConfig.model_json_schema()
+        fmt_def = schema["properties"]["format"]
+        enum_vals = fmt_def.get("enum") or []
+        assert set(enum_vals) == {"console", "json"}
+
+    def test_general_schema_has_descriptions(self) -> None:
+        from umbra.common.config import GeneralConfig
+
+        schema = GeneralConfig.model_json_schema()
+        for name in ("mode", "private_key"):
+            assert "description" in schema["properties"][name], (
+                f"GeneralConfig.{name} missing description in JSON schema"
+            )
+
+    def test_client_schema_has_reconnect_bounds(self) -> None:
+        from umbra.common.config import ClientConfig
+
+        schema = ClientConfig.model_json_schema()
+        rmb = schema["properties"]["reconnect_max_backoff"]
+        assert rmb.get("minimum") == 1
+        assert rmb.get("maximum") == 3600
+
+    def test_client_schema_reconnect_delay_bounds(self) -> None:
+        from umbra.common.config import ClientConfig
+
+        schema = ClientConfig.model_json_schema()
+        rbd = schema["properties"]["reconnect_base_delay"]
+        assert rbd.get("minimum") == 0.0
+        assert rbd.get("maximum") == 60.0
+
+    def test_server_schema_has_max_sessions_bounds(self) -> None:
+        from umbra.common.config import ServerConfig
+
+        schema = ServerConfig.model_json_schema()
+        ms = schema["properties"]["max_sessions"]
+        assert ms.get("minimum") == 1
+        assert ms.get("maximum") == 100_000
+
+    def test_server_max_stream_bandwidth_ge_zero(self) -> None:
+        from umbra.common.config import ServerConfig
+
+        schema = ServerConfig.model_json_schema()
+        msb = schema["properties"]["max_stream_bandwidth"]
+        assert msb.get("minimum") == 0
+
+    def test_host_port_pattern_in_client_schema(self) -> None:
+        from umbra.common.config import ClientConfig
+
+        schema = ClientConfig.model_json_schema()
+        socks = schema["properties"]["socks_listen"]
+        assert "pattern" in socks, "socks_listen must expose its HostPort pattern"
+
+    def test_host_port_pattern_in_server_schema(self) -> None:
+        from umbra.common.config import ServerConfig
+
+        schema = ServerConfig.model_json_schema()
+        listen = schema["properties"]["listen"]
+        assert "pattern" in listen, "server.listen must expose its HostPort pattern"
+
+    def test_social_encoding_pattern_in_whatsapp_schema(self) -> None:
+        from umbra.common.config import WhatsAppConfig
+
+        schema = WhatsAppConfig.model_json_schema()
+        enc = schema["properties"]["encoding"]
+        assert "pattern" in enc, "encoding must expose its SocialEncoding pattern"
+
+    def test_rate_limit_pattern_in_whatsapp_schema(self) -> None:
+        from umbra.common.config import WhatsAppConfig
+
+        schema = WhatsAppConfig.model_json_schema()
+        rl = schema["properties"]["rate_limit"]
+        assert "pattern" in rl, "rate_limit must expose its RateLimit pattern"
+
+    def test_social_encoding_pattern_in_twitter_schema(self) -> None:
+        from umbra.common.config import TwitterConfig
+
+        schema = TwitterConfig.model_json_schema()
+        enc = schema["properties"]["encoding"]
+        assert "pattern" in enc
+
+    def test_dns_poll_interval_bounds(self) -> None:
+        from umbra.common.config import DnsConfig
+
+        schema = DnsConfig.model_json_schema()
+        pi = schema["properties"]["poll_interval"]
+        assert pi.get("minimum") == 50
+        assert pi.get("maximum") == 10_000
+
+    def test_invalid_host_port_raises_validation_error(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import ClientConfig
+
+        with pytest.raises(ValidationError):
+            ClientConfig.model_validate({"socks_listen": "not_a_host_port"})
+
+    def test_valid_host_port_passes(self) -> None:
+        from umbra.common.config import ClientConfig
+
+        cfg = ClientConfig.model_validate({"socks_listen": "0.0.0.0:1080"})
+        assert cfg.socks_listen == "0.0.0.0:1080"
+
+    def test_invalid_encoding_raises_validation_error(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import WhatsAppConfig
+
+        with pytest.raises(ValidationError):
+            WhatsAppConfig.model_validate({"encoding": "b64_not_valid"})
+
+    def test_invalid_rate_limit_raises_validation_error(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import TwitterConfig
+
+        with pytest.raises(ValidationError):
+            TwitterConfig.model_validate({"rate_limit": "fast"})
+
+    def test_messenger_encoding_validated_by_annotated_type(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import MessengerConfig
+
+        with pytest.raises(ValidationError):
+            MessengerConfig.model_validate({"encoding": "invalid"})
+
+    def test_instagram_rate_limit_validated_by_annotated_type(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import InstagramConfig
+
+        with pytest.raises(ValidationError):
+            InstagramConfig.model_validate({"rate_limit": "10/year"})
+
+    @pytest.mark.parametrize(
+        "model_name,field_count_min",
+        [
+            ("GeneralConfig", 2),
+            ("ClientConfig", 5),
+            ("ServerConfig", 4),
+            ("ApiConfig", 3),
+            ("MetricsConfig", 1),
+        ],
+    )
+    def test_all_core_section_fields_have_descriptions(
+        self, model_name: str, field_count_min: int
+    ) -> None:
+        """Canary: every public field on every core section model has a description."""
+        import umbra.common.config as _cfg
+
+        model_cls = getattr(_cfg, model_name)
+        schema = model_cls.model_json_schema()
+        props = schema.get("properties", {})
+        assert len(props) >= field_count_min, f"{model_name} has fewer fields than expected"
+        for name, prop in props.items():
+            assert "description" in prop, (
+                f"{model_name}.{name} is missing a description in the JSON schema"
+            )
+
+
+# ─── cross-field validation ───────────────────────────────────────────────────
+
+
+class TestCrossFieldValidation:
+    """model_validator(mode='after') on UmbraConfig."""
+
+    def test_default_config_passes_cross_field_check(self) -> None:
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.default()
+        assert cfg.general.mode == "client"
+
+    def test_server_mode_with_valid_listen_passes(self) -> None:
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.model_validate(
+            {
+                "general": {"mode": "server"},
+                "server": {"listen": "0.0.0.0:9000"},
+            }
+        )
+        assert cfg.general.mode == "server"
+
+    def test_server_mode_with_empty_listen_fails(self) -> None:
+        """mode=server with blank listen is rejected (HostPort pattern + cross-field)."""
+        from pydantic import ValidationError
+
+        from umbra.common.config import UmbraConfig
+
+        with pytest.raises(ValidationError):
+            UmbraConfig.model_validate(
+                {
+                    "general": {"mode": "server"},
+                    "server": {"listen": ""},
+                }
+            )
+
+    def test_api_non_local_origin_with_api_key_passes(self) -> None:
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.model_validate(
+            {
+                "api": {
+                    "enabled": True,
+                    "cors_origins": ["https://myapp.example.com"],
+                    "api_key": "secret-key",
+                }
+            }
+        )
+        assert cfg.api.api_key == "secret-key"
+
+    def test_api_non_local_origin_without_api_key_fails(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import UmbraConfig
+
+        with pytest.raises(ValidationError, match="api_key"):
+            UmbraConfig.model_validate(
+                {
+                    "api": {
+                        "enabled": True,
+                        "cors_origins": ["https://myapp.example.com"],
+                        "api_key": "",
+                    }
+                }
+            )
+
+    def test_api_localhost_origin_without_api_key_passes(self) -> None:
+        """localhost origins are exempt from the api_key requirement."""
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.model_validate(
+            {
+                "api": {
+                    "enabled": True,
+                    "cors_origins": ["http://localhost:3000"],
+                    "api_key": "",
+                }
+            }
+        )
+        assert cfg.api.api_key == ""
+
+    def test_api_disabled_with_non_local_origin_no_key_passes(self) -> None:
+        """Disabled API doesn't trigger the api_key requirement."""
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.model_validate(
+            {
+                "api": {
+                    "enabled": False,
+                    "cors_origins": ["https://myapp.example.com"],
+                    "api_key": "",
+                }
+            }
+        )
+        assert cfg.api.enabled is False
