@@ -130,6 +130,9 @@ class ConfigFieldSchema(BaseModel):
     description: str = ""
     default: Any = None
     enum: list[Any] | None = None
+    pattern: str | None = None
+    minimum: float | None = None
+    maximum: float | None = None
     required: bool = False
     hot_reload: bool = False  # Can be changed without a full daemon restart
     sensitive: bool = False

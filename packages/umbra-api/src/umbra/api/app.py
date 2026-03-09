@@ -134,9 +134,7 @@ _CONFIG_HOT_RELOAD: frozenset[str] = frozenset(
     {"general.log.level", "api.api_key", "api.cors_origins", "server.allowed_keys_dir"}
 )
 # Token substrings that flag a field as sensitive (masked in the UI).
-_CONFIG_SENSITIVE: frozenset[str] = frozenset(
-    {"password", "api_key", "token", "secret", "cookie"}
-)
+_CONFIG_SENSITIVE: frozenset[str] = frozenset({"password", "api_key", "token", "secret", "cookie"})
 
 
 def _build_section_schema(
@@ -162,6 +160,17 @@ def _build_section_schema(
             description=str(fdef.get("description", "")),
             default=fdef.get("default"),
             enum=fdef.get("enum"),
+            pattern=fdef.get("pattern"),
+            minimum=(
+                fdef.get("minimum")
+                if fdef.get("minimum") is not None
+                else fdef.get("exclusiveMinimum")
+            ),
+            maximum=(
+                fdef.get("maximum")
+                if fdef.get("maximum") is not None
+                else fdef.get("exclusiveMaximum")
+            ),
             required=fname in required_list,
             hot_reload=qualified in _CONFIG_HOT_RELOAD,
             sensitive=any(tok in fname.lower() for tok in _CONFIG_SENSITIVE),
@@ -655,9 +664,21 @@ def create_app(
         )
 
         _SECTION_META: dict[str, tuple[type[Any], str, str]] = {
-            "general": (_GeneralCfg, "General", "Core daemon settings (mode, private key, logging)."),  # noqa: E501
-            "client": (_ClientCfg, "Client", "Client-mode settings (SOCKS5 proxy, reconnect strategy, server key)."),  # noqa: E501
-            "server": (_ServerCfg, "Server", "Server-mode settings (listen address, allowed keys, session limits)."),  # noqa: E501
+            "general": (
+                _GeneralCfg,
+                "General",
+                "Core daemon settings (mode, private key, logging).",
+            ),
+            "client": (
+                _ClientCfg,
+                "Client",
+                "Client-mode settings (SOCKS5 proxy, reconnect strategy, server key).",
+            ),
+            "server": (
+                _ServerCfg,
+                "Server",
+                "Server-mode settings (listen address, allowed keys, session limits).",
+            ),
             "api": (_ApiCfg, "API", "REST API settings (listen address, API key, CORS origins)."),
             "metrics": (_MetricsCfg, "Metrics", "Prometheus metrics export settings."),
         }
@@ -705,7 +726,32 @@ def create_app(
 
             import tomli_w
 
-            from umbra.common.config import _deep_merge
+            from umbra.common.config import (
+                ApiConfig as _ApiCfg2,
+            )
+            from umbra.common.config import (
+                ClientConfig as _ClientCfg2,
+            )
+            from umbra.common.config import (
+                GeneralConfig as _GeneralCfg2,
+            )
+            from umbra.common.config import (
+                MetricsConfig as _MetricsCfg2,
+            )
+            from umbra.common.config import (
+                ServerConfig as _ServerCfg2,
+            )
+            from umbra.common.config import (
+                _deep_merge,
+            )
+
+            _FALLBACK_MODELS: dict[str, type[Any]] = {
+                "general": _GeneralCfg2,
+                "client": _ClientCfg2,
+                "server": _ServerCfg2,
+                "api": _ApiCfg2,
+                "metrics": _MetricsCfg2,
+            }
 
             p = Path(config_path)
             try:
@@ -714,7 +760,16 @@ def create_app(
             except Exception:
                 raw = {}
             raw.setdefault(section, {})
-            raw[section] = _deep_merge(raw[section], body.data)
+            merged_section = _deep_merge(raw[section], body.data)
+            # Validate the merged section before persisting.
+            if section in _FALLBACK_MODELS:
+                try:
+                    _FALLBACK_MODELS[section].model_validate(merged_section)
+                except Exception as val_exc:
+                    raise HTTPException(
+                        status_code=422, detail=f"Invalid config: {val_exc}"
+                    ) from val_exc
+            raw[section] = merged_section
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(tomli_w.dumps(raw).encode())
         except Exception as exc:

@@ -12,71 +12,170 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import re
 import tomllib
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .types import LogLevel, TransportStrategy
 
-# ── Shared validator helpers ─────────────────────────────────────────────────
+# ── Annotated constraint types ────────────────────────────────────────────────
 
-_SOCIAL_ENCODINGS: frozenset[str] = frozenset(
-    {"base65536", "base2048", "base64", "file_attachment"}
-)
-_RATE_LIMIT_RE = re.compile(r"^\d+/(second|minute|hour)$")
+HostPort = Annotated[
+    str,
+    Field(pattern=r"^[^:\s]+:\d{1,5}$"),
+]
+"""``host:port`` string, e.g. ``127.0.0.1:9000`` or ``0.0.0.0:53``."""
+
+RateLimit = Annotated[
+    str,
+    Field(pattern=r"^\d+/(second|minute|hour)$"),
+]
+"""Rate-limit token, e.g. ``6/minute`` or ``100/hour``."""
+
+SocialEncoding = Annotated[
+    str,
+    Field(pattern=r"^(base65536|base2048|base64|file_attachment)$"),
+]
+"""Social-media payload encoding scheme."""
 
 # ─── Sub-config models ─────────────────────────────────────────────────────────
 
 
 class LogConfig(BaseModel):
-    level: LogLevel = LogLevel.INFO
-    format: str = "console"  # "console" | "json"
-    file: str | None = None  # Write to file if set
+    level: LogLevel = Field(
+        default=LogLevel.INFO,
+        description="Minimum log level to emit.",
+    )
+    format: Literal["console", "json"] = Field(
+        default="console",
+        description="Log output format: 'console' for human-readable, 'json' for structured.",
+    )
+    file: str | None = Field(
+        default=None,
+        description="Optional file path to write logs to. Null disables file logging.",
+    )
 
 
 class GeneralConfig(BaseModel):
-    mode: str = "client"  # "client" | "server" | "bridge"
-    private_key: str = "keys/umbra.key"
-    log: LogConfig = Field(default_factory=LogConfig)
-
-    @field_validator("mode")
-    @classmethod
-    def validate_mode(cls, v: str) -> str:
-        allowed = {"client", "server", "bridge"}
-        if v not in allowed:
-            raise ValueError(f"mode must be one of {allowed!r}, got {v!r}")
-        return v
+    mode: Literal["client", "server", "bridge"] = Field(
+        default="client",
+        description=(
+            "Operation mode for this node: 'client' forwards local traffic, "
+            "'server' relays it to destinations, 'bridge' does both."
+        ),
+    )
+    private_key: str = Field(
+        default="keys/umbra.key",
+        description="Path to the Ed25519 private key file used for Noise IK authentication.",
+        examples=["keys/umbra.key", "/etc/umbra/private.key"],
+    )
+    log: LogConfig = Field(
+        default_factory=LogConfig,
+        description="Logging configuration.",
+    )
 
 
 class ClientConfig(BaseModel):
-    server_public_key: str = ""
-    socks_listen: str = "127.0.0.1:1080"
-    http_listen: str | None = "127.0.0.1:8080"
-    strategy: TransportStrategy = TransportStrategy.FAILOVER
-    reconnect_max_backoff: int = 60  # seconds
-    reconnect_base_delay: float = 1.0  # seconds
+    server_public_key: str = Field(
+        default="",
+        description=(
+            "Base64-encoded Ed25519 public key of the server node. "
+            "Obtain from 'umbra keys show' on the server."
+        ),
+        examples=["base64:MCowBQYDK2VdAyEA..."],
+    )
+    socks_listen: HostPort = Field(
+        default="127.0.0.1:1080",
+        description="Bind address for the SOCKS5 proxy listener.",
+        examples=["127.0.0.1:1080", "0.0.0.0:1080"],
+    )
+    http_listen: HostPort | None = Field(
+        default="127.0.0.1:8080",
+        description="Bind address for the HTTP CONNECT proxy. Set to null to disable.",
+        examples=["127.0.0.1:8080"],
+    )
+    strategy: TransportStrategy = Field(
+        default=TransportStrategy.FAILOVER,
+        description="Transport selection strategy when multiple transports are enabled.",
+    )
+    reconnect_max_backoff: int = Field(
+        default=60,
+        ge=1,
+        le=3600,
+        description="Maximum reconnect back-off in seconds. Actual delay is capped at this value.",
+    )
+    reconnect_base_delay: float = Field(
+        default=1.0,
+        ge=0.0,
+        le=60.0,
+        description="Initial reconnect delay in seconds. Doubles on each consecutive failure.",
+    )
 
 
 class ServerConfig(BaseModel):
-    listen: str = "0.0.0.0:9000"
-    allowed_keys_dir: str = "keys/allowed/"
-    max_sessions: int = 100
-    dns_resolver: str = "https://1.1.1.1/dns-query"
-    max_stream_bandwidth: int = 0  # bytes/sec per stream; 0 = unlimited
+    listen: HostPort = Field(
+        default="0.0.0.0:9000",
+        description="Bind address for the Noise IK tunnel listener.",
+        examples=["0.0.0.0:9000", "0.0.0.0:443"],
+    )
+    allowed_keys_dir: str = Field(
+        default="keys/allowed/",
+        description="Directory containing allowed client Ed25519 public key files (.pub).",
+        examples=["keys/allowed/", "/etc/umbra/allowed-keys/"],
+    )
+    max_sessions: int = Field(
+        default=100,
+        ge=1,
+        le=100_000,
+        description="Maximum number of concurrent Noise IK sessions.",
+    )
+    dns_resolver: str = Field(
+        default="https://1.1.1.1/dns-query",
+        description="DNS-over-HTTPS resolver URL used for outbound hostname lookups.",
+        examples=["https://1.1.1.1/dns-query", "https://dns.google/dns-query"],
+    )
+    max_stream_bandwidth: int = Field(
+        default=0,
+        ge=0,
+        description="Per-stream bandwidth cap in bytes per second. 0 means unlimited.",
+    )
 
 
 class ApiConfig(BaseModel):
-    enabled: bool = True
-    listen: str = "127.0.0.1:8081"
-    api_key: str = ""  # Loaded from UMBRA_API_API_KEY env var
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    enabled: bool = Field(
+        default=True,
+        description="Enable or disable the REST/WebSocket API server.",
+    )
+    listen: HostPort = Field(
+        default="127.0.0.1:8081",
+        description="Bind address for the API server.",
+        examples=["127.0.0.1:8081", "0.0.0.0:8081"],
+    )
+    api_key: str = Field(
+        default="",
+        description=(
+            "API key for bearer-token authentication. "
+            "Set via UMBRA_API_API_KEY env var. Empty string disables auth."
+        ),
+    )
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:3000"],
+        description="Allowed CORS origins. Include the web dashboard origin.",
+        examples=[["http://localhost:3000"], ["https://dashboard.example.com"]],
+    )
 
 
 class MetricsConfig(BaseModel):
-    enabled: bool = True
-    listen: str = "127.0.0.1:9100"
+    enabled: bool = Field(
+        default=True,
+        description="Enable or disable the Prometheus metrics endpoint.",
+    )
+    listen: HostPort = Field(
+        default="127.0.0.1:9100",
+        description="Bind address for the Prometheus metrics scrape endpoint.",
+        examples=["127.0.0.1:9100", "0.0.0.0:9100"],
+    )
 
 
 # ─── Transport configs ─────────────────────────────────────────────────────────
@@ -85,105 +184,235 @@ class MetricsConfig(BaseModel):
 class BaseTransportConfig(BaseModel):
     model_config = ConfigDict(extra="allow")  # Allow transport-specific fields
 
-    enabled: bool = True
+    enabled: bool = Field(default=True, description="Enable or disable this transport.")
 
 
 class RawTcpConfig(BaseTransportConfig):
-    address: str = ""  # "host:port"
+    address: str = Field(
+        default="",
+        description="Remote server address as host:port.",
+        examples=["relay.example.com:9000"],
+    )
 
 
 class RawTlsConfig(BaseTransportConfig):
-    address: str = ""
-    sni: str | None = None  # SNI override (domain fronting)
-    alpn: list[str] = Field(default_factory=lambda: ["h2", "http/1.1"])
-    ca_cert: str | None = None
-    verify: bool = True
+    address: str = Field(
+        default="",
+        description="Remote server address as host:port.",
+        examples=["relay.example.com:443"],
+    )
+    sni: str | None = Field(
+        default=None,
+        description="TLS SNI override for domain fronting. Null uses the address hostname.",
+        examples=["cdn.example.com"],
+    )
+    alpn: list[str] = Field(
+        default_factory=lambda: ["h2", "http/1.1"],
+        description="ALPN protocol list for TLS negotiation.",
+    )
+    ca_cert: str | None = Field(
+        default=None,
+        description="Path to a PEM CA certificate for peer verification. Null uses system CAs.",
+    )
+    verify: bool = Field(
+        default=True,
+        description="Verify the server TLS certificate. Disable only in local development.",
+    )
 
 
 class RawWsConfig(BaseTransportConfig):
-    address: str = ""  # "wss://host/path"
-    headers: dict[str, str] = Field(default_factory=dict)
+    address: str = Field(
+        default="",
+        description="WebSocket server URL.",
+        examples=["wss://relay.example.com/ws"],
+    )
+    headers: dict[str, str] = Field(
+        default_factory=dict,
+        description="Additional HTTP headers to send with the WebSocket upgrade request.",
+    )
 
 
 class WhatsAppConfig(BaseTransportConfig):
-    phone: str = ""  # Relay account phone number
-    session_dir: str = "state/whatsapp/"
-    encoding: str = "base65536"  # base65536 | base2048 | base64 | file_attachment
-    rate_limit: str = "6/minute"
-    max_message_size: int = 60_000
-    bridge_node_path: str = "node"
-    bridge_script: str = "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
-    bridge_timeout: float = 30.0  # seconds to wait for bridge ready signal
-
-    @field_validator("encoding")
-    @classmethod
-    def validate_encoding(cls, v: str) -> str:
-        if v not in _SOCIAL_ENCODINGS:
-            raise ValueError(f"encoding must be one of {_SOCIAL_ENCODINGS!r}, got {v!r}")
-        return v
-
-    @field_validator("rate_limit")
-    @classmethod
-    def validate_rate_limit(cls, v: str) -> str:
-        if not _RATE_LIMIT_RE.match(v):
-            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
-        return v
+    phone: str = Field(
+        default="",
+        description="E.164 phone number of the WhatsApp relay account.",
+        examples=["+12025551234"],
+    )
+    session_dir: str = Field(
+        default="state/whatsapp/",
+        description="Directory for Baileys session state files.",
+    )
+    encoding: SocialEncoding = Field(
+        default="base65536",
+        description="Message encoding scheme for WhatsApp payloads.",
+        examples=["base65536", "base64"],
+    )
+    rate_limit: RateLimit = Field(
+        default="6/minute",
+        description="Maximum send rate as <count>/<window>.",
+        examples=["6/minute", "3/minute"],
+    )
+    max_message_size: int = Field(
+        default=60_000,
+        ge=1,
+        le=500_000,
+        description="Maximum payload bytes per WhatsApp message.",
+    )
+    bridge_node_path: str = Field(
+        default="node",
+        description="Path or name of the Node.js executable for the Baileys bridge.",
+    )
+    bridge_script: str = Field(
+        default="packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js",
+        description="Path to the compiled Baileys bridge JavaScript entry point.",
+    )
+    bridge_timeout: float = Field(
+        default=30.0,
+        ge=1.0,
+        le=300.0,
+        description="Seconds to wait for the Baileys bridge to emit its ready signal.",
+    )
 
 
 class MessengerConfig(BaseTransportConfig):
-    username: str = ""
-    password: str = ""  # Prefer UMBRA_TRANSPORT_MESSENGER_PASSWORD env
-    session_dir: str = "state/messenger/"
-    encoding: str = "base65536"
-    rate_limit: str = "15/minute"
+    username: str = Field(
+        default="",
+        description="Facebook account username or email for the Messenger relay.",
+    )
+    password: str = Field(
+        default="",
+        description="Facebook account password. Prefer UMBRA_TRANSPORT_MESSENGER_PASSWORD env var.",
+    )
+    session_dir: str = Field(
+        default="state/messenger/",
+        description="Directory for Messenger session state files.",
+    )
+    encoding: SocialEncoding = Field(
+        default="base65536",
+        description="Message encoding scheme for Messenger payloads.",
+    )
+    rate_limit: RateLimit = Field(
+        default="15/minute",
+        description="Maximum send rate as <count>/<window>.",
+    )
 
 
 class InstagramConfig(BaseTransportConfig):
-    username: str = ""
-    password: str = ""  # Prefer UMBRA_TRANSPORT_INSTAGRAM_PASSWORD env
-    session_dir: str = "state/instagram/"
-    encoding: str = "base65536"
-    rate_limit: str = "3/minute"
+    username: str = Field(
+        default="",
+        description="Instagram account username for the DM relay.",
+    )
+    password: str = Field(
+        default="",
+        description=(
+            "Instagram account password. Prefer UMBRA_TRANSPORT_INSTAGRAM_PASSWORD env var."
+        ),
+    )
+    session_dir: str = Field(
+        default="state/instagram/",
+        description="Directory for Instagram session state files.",
+    )
+    encoding: SocialEncoding = Field(
+        default="base65536",
+        description="Message encoding scheme for Instagram DM payloads.",
+    )
+    rate_limit: RateLimit = Field(
+        default="3/minute",
+        description="Maximum send rate as <count>/<window>.",
+    )
 
 
 class TwitterConfig(BaseTransportConfig):
-    username: str = ""
-    email: str = ""  # Optional second auth factor
-    password: str = ""  # Prefer UMBRA_TRANSPORT_TWITTER_PASSWORD env
-    address: str = ""  # Numeric Twitter/X user ID of the peer/relay account
-    session_dir: str = "state/twitter/"
-    encoding: str = "base65536"  # base65536 | base2048 | base64 | file_attachment
-    rate_limit: str = "12/minute"  # ~187 sends/15-min window on twikit
-    poll_interval: float = 2.0  # seconds between DM history polls
-    max_message_size: int = 2400  # bytes (base65536 at 10k chars/DM ≈ 2440 B)
-    recv_timeout: float = 300.0  # seconds before recv() raises
-
-    @field_validator("encoding")
-    @classmethod
-    def validate_encoding(cls, v: str) -> str:
-        if v not in _SOCIAL_ENCODINGS:
-            raise ValueError(f"encoding must be one of {_SOCIAL_ENCODINGS!r}, got {v!r}")
-        return v
-
-    @field_validator("rate_limit")
-    @classmethod
-    def validate_rate_limit(cls, v: str) -> str:
-        if not _RATE_LIMIT_RE.match(v):
-            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
-        return v
+    username: str = Field(
+        default="",
+        description="Twitter/X account username (without @) for the DM relay.",
+    )
+    email: str = Field(
+        default="",
+        description="Twitter/X account email address (optional second auth factor).",
+    )
+    password: str = Field(
+        default="",
+        description="Twitter/X account password. Prefer UMBRA_TRANSPORT_TWITTER_PASSWORD env var.",
+    )
+    address: str = Field(
+        default="",
+        description="Numeric Twitter/X user ID of the peer or relay account.",
+        examples=["12345678"],
+    )
+    session_dir: str = Field(
+        default="state/twitter/",
+        description="Directory for twikit session cookie files.",
+    )
+    encoding: SocialEncoding = Field(
+        default="base65536",
+        description="Message encoding scheme for Twitter DM payloads.",
+        examples=["base65536", "base2048"],
+    )
+    rate_limit: RateLimit = Field(
+        default="12/minute",
+        description=(
+            "Maximum send rate as <count>/<window>. ~187 sends per 15-min window on twikit."
+        ),
+        examples=["12/minute"],
+    )
+    poll_interval: float = Field(
+        default=2.0,
+        ge=0.5,
+        le=60.0,
+        description="Seconds between DM history polls when waiting for incoming data.",
+    )
+    max_message_size: int = Field(
+        default=2400,
+        ge=1,
+        le=10_000,
+        description="Maximum payload bytes per DM. base65536 at 10k chars ≈ 2440 bytes.",
+    )
+    recv_timeout: float = Field(
+        default=300.0,
+        ge=1.0,
+        description="Seconds before recv() raises a timeout error while waiting for a DM.",
+    )
 
 
 class WebRTCConfig(BaseTransportConfig):
-    signaling_url: str = ""
-    stun_servers: list[str] = Field(default_factory=lambda: ["stun:stun.l.google.com:19302"])
-    turn_servers: list[dict[str, Any]] = Field(default_factory=list)
+    signaling_url: str = Field(
+        default="",
+        description="WebSocket URL of the SDP signaling server.",
+        examples=["wss://signal.example.com/v1"],
+    )
+    stun_servers: list[str] = Field(
+        default_factory=lambda: ["stun:stun.l.google.com:19302"],
+        description="List of STUN server URIs for ICE candidate gathering.",
+    )
+    turn_servers: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="List of TURN server configurations for ICE relay fallback.",
+    )
 
 
 class DnsConfig(BaseTransportConfig):
-    domain: str = ""  # "tunnel.example.com"
-    dns_listen: str = "0.0.0.0:53"  # Server only
-    resolver: str = "8.8.8.8"
-    poll_interval: int = 200  # ms
+    domain: str = Field(
+        default="",
+        description="Base domain for the DNS tunnel, e.g. 'tunnel.example.com'.",
+        examples=["tunnel.example.com"],
+    )
+    dns_listen: HostPort = Field(
+        default="0.0.0.0:53",
+        description="Bind address for the authoritative DNS server (server mode only).",
+        examples=["0.0.0.0:53"],
+    )
+    resolver: str = Field(
+        default="8.8.8.8",
+        description="IP address of the upstream recursive resolver (client mode).",
+        examples=["8.8.8.8", "1.1.1.1"],
+    )
+    poll_interval: int = Field(
+        default=200,
+        ge=50,
+        le=10_000,
+        description="Milliseconds between DNS poll cycles when waiting for incoming data.",
+    )
 
 
 # ─── Root config ───────────────────────────────────────────────────────────────
@@ -198,6 +427,23 @@ class UmbraConfig(BaseModel):
 
     # Transport configs keyed by transport name
     transport: dict[str, BaseTransportConfig] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def check_cross_field_consistency(self) -> UmbraConfig:
+        """Enforce logical consistency rules that span multiple config sections."""
+        # Server mode: listen address must be non-empty
+        if self.general.mode == "server" and not self.server.listen:
+            raise ValueError("server.listen must be set when general.mode = 'server'")
+        # API exposed to non-local origins without an api_key is insecure
+        non_local = [
+            o for o in self.api.cors_origins if "localhost" not in o and "127.0.0.1" not in o
+        ]
+        if self.api.enabled and non_local and not self.api.api_key:
+            raise ValueError(
+                "api.api_key must be set when api.cors_origins includes non-localhost origins. "
+                f"Exposed origins: {non_local}"
+            )
+        return self
 
     @classmethod
     def from_toml(cls, path: str | Path = "umbra.toml") -> UmbraConfig:
