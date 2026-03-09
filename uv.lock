@@ -2459,6 +2459,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "structlog" },
     { name = "tomli-w" },
+    { name = "tomlkit" },
 ]
 
 [package.metadata]
@@ -2467,6 +2468,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.0" },
     { name = "structlog", specifier = ">=24.0" },
     { name = "tomli-w", specifier = ">=1.0" },
+    { name = "tomlkit", specifier = ">=0.12" },
 ]
 
 [[package]]
