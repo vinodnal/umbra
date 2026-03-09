@@ -47,3 +47,21 @@ session_dir   = "state/twitter-client/"
 encoding      = "base65536"
 rate_limit    = "12/minute"
 poll_interval = 2.0
+max_message_size = 2400
+recv_timeout  = 300.0
+
+# ── WebRTC data-channel transport ──────────────────────────────────────
+[transport.webrtc]
+enabled = false
+# WebRTC signaling server URL (umbra-server exposes one at /api/v1/signal)
+signaling_url = "ws://127.0.0.1:9000/api/v1/signal"
+stun_servers = ["stun:stun.l.google.com:19302"]
+turn_servers = []
+
+# ── DNS tunnel transport ───────────────────────────────────────────────
+[transport.dns]
+enabled = false
+# Tunnel domain delegated to your authoritative DNS server
+domain = ""
+resolver = "127.0.0.1"  # point at the local dev server
+poll_interval = 200

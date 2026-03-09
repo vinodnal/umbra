@@ -31,8 +31,18 @@ enabled = true
 [transport.raw-tls]
 enabled = false
 
+[transport.raw-ws]
+enabled = false
+
 [transport.dns]
 enabled = false
+
+[transport.webrtc]
+enabled = false
+# WebRTC signaling URL (this server also hosts the signaling endpoint)
+signaling_url = "ws://127.0.0.1:9000/api/v1/signal"
+stun_servers = ["stun:stun.l.google.com:19302"]
+turn_servers = []
 
 # ── Twitter/X DM transport ────────────────────────────────────────────────────
 # To enable: fill in credentials below (or run "umbra dev setup" with the
@@ -49,3 +59,23 @@ session_dir   = "state/twitter-server/"
 encoding      = "base65536"
 rate_limit    = "12/minute"
 poll_interval = 2.0
+max_message_size = 2400
+recv_timeout  = 300.0
+
+# ── Messenger / Instagram (social) transports ─────────────────────────────────
+# Enable when testing the social-media transport layer.
+[transport.messenger]
+enabled = false
+username = ""
+password = ""        # prefer UMBRA_DEV_MESSENGER_SERVER_PASSWORD
+session_dir = "state/messenger-server/"
+encoding = "base65536"
+rate_limit = "15/minute"
+
+[transport.instagram]
+enabled = false
+username = ""
+password = ""        # prefer UMBRA_DEV_INSTAGRAM_SERVER_PASSWORD
+session_dir = "state/instagram-server/"
+encoding = "base65536"
+rate_limit = "3/minute"
