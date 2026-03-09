@@ -296,10 +296,19 @@ class UmbraConfig(BaseModel):
         return str(tomli_w.dumps(data))
 
     def save_to_toml(self, path: str | Path) -> None:
-        """Write current config to a TOML file."""
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(self.to_toml(), encoding="utf-8")
+        """Write current config to a TOML file, preserving existing comments."""
+        import tomlkit
+
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        new_data = tomllib.loads(self.to_toml())
+        if p.exists():
+            with p.open(encoding="utf-8") as f:
+                doc: Any = tomlkit.load(f)
+            _apply_to_tomlkit_doc(doc, new_data)
+            p.write_text(tomlkit.dumps(doc), encoding="utf-8")
+        else:
+            p.write_text(self.to_toml(), encoding="utf-8")
 
 
 # ─── Transport class registry ──────────────────────────────────────────────────
@@ -325,55 +334,46 @@ def get_transport_config_class(name: str) -> type[BaseTransportConfig]:
     return _TRANSPORT_CONFIG_CLASSES.get(name, BaseTransportConfig)
 
 
+def _apply_to_tomlkit_doc(doc: Any, updates: dict[str, Any]) -> None:  # noqa: ANN401
+    """Recursively apply plain-dict *updates* into a tomlkit document in-place.
+
+    Recurses into existing sub-tables so that comments inside nested sections
+    are preserved.  New keys are inserted via simple assignment (tomlkit will
+    create the appropriate node type automatically).
+    """
+    for key, value in updates.items():
+        if isinstance(value, dict) and key in doc and hasattr(doc[key], "__setitem__"):
+            _apply_to_tomlkit_doc(doc[key], value)
+        else:
+            doc[key] = value
+
+
 def update_transport_in_toml(
     path: str | Path,
     transport_name: str,
     updates: dict[str, Any],
 ) -> None:
-    """Apply *updates* to ``[transport.<transport_name>]`` in a TOML file.
-
-    Performs a clean round-trip using *tomli_w* when available, or falls back
-    to regex-based in-place text editing if *tomli_w* is not installed.
+    """Apply *updates* to ``[transport.<transport_name>]`` in a TOML file,
+    preserving all existing comments and formatting via a tomlkit round-trip.
     """
-    import re
+    import tomlkit
 
     p = Path(path)
+    if p.exists():
+        with p.open(encoding="utf-8") as f:
+            doc: Any = tomlkit.load(f)
+    else:
+        doc = tomlkit.document()
 
-    try:
-        import tomli_w
+    if "transport" not in doc:
+        doc.add("transport", tomlkit.table())
+    if transport_name not in doc["transport"]:
+        doc["transport"].add(transport_name, tomlkit.table())
 
-        existing_data: dict[str, Any] = {}
-        if p.exists():
-            with p.open("rb") as f:
-                existing_data = tomllib.load(f)
-
-        if "transport" not in existing_data:
-            existing_data["transport"] = {}
-        if transport_name not in existing_data["transport"]:
-            existing_data["transport"][transport_name] = {}
-        existing_data["transport"][transport_name].update(updates)
-
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(tomli_w.dumps(existing_data), encoding="utf-8")
-        return
-    except ImportError:
-        pass
-
-    # Fallback: regex-based in-place editing
-    existing = p.read_text(encoding="utf-8") if p.exists() else ""
-    section_header = f"[transport.{transport_name}]"
-    if section_header not in existing:
-        existing = existing.rstrip() + f"\n\n{section_header}\n"
-    for key, value in updates.items():
-        val_str = "true" if value is True else "false" if value is False else repr(value)
-        pattern = re.compile(rf"(?m)^(\s*{re.escape(key)}\s*=\s*).*$")
-        if pattern.search(existing):
-            existing = pattern.sub(rf"\g<1>{val_str}", existing, count=1)
-        else:
-            existing = existing.rstrip() + f"\n{key} = {val_str}\n"
+    _apply_to_tomlkit_doc(doc["transport"][transport_name], updates)
 
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(existing, encoding="utf-8")
+    p.write_text(tomlkit.dumps(doc), encoding="utf-8")
 
 
 def _apply_env_overrides(data: dict[str, Any]) -> dict[str, Any]:
@@ -477,9 +477,18 @@ class ConfigManager:
         return _diff_config(old_dump, new_dump)
 
     def save(self) -> None:
-        """Serialize the in-memory config to *self._path*."""
+        """Serialize the in-memory config to *self._path*, preserving comments."""
+        import tomlkit
+
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        self._path.write_text(self._config.to_toml(), encoding="utf-8")
+        new_data = tomllib.loads(self._config.to_toml())
+        if self._path.exists():
+            with self._path.open(encoding="utf-8") as f:
+                doc: Any = tomlkit.load(f)
+            _apply_to_tomlkit_doc(doc, new_data)
+            self._path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+        else:
+            self._path.write_text(self._config.to_toml(), encoding="utf-8")
 
     # ── Accessors ─────────────────────────────────────────────────────────────
 
