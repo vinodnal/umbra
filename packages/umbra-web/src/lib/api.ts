@@ -176,6 +176,9 @@ export interface ConfigFieldSchema {
   description: string;
   default: unknown;
   enum: unknown[] | null;
+  pattern: string | null;
+  minimum: number | null;
+  maximum: number | null;
   required: boolean;
   hot_reload: boolean; // true ⟹ can apply via POST /config/reload (no restart needed)
   sensitive: boolean;

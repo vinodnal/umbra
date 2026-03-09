@@ -246,6 +246,12 @@ function ConfigSectionCard({
                   {fieldDef?.title && fieldDef.title !== key && (
                     <p className="mt-px text-[10px] text-muted-foreground/60">{fieldDef.title}</p>
                   )}
+                  <p
+                    className="mt-0.5 select-all text-[9px] font-mono text-muted-foreground/30"
+                    title="Set this field via environment variable"
+                  >
+                    UMBRA_{sectionName.toUpperCase()}__{key.toUpperCase()}
+                  </p>
                 </div>
                 <div className="flex-1 min-w-0">
                   {isEditing ? (
@@ -265,8 +271,22 @@ function ConfigSectionCard({
                     </p>
                   )}
                 </div>
-                <div className="shrink-0 text-[10px] text-muted-foreground/40 font-mono">
-                  {fieldDef?.type ?? typeof value}
+                <div className="shrink-0 text-right">
+                  <span className="text-[10px] text-muted-foreground/40 font-mono">
+                    {fieldDef?.type ?? typeof value}
+                    {fieldDef?.minimum != null && fieldDef?.maximum != null
+                      ? ` [${fieldDef.minimum}–${fieldDef.maximum}]`
+                      : fieldDef?.minimum != null
+                      ? ` [≥${fieldDef.minimum}]`
+                      : fieldDef?.maximum != null
+                      ? ` [≤${fieldDef.maximum}]`
+                      : ''}
+                  </span>
+                  {fieldDef?.enum && (fieldDef.enum as unknown[]).length > 0 && (
+                    <p className="mt-0.5 text-[9px] text-muted-foreground/30 font-mono">
+                      {(fieldDef.enum as unknown[]).join(' | ')}
+                    </p>
+                  )}
                 </div>
               </div>
             );
@@ -655,6 +675,15 @@ export default function ConfigPage() {
               <code className="rounded bg-secondary px-1 py-0.5 font-mono">cors_origins</code>, and{' '}
               <code className="rounded bg-secondary px-1 py-0.5 font-mono">allowed_keys_dir</code>{' '}
               to the running daemon without a restart.
+            </p>
+            <p>
+              <strong className="text-foreground/70">Env overrides:</strong> Set any field with{' '}
+              <code className="rounded bg-secondary px-1 py-0.5 font-mono">UMBRA_SECTION__KEY=value</code>{' '}
+              (double underscore). Nested keys also work:{' '}
+              <code className="rounded bg-secondary px-1 py-0.5 font-mono">UMBRA_GENERAL__LOG__LEVEL=debug</code>.{' '}
+              Env vars take precedence over{' '}
+              <code className="rounded bg-secondary px-1 py-0.5 font-mono">umbra.toml</code>.
+              Each field&apos;s env var name is shown below the field key.
             </p>
           </div>
         </>

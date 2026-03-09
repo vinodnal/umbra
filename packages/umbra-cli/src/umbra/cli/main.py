@@ -406,6 +406,80 @@ def config_set(
         raise typer.Exit(1)  # noqa: B904
 
 
+@config_app.command("env")
+def config_env(
+    section: str = typer.Argument("", help="Section to filter (omit for all sections)."),
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+) -> None:
+    """Print the environment variable name for each config field.
+
+    Uses the UMBRA_<SECTION>__<KEY> format (double underscore).
+
+    Examples::
+
+      UMBRA_GENERAL__MODE=bridge
+      UMBRA_GENERAL__LOG__LEVEL=debug
+      UMBRA_SERVER__MAX_SESSIONS=500
+      UMBRA_API__API_KEY=my-secret
+    """
+    from umbra.common.config import (
+        load_config_or_default,
+    )
+
+    cfg = load_config_or_default(config)
+    _SECTION_MODELS: dict[str, Any] = {
+        "general": cfg.general,
+        "client": cfg.client,
+        "server": cfg.server,
+        "api": cfg.api,
+        "metrics": cfg.metrics,
+    }
+
+    sections_to_show = [section] if section else list(_SECTION_MODELS.keys())
+    for s in sections_to_show:
+        if s not in _SECTION_MODELS:
+            err_console.print(
+                f"Unknown section: {s!r}. Valid sections: {', '.join(_SECTION_MODELS)}"
+            )
+            raise typer.Exit(1)
+
+    _SENSITIVE = frozenset({"password", "api_key", "token", "secret", "cookie"})
+
+    table = Table(title="Config → Env Var Mapping  (UMBRA_<SECTION>__<KEY>)")
+    table.add_column("Section", style="cyan")
+    table.add_column("Field", style="magenta")
+    table.add_column("Env Var", style="green")
+    table.add_column("Current Value")
+
+    for sec in sections_to_show:
+        sec_instance = _SECTION_MODELS[sec]
+        sec_dict: dict[str, Any] = (
+            sec_instance.model_dump() if hasattr(sec_instance, "model_dump") else {}
+        )
+        for field_name, value in sec_dict.items():
+            env_var = f"UMBRA_{sec.upper()}__{field_name.upper()}"
+            is_sensitive = any(tok in field_name.lower() for tok in _SENSITIVE)
+            if is_sensitive and value:
+                val_str = "***"
+            elif value is not None:
+                val_str = str(value)
+            else:
+                val_str = "—"
+            table.add_row(sec, field_name, env_var, val_str)
+
+    console.print(table)
+    console.print()
+    console.print(
+        "[dim]Format:  [green]UMBRA_<SECTION>__<KEY>=<value>[/green]  "
+        "(double underscore separator)[/dim]"
+    )
+    console.print("[dim]Nested:  [green]UMBRA_GENERAL__LOG__LEVEL=debug[/green][/dim]")
+    console.print(
+        "[dim]Note:    Hyphens in transport names are not supported in env var names.[/dim]"
+    )
+    console.print("[dim]         Use the config file for transport-specific settings.[/dim]")
+
+
 @config_app.command("edit")
 def config_edit(
     config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
