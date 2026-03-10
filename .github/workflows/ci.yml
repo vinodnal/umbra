@@ -98,7 +98,7 @@ jobs:
         with:
           node-version: "20"
           cache: pnpm
-          cache-dependency-path: packages/umbra-web/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install Node dependencies
         run: pnpm --filter umbra-web install --frozen-lockfile
