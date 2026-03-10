@@ -852,10 +852,19 @@ def create_app(
             raw[section] = merged_section
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(tomli_w.dumps(raw).encode())
+            # Sync in-memory cfg so subsequent reads and saves see proper typed models.
+            import contextlib
+
+            with contextlib.suppress(Exception):
+                setattr(cfg, section, _FALLBACK_MODELS[section].model_validate(merged_section))
         except Exception as exc:
             raise HTTPException(status_code=422, detail=f"Invalid config: {exc}") from exc
 
-        # Apply hot-reloadable fields live.
+        # Identify hot-reloadable fields that were touched.
+        # cfg is already up-to-date (either via mgr.update() or the fallback block above),
+        # so we only need to record which keys changed for the WS broadcast.
+        # Do NOT re-assign from raw body.data — that would replace typed Pydantic sub-models
+        # (e.g. LogConfig) with plain dicts, corrupting the in-memory config.
         _HOT_RELOAD_FIELDS = {
             "general": ["log"],
             "api": ["api_key", "cors_origins"],
@@ -864,10 +873,7 @@ def create_app(
         reloaded: list[str] = []
         for key in _HOT_RELOAD_FIELDS.get(section, []):
             if key in body.data:
-                section_model = getattr(cfg, section, None)
-                if section_model is not None and hasattr(section_model, key):
-                    setattr(section_model, key, body.data[key])
-                    reloaded.append(f"{section}.{key}")
+                reloaded.append(f"{section}.{key}")
 
         if reloaded:
             await _broadcast("config_reloaded", {"fields": reloaded})
