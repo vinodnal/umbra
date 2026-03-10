@@ -68,7 +68,7 @@ def _register_trace_level() -> None:
     """
     try:
         import structlog._native as _native
-    except Exception:
+    except ImportError:
         # If structlog internals are unavailable, skip patching — runtime will
         # still work without a `.trace()` convenience method.
         return
@@ -81,7 +81,7 @@ def _register_trace_level() -> None:
         level_to_name = getattr(_native, "LEVEL_TO_NAME", None)
         if level_to_name is not None and _TRACE in level_to_name:
             return
-    except Exception:
+    except AttributeError:
         # If the expected internals aren't present, abort safely.
         return
 
