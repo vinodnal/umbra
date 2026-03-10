@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "umbra-api"
-version = "0.3.3"
+version = "0.3.4"
 description = "Umbra REST API server and WebSocket event stream"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-or-later" }

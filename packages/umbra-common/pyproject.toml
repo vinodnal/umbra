@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "umbra-common"
-version = "0.3.3"
+version = "0.3.4"
 description = "Umbra shared types, configuration, logging, and error hierarchy"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-or-later" }

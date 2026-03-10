@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "umbra-transport-social"
-version = "0.3.3"
+version = "0.3.4"
 description = "Umbra social media transports: WhatsApp, Facebook Messenger, Instagram"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-or-later" }
