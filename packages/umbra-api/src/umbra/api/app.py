@@ -842,14 +842,19 @@ def create_app(
             raw.setdefault(section, {})
             merged_section = _deep_merge(raw[section], body.data)
             # Validate the merged section before persisting.
+            # Use the validated model's dump (exclude_none=True) when writing so
+            # that None-valued Optional fields (e.g. http_listen=null) don't reach
+            # tomli_w, which cannot serialise TOML null.
             if section in _FALLBACK_MODELS:
                 try:
-                    _FALLBACK_MODELS[section].model_validate(merged_section)
+                    validated = _FALLBACK_MODELS[section].model_validate(merged_section)
                 except Exception as val_exc:
                     raise HTTPException(
                         status_code=422, detail=f"Invalid config: {val_exc}"
                     ) from val_exc
-            raw[section] = merged_section
+                raw[section] = validated.model_dump(exclude_none=True)
+            else:
+                raw[section] = merged_section
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(tomli_w.dumps(raw).encode())
             # Sync in-memory cfg so subsequent reads and saves see proper typed models.

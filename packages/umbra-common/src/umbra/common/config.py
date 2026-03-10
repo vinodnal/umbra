@@ -581,9 +581,17 @@ def _apply_to_tomlkit_doc(doc: Any, updates: dict[str, Any]) -> None:  # noqa: A
     Recurses into existing sub-tables so that comments inside nested sections
     are preserved.  New keys are inserted via simple assignment (tomlkit will
     create the appropriate node type automatically).
+
+    ``None`` values are treated as deletions: the corresponding key is removed
+    from the document if it exists.  TOML has no null type, so silently writing
+    ``None`` would cause tomlkit to crash on the next ``dumps()`` call.
     """
     for key, value in updates.items():
-        if isinstance(value, dict) and key in doc and hasattr(doc[key], "__setitem__"):
+        if value is None:
+            # TOML has no null; remove the key so optional fields can be cleared.
+            if key in doc:
+                del doc[key]
+        elif isinstance(value, dict) and key in doc and hasattr(doc[key], "__setitem__"):
             _apply_to_tomlkit_doc(doc[key], value)
         else:
             doc[key] = value
