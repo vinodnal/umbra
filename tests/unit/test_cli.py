@@ -6,6 +6,7 @@ Tests that require file I/O use tmp_path fixtures.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 from typer.testing import CliRunner
@@ -24,6 +25,13 @@ runner = CliRunner()
 # ──────────────────────────────────────────────────────────────────────────────
 # Helpers
 # ──────────────────────────────────────────────────────────────────────────────
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
+
+
+def strip_ansi(text: str) -> str:
+    """Remove ANSI escape codes so plain-text assertions work in all environments."""
+    return _ANSI_RE.sub("", text)
 
 
 def invoke(*args: str) -> Result:  # type: ignore[name-defined]
@@ -817,9 +825,10 @@ class TestLogsCommand:
     def test_help_shows_new_flags(self) -> None:
         result = invoke("logs", "--help")
         assert result.exit_code == 0
-        assert "--follow" in result.output or "-f" in result.output
-        assert "--source" in result.output
-        assert "--file" in result.output
+        plain = strip_ansi(result.output)
+        assert "--follow" in plain or "-f" in plain
+        assert "--source" in plain
+        assert "--file" in plain
 
     def test_explicit_file_no_follow_dumps_and_exits(self, tmp_path: Path) -> None:
         log_file = tmp_path / "my.log"
