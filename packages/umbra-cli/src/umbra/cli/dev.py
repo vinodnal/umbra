@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
 import platform
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -16,6 +18,7 @@ import time
 from typing import Annotated, Any
 
 from rich.console import Console
+from rich.markup import escape as _markup_escape
 from rich.table import Table
 import typer
 
@@ -34,22 +37,25 @@ dev_app = typer.Typer(
 # api_port = port of the embedded REST API (None if not applicable).
 _COMPONENTS = {
     "server": {
-        "cmd": ["uv", "run", "umbra", "start", "--config", "config/dev-server.toml"],
+        "cmd": ["uv", "run", "--no-sync", "umbra", "start", "--config", "config/dev-server.toml"],
         "desc": "Tunnel server  (API :8081)",
         "port": 9000,
         "api_port": 8081,
+        "supports_reload": True,
     },
     "client": {
-        "cmd": ["uv", "run", "umbra", "start", "--config", "config/dev-client.toml"],
-        "desc": "Tunnel client  (SOCKS5 :1080 / HTTP :8080 / API :8082)",
+        "cmd": ["uv", "run", "--no-sync", "umbra", "start", "--config", "config/dev-client.toml"],
+        "desc": "Tunnel client  (SOCKS5 :1080 / HTTP :8080 / API :8082 / metrics :9101)",
         "port": 1080,
         "api_port": 8082,
+        "supports_reload": True,
     },
     "web": {
         "cmd": ["pnpm", "--filter", "umbra-web", "dev"],
         "desc": "Next.js dashboard  :3000",
         "port": 3000,
         "api_port": None,
+        "supports_reload": False,
     },
 }
 
@@ -93,6 +99,65 @@ def _save_state(root: Path, state: dict[str, Any]) -> None:
     (root / _DEV_STATE_FILE).write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
+def _start_component(root: Path, state: dict[str, Any], name: str, *, reload: bool = False) -> bool:
+    """Start one component, update state, and print status. Returns success."""
+    if name not in _COMPONENTS:
+        err_console.print(f"Unknown component: {name!r}. Choose from: {', '.join(_COMPONENTS)}")
+        return False
+
+    existing = state.get(name, {})
+    if existing and _pid_alive(existing.get("pid", -1)):
+        console.print(f"[yellow]{name:8s}[/yellow]  already running (PID {existing['pid']})")
+        return True
+
+    cfg = _COMPONENTS[name]
+    log_dir = root / _DEV_LOG_DIR
+    log_dir.mkdir(exist_ok=True)
+    log_file = log_dir / f"{name}.log"
+
+    with open(log_file, "w", encoding="utf-8") as lf:
+        lf.write(f"{'=' * 60}\nStarted at {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'=' * 60}\n")
+        is_windows = platform.system() == "Windows"
+        cmd_list = list(cfg["cmd"])  # type: ignore[call-overload]
+        if reload and cfg.get("supports_reload"):
+            cmd_list.append("--reload")
+        cmd_arg: list[str] | str = subprocess.list2cmdline(cmd_list) if is_windows else cmd_list
+        proc = subprocess.Popen(  # noqa: S603
+            cmd_arg,
+            cwd=root,
+            stdout=lf,
+            stderr=lf,
+            shell=is_windows,
+            creationflags=(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if is_windows else 0),
+        )
+
+    state[name] = {"pid": proc.pid, "log": str(log_file.relative_to(root)), "reload": reload}
+    _save_state(root, state)
+    console.print(
+        f"[green]{name:8s}[/green]  started (PID {proc.pid}) "
+        f"-> [dim]{cfg['desc']}[/dim]  log: [cyan].umbra-dev-logs/{name}.log[/cyan]"
+    )
+    return True
+
+
+def _stop_component(root: Path, state: dict[str, Any], name: str) -> None:
+    info = state.get(name)
+    if not info:
+        console.print(f"[dim]{name:8s}  not tracked[/dim]")
+        return
+    pid = info.get("pid", -1)
+    if _pid_alive(pid):
+        _kill_pid(pid)
+        if _pid_alive(pid):
+            err_console.print(f"{name:8s}  WARNING: process still alive after kill (PID {pid})")
+        else:
+            console.print(f"[red]{name:8s}[/red]  stopped (PID {pid})")
+    else:
+        console.print(f"[dim]{name:8s}  was not running (PID {pid})[/dim]")
+    del state[name]
+    _save_state(root, state)
+
+
 def _pid_alive(pid: int) -> bool:
     if sys.platform == "win32":
         import ctypes
@@ -129,7 +194,7 @@ def _kill_pid(pid: int) -> None:
             # CTRL_BREAK_EVENT is delivered to every process in the group
             # (the group was created with CREATE_NEW_PROCESS_GROUP in dev_up).
             # Python's asyncio/anyio event loop translates it to
-            # KeyboardInterrupt → task-group cancellation → daemon.close().
+            # KeyboardInterrupt -> task-group cancellation -> daemon.close().
             import contextlib
 
             with contextlib.suppress(OSError, PermissionError):
@@ -207,27 +272,27 @@ def dev_setup(
     server_key_path = keys_dir / "server.key"
     if server_key_path.exists() and not force:
         server_kp = KeyPair.load(server_key_path)
-        console.print(f"[dim]server key  exists   → {server_key_path.relative_to(root)}[/dim]")
+        console.print(f"[dim]server key  exists   -> {server_key_path.relative_to(root)}[/dim]")
     else:
         server_kp = KeyPair.generate_and_save(server_key_path)
-        console.print(f"[green]server key  created  → {server_key_path.relative_to(root)}[/green]")
+        console.print(f"[green]server key  created  -> {server_key_path.relative_to(root)}[/green]")
     console.print(f"             fingerprint: [cyan]{server_kp.fingerprint}[/cyan]")
 
     # ── Client key ────────────────────────────────────────────────────────────
     client_key_path = keys_dir / "client.key"
     if client_key_path.exists() and not force:
         client_kp = KeyPair.load(client_key_path)
-        console.print(f"[dim]client key  exists   → {client_key_path.relative_to(root)}[/dim]")
+        console.print(f"[dim]client key  exists   -> {client_key_path.relative_to(root)}[/dim]")
     else:
         client_kp = KeyPair.generate_and_save(client_key_path)
-        console.print(f"[green]client key  created  → {client_key_path.relative_to(root)}[/green]")
+        console.print(f"[green]client key  created  -> {client_key_path.relative_to(root)}[/green]")
     console.print(f"             fingerprint: [cyan]{client_kp.fingerprint}[/cyan]")
 
     # ── Register client public key ────────────────────────────────────────────
     client_pub_path = allowed_dir / "client.pub"
     client_pub_b64 = base64.b64encode(client_kp.public).decode()
     client_pub_path.write_text(f"base64:{client_pub_b64}\n", encoding="utf-8")
-    console.print(f"[green]allowed key written  → {client_pub_path.relative_to(root)}[/green]")
+    console.print(f"[green]allowed key written  -> {client_pub_path.relative_to(root)}[/green]")
 
     # ── Patch server_public_key in dev-client.toml ────────────────────────────
     server_pub_b64 = base64.b64encode(server_kp.public).decode()
@@ -246,8 +311,28 @@ def dev_setup(
         else:
             console.print("[dim]dev-client.toml  server_public_key already current[/dim]")
 
-    # ── Twitter/X credentials ─────────────────────────────────────────────────
+    # ── State directories ─────────────────────────────────────────────────────
+    # Create all session-state directories up front so transport daemons don't
+    # crash on first start because the directory doesn't exist yet.
+    _STATE_DIRS = [
+        "state/twitter-server",
+        "state/twitter-client",
+        "state/whatsapp-server",
+        "state/whatsapp-client",
+        "state/messenger-server",
+        "state/messenger-client",
+        "state/instagram-server",
+        "state/instagram-client",
+    ]
+    for d in _STATE_DIRS:
+        (root / d).mkdir(parents=True, exist_ok=True)
+    console.print(f"[green]state dirs   created  -> state/*[/green]  ({len(_STATE_DIRS)} dirs)")
+
+    # ── Social-transport credentials ──────────────────────────────────────────
     _setup_twitter_credentials(root)
+    _setup_whatsapp_credentials(root)
+    _setup_messenger_credentials(root)
+    _setup_instagram_credentials(root)
 
     # ── pre-commit hooks ──────────────────────────────────────────────────────
     console.print()
@@ -272,7 +357,19 @@ def dev_setup(
         console.print(f"[yellow]pre-commit install skipped: {exc}[/yellow]")
 
     console.print()
-    console.print("[bold green]Setup complete.[/bold green] Start the dev stack:")
+    console.print("[bold green]Setup complete.[/bold green]")
+    console.print()
+    console.print("[bold]Port assignments:[/bold]")
+    console.print("  Tunnel server   [cyan]0.0.0.0:9000[/cyan]          (Noise IK listener)")
+    console.print("  SOCKS5 proxy    [cyan]127.0.0.1:1080[/cyan]")
+    console.print("  HTTP proxy      [cyan]127.0.0.1:8080[/cyan]")
+    console.print("  Server API      [cyan]http://127.0.0.1:8081/docs[/cyan]")
+    console.print("  Client API      [cyan]http://127.0.0.1:8082/docs[/cyan]")
+    console.print("  Server metrics  [cyan]http://127.0.0.1:9100/metrics[/cyan]")
+    console.print("  Client metrics  [cyan]http://127.0.0.1:9101/metrics[/cyan]")
+    console.print("  Web dashboard   [cyan]http://localhost:3000[/cyan]")
+    console.print()
+    console.print("Start the dev stack:")
     console.print("  [cyan]umbra dev up[/cyan]")
 
 
@@ -300,6 +397,134 @@ def _patch_toml(cfg_path: Path, fields: dict[str, str | bool]) -> bool:
         cfg_path.write_text(text, encoding="utf-8")
         return True
     return False
+
+
+def _setup_whatsapp_credentials(root: Path) -> None:
+    """Patch WhatsApp phone numbers from UMBRA_DEV_WHATSAPP_* env vars."""
+    s_phone = os.environ.get("UMBRA_DEV_WHATSAPP_SERVER_PHONE", "")
+    c_phone = os.environ.get("UMBRA_DEV_WHATSAPP_CLIENT_PHONE", "")
+
+    console.print()
+    client_cfg = root / "config" / "dev-client.toml"
+    server_cfg = root / "config" / "dev-server.toml"
+
+    if s_phone:
+        changed = _patch_toml(server_cfg, {"phone": s_phone})
+        console.print(
+            f"[green]whatsapp server  {'updated' if changed else 'already current'} "
+            f"(phone: {s_phone})[/green]"
+        )
+    else:
+        console.print(
+            "[dim]whatsapp server  disabled — set UMBRA_DEV_WHATSAPP_SERVER_PHONE to enable[/dim]"
+        )
+
+    if c_phone:
+        changed = _patch_toml(client_cfg, {"phone": c_phone})
+        console.print(
+            f"[green]whatsapp client  {'updated' if changed else 'already current'} "
+            f"(phone: {c_phone})[/green]"
+        )
+    else:
+        console.print(
+            "[dim]whatsapp client  disabled — set UMBRA_DEV_WHATSAPP_CLIENT_PHONE to enable[/dim]"
+        )
+
+
+def _setup_messenger_credentials(root: Path) -> None:
+    """Patch Messenger credentials from UMBRA_DEV_MESSENGER_* env vars."""
+    s_user = os.environ.get("UMBRA_DEV_MESSENGER_SERVER_USERNAME", "")
+    s_pass = os.environ.get("UMBRA_DEV_MESSENGER_SERVER_PASSWORD", "")
+    c_user = os.environ.get("UMBRA_DEV_MESSENGER_CLIENT_USERNAME", "")
+    c_pass = os.environ.get("UMBRA_DEV_MESSENGER_CLIENT_PASSWORD", "")
+
+    console.print()
+    client_cfg = root / "config" / "dev-client.toml"
+    server_cfg = root / "config" / "dev-server.toml"
+
+    if s_user and s_pass:
+        changed = _patch_toml(server_cfg, {"enabled": True, "username": s_user, "password": s_pass})
+        console.print(
+            f"[green]messenger server  {'updated' if changed else 'already current'} "
+            f"(user: {s_user})[/green]"
+        )
+    else:
+        missing = [
+            v
+            for v, val in [
+                ("UMBRA_DEV_MESSENGER_SERVER_USERNAME", s_user),
+                ("UMBRA_DEV_MESSENGER_SERVER_PASSWORD", s_pass),
+            ]
+            if not val
+        ]
+        console.print(f"[dim]messenger server  disabled — set {', '.join(missing)} to enable[/dim]")
+
+    if c_user and c_pass:
+        changed = _patch_toml(client_cfg, {"enabled": True, "username": c_user, "password": c_pass})
+        console.print(
+            f"[green]messenger client  {'updated' if changed else 'already current'} "
+            f"(user: {c_user})[/green]"
+        )
+    else:
+        missing_c = [
+            v
+            for v, val in [
+                ("UMBRA_DEV_MESSENGER_CLIENT_USERNAME", c_user),
+                ("UMBRA_DEV_MESSENGER_CLIENT_PASSWORD", c_pass),
+            ]
+            if not val
+        ]
+        console.print(
+            f"[dim]messenger client  disabled — set {', '.join(missing_c)} to enable[/dim]"
+        )
+
+
+def _setup_instagram_credentials(root: Path) -> None:
+    """Patch Instagram credentials from UMBRA_DEV_INSTAGRAM_* env vars."""
+    s_user = os.environ.get("UMBRA_DEV_INSTAGRAM_SERVER_USERNAME", "")
+    s_pass = os.environ.get("UMBRA_DEV_INSTAGRAM_SERVER_PASSWORD", "")
+    c_user = os.environ.get("UMBRA_DEV_INSTAGRAM_CLIENT_USERNAME", "")
+    c_pass = os.environ.get("UMBRA_DEV_INSTAGRAM_CLIENT_PASSWORD", "")
+
+    console.print()
+    client_cfg = root / "config" / "dev-client.toml"
+    server_cfg = root / "config" / "dev-server.toml"
+
+    if s_user and s_pass:
+        changed = _patch_toml(server_cfg, {"enabled": True, "username": s_user, "password": s_pass})
+        console.print(
+            f"[green]instagram server  {'updated' if changed else 'already current'} "
+            f"(user: @{s_user})[/green]"
+        )
+    else:
+        missing = [
+            v
+            for v, val in [
+                ("UMBRA_DEV_INSTAGRAM_SERVER_USERNAME", s_user),
+                ("UMBRA_DEV_INSTAGRAM_SERVER_PASSWORD", s_pass),
+            ]
+            if not val
+        ]
+        console.print(f"[dim]instagram server  disabled — set {', '.join(missing)} to enable[/dim]")
+
+    if c_user and c_pass:
+        changed = _patch_toml(client_cfg, {"enabled": True, "username": c_user, "password": c_pass})
+        console.print(
+            f"[green]instagram client  {'updated' if changed else 'already current'} "
+            f"(user: @{c_user})[/green]"
+        )
+    else:
+        missing_c = [
+            v
+            for v, val in [
+                ("UMBRA_DEV_INSTAGRAM_CLIENT_USERNAME", c_user),
+                ("UMBRA_DEV_INSTAGRAM_CLIENT_PASSWORD", c_pass),
+            ]
+            if not val
+        ]
+        console.print(
+            f"[dim]instagram client  disabled — set {', '.join(missing_c)} to enable[/dim]"
+        )
 
 
 def _setup_twitter_credentials(root: Path) -> None:
@@ -384,6 +609,16 @@ def dev_up(
         int,
         typer.Option("--lines", "-n", help="Historical lines per component when --follow is set."),
     ] = 20,
+    watch: Annotated[
+        bool,
+        typer.Option(
+            "--watch/--no-watch",
+            help=(
+                "Watch Python files under packages/**/src/** and auto-restart "
+                "server+client on changes (enabled by default)."
+            ),
+        ),
+    ] = True,
 ) -> None:
     """Start dev stack components as background processes.
 
@@ -402,6 +637,14 @@ def dev_up(
         dev_setup()
         console.print()
 
+    # Sync the venv once before starting any components.  This avoids a
+    # Windows race condition where two concurrent `uv run` invocations both
+    # try to overwrite umbra.exe ("Access is denied" / os error 5).  The
+    # component commands use `--no-sync` so they never trigger a reinstall.
+    console.print("[dim]Syncing venv...[/dim]", end=" ")
+    _run(["uv", "sync"], cwd=root, check=False)
+    console.print("[dim]done[/dim]")
+
     state = _load_state(root)
 
     components_to_start = (
@@ -415,41 +658,7 @@ def dev_up(
             err_console.print(f"Unknown component: {name!r}. Choose from: {', '.join(_COMPONENTS)}")
             raise typer.Exit(1)
 
-        # Check if already running
-        existing = state.get(name, {})
-        if existing and _pid_alive(existing.get("pid", -1)):
-            console.print(f"[yellow]{name:8s}[/yellow]  already running (PID {existing['pid']})")
-            continue
-
-        cfg = _COMPONENTS[name]
-        log_file = log_dir / f"{name}.log"
-
-        with open(log_file, "w", encoding="utf-8") as lf:
-            lf.write(f"{'=' * 60}\nStarted at {time.strftime('%Y-%m-%d %H:%M:%S')}\n{'=' * 60}\n")
-            # On Windows use shell=True so .cmd wrappers (pnpm, etc.) resolve.
-            # shell=True requires a string argument on Windows.
-            is_windows = platform.system() == "Windows"
-            cmd_list = list(cfg["cmd"])  # type: ignore[call-overload]
-            cmd_arg: list[str] | str = subprocess.list2cmdline(cmd_list) if is_windows else cmd_list
-            proc = subprocess.Popen(  # noqa: S603
-                cmd_arg,
-                cwd=root,
-                stdout=lf,
-                stderr=lf,
-                shell=is_windows,
-                # Detach on Windows so it survives the parent shell
-                creationflags=(
-                    getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if is_windows else 0
-                ),
-            )
-
-        state[name] = {"pid": proc.pid, "log": str(log_file.relative_to(root))}
-        _save_state(root, state)
-
-        console.print(
-            f"[green]{name:8s}[/green]  started (PID {proc.pid}) "
-            f"→ [dim]{cfg['desc']}[/dim]  log: [cyan].umbra-dev-logs/{name}.log[/cyan]"
-        )
+        _start_component(root, state, name, reload=watch)
 
     console.print()
     console.print("[bold]Dev stack endpoints:[/bold]")
@@ -473,6 +682,11 @@ def dev_up(
         "Status:        [cyan]umbra status[/cyan]  or  [cyan]umbra status --role client[/cyan]"
     )
     console.print("Stop:          [cyan]umbra dev down[/cyan]")
+    console.print(
+        f"Auto-reload:   [{'green' if watch else 'yellow'}]{'enabled' if watch else 'disabled'}"
+        f"[/{'green' if watch else 'yellow'}]  "
+        f"([dim]--reload via hupper[/dim] -> server + client)"
+    )
 
     if follow:
         console.print()
@@ -498,27 +712,13 @@ def dev_down(
         return
 
     targets = (
-        list(state.keys()) if component == "all" else [c.strip() for c in component.split(",")]
+        [k for k in state if not k.startswith("_")]
+        if component == "all"
+        else [c.strip() for c in component.split(",")]
     )
 
     for name in targets:
-        info = state.get(name)
-        if not info:
-            console.print(f"[dim]{name:8s}  not tracked[/dim]")
-            continue
-        pid = info.get("pid", -1)
-        if _pid_alive(pid):
-            _kill_pid(pid)
-            if _pid_alive(pid):
-                err_console.print(f"{name:8s}  WARNING: process still alive after kill (PID {pid})")
-            else:
-                console.print(f"[red]{name:8s}[/red]  stopped (PID {pid})")
-        else:
-            console.print(f"[dim]{name:8s}  was not running (PID {pid})[/dim]")
-        # Save state immediately after each kill so a Ctrl+C mid-shutdown
-        # never leaves already-killed entries in the state file.
-        del state[name]
-        _save_state(root, state)
+        _stop_component(root, state, name)
 
 
 # ── ps ────────────────────────────────────────────────────────────────────────
@@ -580,6 +780,34 @@ _LOG_COLORS: dict[str, str] = {
     "web": "magenta",
 }
 
+# Maps dev component names to their TOML config files (relative to workspace root).
+_DEV_COMPONENT_CONFIGS: dict[str, str] = {
+    "server": "config/dev-server.toml",
+    "client": "config/dev-client.toml",
+}
+
+# Colour map for structured log levels.
+_LEVEL_COLORS: dict[str, str] = {
+    "trace": "dim",
+    "debug": "dim",
+    "info": "cyan",
+    "warning": "yellow",
+    "warn": "yellow",
+    "error": "red",
+    "critical": "bold red",
+}
+
+# Matches the level token printed by structlog's ConsoleRenderer: e.g. [info     ]
+_LOG_LEVEL_RE = re.compile(r"\[(trace|debug|info|warning|warn|error|critical)\s*\]", re.IGNORECASE)
+
+# ANSI escape sequences that may appear in raw log file content.
+_LOG_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[mGKHFACBDJsurSTLMlhp]")
+
+
+def _sanitize_line(line: str) -> str:
+    """Strip ANSI escape sequences and escape Rich markup from a log line."""
+    return _markup_escape(_LOG_ANSI_RE.sub("", line))
+
 
 def _tail_file_into_queue(
     name: str,
@@ -591,15 +819,12 @@ def _tail_file_into_queue(
     """Read the last *lines* of *log_file*, then stream new lines into *q*.
 
     Each item pushed is ``(component_name, line_text)``.
-    Pushes ``None`` when done (only if ``stop`` is set before new data arrives).
     """
     try:
         with open(log_file, encoding="utf-8", errors="replace") as f:
-            # Emit the last `lines` lines as historical context
             content = f.read().splitlines()
             for line in content[-lines:]:
                 q.put((name, line))
-            # Follow new lines until stop is requested
             while not stop.is_set():
                 line = f.readline()
                 if line:
@@ -610,6 +835,132 @@ def _tail_file_into_queue(
         pass
 
 
+def _print_log_line(
+    name: str,
+    raw_line: str,
+    prefix_color: str,
+    no_prefix: bool,
+    use_color: bool,
+    label_width: int = 8,
+) -> None:
+    """Render one log line to the terminal with optional component prefix and level colour."""
+    clean = _sanitize_line(raw_line)
+    if use_color:
+        m = _LOG_LEVEL_RE.search(clean)
+        line_color = _LEVEL_COLORS.get(m.group(1).lower(), "") if m else ""
+        prefix = "" if no_prefix else f"[{prefix_color}]{name:<{label_width}}[/{prefix_color}] │ "
+        if line_color:
+            console.print(f"{prefix}[{line_color}]{clean}[/{line_color}]")
+        else:
+            console.print(f"{prefix}{clean}")
+    else:
+        # Non-TTY: emit plain bytes so pipes/files stay clean.
+        prefix = "" if no_prefix else f"{name:<{label_width}} │ "
+        sys.stdout.write(f"{prefix}{clean}\n")
+        sys.stdout.flush()
+
+
+def _resolve_log_file_for_component(root: Path, name: str) -> Path | None:
+    """Return the best log file path for a dev component.
+
+    Priority:
+    1. ``general.log.file`` in the component's TOML config (config-driven, clean).
+    2. ``.umbra-dev-logs/<name>.log`` fallback (subprocess capture or web).
+    """
+    cfg_rel = _DEV_COMPONENT_CONFIGS.get(name)
+    if cfg_rel:
+        cfg_path = root / cfg_rel
+        if cfg_path.exists():
+            with contextlib.suppress(Exception):
+                from umbra.common.config import UmbraConfig
+
+                cfg = UmbraConfig.from_toml(cfg_path)
+                if cfg.general.log.file:
+                    candidate = Path(cfg.general.log.file)
+                    if not candidate.is_absolute():
+                        candidate = root / candidate
+                    return candidate
+    # Fallback: .umbra-dev-logs/<name>.log (always used for web)
+    fallback = root / _DEV_LOG_DIR / f"{name}.log"
+    return fallback if fallback.exists() else None
+
+
+def _follow_log_files(
+    targets: list[tuple[str, Path]],
+    lines: int = 50,
+    follow: bool = True,
+    no_prefix: bool = False,
+) -> None:
+    """Display and optionally follow one or more log files, merged into one stream.
+
+    This is the shared engine used by both ``umbra dev logs`` and ``umbra logs``.
+    Output is coloured only when the terminal is an interactive TTY; redirected
+    output is always plain text.
+    """
+    use_color = console.is_terminal
+
+    # Simple case: single file, no follow — read and exit.
+    if not follow and len(targets) == 1:
+        name, lf = targets[0]
+        try:
+            content = lf.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError as exc:
+            err_console.print(f"Cannot read {lf}: {exc}")
+            return
+        color = _LOG_COLORS.get(name, "white")
+        for line in content[-lines:]:
+            _print_log_line(name, line, color, no_prefix, use_color)
+        return
+
+    # Multi-file or follow: merge streams via queue + daemon threads.
+    log_q: queue.Queue[tuple[str, str] | None] = queue.Queue()
+    stop_event = threading.Event()
+
+    threads: list[threading.Thread] = []
+    for name, lf in targets:
+        t = threading.Thread(
+            target=_tail_file_into_queue,
+            args=(name, lf, log_q, lines, stop_event),
+            daemon=True,
+        )
+        t.start()
+        threads.append(t)
+
+    label_width = max(len(n) for n, _ in targets)
+    if follow:
+        sources = ", ".join(n for n, _ in targets)
+        console.print(f"[dim]--- following: {sources}  │  Ctrl+C to stop ---[/dim]")
+
+    try:
+        while True:
+            try:
+                item = log_q.get(timeout=0.3)
+            except queue.Empty:
+                if not follow:
+                    # Drain any remaining buffered lines and exit.
+                    while not log_q.empty():
+                        remaining = log_q.get_nowait()
+                        if remaining is None:
+                            break
+                        rname, rline = remaining
+                        rcolor = _LOG_COLORS.get(rname, "white")
+                        _print_log_line(rname, rline, rcolor, no_prefix, use_color, label_width)
+                    break
+                continue
+            if item is None:
+                break
+            name, line = item
+            color = _LOG_COLORS.get(name, "white")
+            _print_log_line(name, line, color, no_prefix, use_color, label_width)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_event.set()
+        # Give threads a short window to finish cleanly before the process exits.
+        for t in threads:
+            t.join(timeout=0.5)
+
+
 @dev_app.command("logs")
 def dev_logs(
     component: Annotated[
@@ -617,10 +968,10 @@ def dev_logs(
         typer.Argument(
             help=(
                 "Component(s) to tail: server|client|web|all, "
-                "or comma-separated list. Defaults to all running components."
+                "or comma-separated list. Defaults to server."
             )
         ),
-    ] = "all",
+    ] = "server",
     follow: Annotated[
         bool, typer.Option("--follow", "-f", help="Follow (tail -f) the log.")
     ] = True,
@@ -633,106 +984,56 @@ def dev_logs(
 ) -> None:
     """Tail logs from one or more dev components, merged into a single stream.
 
+    Log file paths are read from each component's TOML config (general.log.file).
+    Falls back to .umbra-dev-logs/<component>.log for web or unconfigured components.
+
+    This command is an alias for 'umbra logs' targeting the dev stack configs.
+
     Examples::
 
-      umbra dev logs            # follow all running components
-      umbra dev logs server     # follow server only
-      umbra dev logs server,web # follow server + web
-      umbra dev logs -n 100     # show last 100 lines per component then follow
+      umbra dev logs            # follow server log (default)
+      umbra dev logs client     # follow client log
+      umbra dev logs all        # follow server + client + web merged
+      umbra dev logs server,web # follow specific components
+      umbra dev logs -n 100     # show last 100 historical lines then follow
       umbra dev logs --no-follow server  # dump and exit
     """
     root = _find_root()
 
-    # Resolve target list
+    # Resolve component list.
     if component == "all":
-        targets = list(_COMPONENTS.keys())
+        target_names = list(_COMPONENTS.keys())
     else:
-        targets = [c.strip() for c in component.split(",")]
-        for name in targets:
+        target_names = [c.strip() for c in component.split(",")]
+        for name in target_names:
             if name not in _COMPONENTS:
                 err_console.print(
                     f"Unknown component: {name!r}. Choose from: {', '.join(_COMPONENTS)}"
                 )
                 raise typer.Exit(1)
 
-    # Filter to only components that have a log file
-    valid: list[str] = []
-    for name in targets:
-        lf = root / _DEV_LOG_DIR / f"{name}.log"
-        if lf.exists():
-            valid.append(name)
+    # Resolve log file for each component.
+    targets: list[tuple[str, Path]] = []
+    for name in target_names:
+        lf = _resolve_log_file_for_component(root, name)
+        if lf and lf.exists():
+            targets.append((name, lf))
         else:
-            console.print(
-                f"[dim]{name}: no log file yet — skipping (start with 'umbra dev up')[/dim]"
+            hint = (
+                "configure general.log.file in the component config and run 'umbra dev up'"
+                if name in _DEV_COMPONENT_CONFIGS
+                else "run 'umbra dev up' first"
             )
+            console.print(f"[dim]{name}: no log file found — skipping ({hint})[/dim]")
 
-    if not valid:
-        err_console.print("No log files found. Start the stack with 'umbra dev up'.")
+    if not targets:
+        err_console.print(
+            "No log files found. Run 'umbra dev up' to start the stack, "
+            "or set general.log.file in your dev config."
+        )
         raise typer.Exit(1)
 
-    # ── single-component, no-follow: simple dump ──────────────────────────────
-    if not follow and len(valid) == 1:
-        name = valid[0]
-        content = (
-            (root / _DEV_LOG_DIR / f"{name}.log")
-            .read_text(encoding="utf-8", errors="replace")
-            .splitlines()
-        )
-        color = _LOG_COLORS.get(name, "white")
-        for line in content[-lines:]:
-            if no_prefix:
-                console.print(line)
-            else:
-                console.print(f"[{color}]{name:8s}[/{color}] │ {line}")
-        return
-
-    # ── multi-component or follow mode: merge streams via queue ──────────────
-    log_q: queue.Queue[tuple[str, str] | None] = queue.Queue()
-    stop_event = threading.Event()
-
-    threads: list[threading.Thread] = []
-    for name in valid:
-        lf = root / _DEV_LOG_DIR / f"{name}.log"
-        t = threading.Thread(
-            target=_tail_file_into_queue,
-            args=(name, lf, log_q, lines, stop_event),
-            daemon=True,
-        )
-        t.start()
-        threads.append(t)
-
-    label_width = max(len(n) for n in valid)
-    following_msg = ", ".join(valid)
-    if follow:
-        console.print(f"[dim]--- following: {following_msg}  │  Ctrl+C to stop ---[/dim]")
-
-    try:
-        while True:
-            try:
-                item = log_q.get(timeout=0.3)
-            except queue.Empty:
-                if not follow:
-                    # No more data expected — drain remaining items and exit
-                    while not log_q.empty():
-                        item = log_q.get_nowait()
-                        if item is None:
-                            break
-                        name, line = item
-                        color = _LOG_COLORS.get(name, "white")
-                        prefix = "" if no_prefix else f"[{color}]{name:<{label_width}}[/{color}] │ "
-                        console.print(f"{prefix}{line}")
-                    break
-                continue
-            if item is None:
-                break
-            name, line = item
-            color = _LOG_COLORS.get(name, "white")
-            prefix = "" if no_prefix else f"[{color}]{name:<{label_width}}[/{color}] │ "
-            console.print(f"{prefix}{line}")
-    except KeyboardInterrupt:
-        pass
-    finally:
-        stop_event.set()
+    _follow_log_files(targets, lines=lines, follow=follow, no_prefix=no_prefix)
 
 
 # ── test ──────────────────────────────────────────────────────────────────────
@@ -886,13 +1187,49 @@ def dev_doctor() -> None:
     ]
 
     root = _find_root()
+    bridge_js = (
+        root / "packages" / "umbra-transport-social" / "bridge" / "whatsapp" / "dist" / "bridge.js"
+    )
+
     key_checks: list[tuple[str, bool]] = [
         ("keys/server.key", (root / "keys" / "server.key").exists()),
         ("keys/client.key", (root / "keys" / "client.key").exists()),
         ("keys/allowed/client.pub", (root / "keys" / "allowed" / "client.pub").exists()),
         ("config/dev-server.toml", (root / "config" / "dev-server.toml").exists()),
         ("config/dev-client.toml", (root / "config" / "dev-client.toml").exists()),
+        (
+            "state dirs (8)",
+            all(
+                (root / d).is_dir()
+                for d in [
+                    "state/twitter-server",
+                    "state/twitter-client",
+                    "state/whatsapp-server",
+                    "state/whatsapp-client",
+                    "state/messenger-server",
+                    "state/messenger-client",
+                    "state/instagram-server",
+                    "state/instagram-client",
+                ]
+            ),
+        ),
+        ("whatsapp bridge.js (optional)", bridge_js.exists()),
     ]
+
+    # Validate dev configs (TOML parse + Pydantic).
+    config_checks: list[tuple[str, bool, str]] = []
+    for cfg_name in ("dev-server.toml", "dev-client.toml"):
+        cfg_path = root / "config" / cfg_name
+        if cfg_path.exists():
+            try:
+                from umbra.common.config import UmbraConfig
+
+                UmbraConfig.from_toml(cfg_path)
+                config_checks.append((f"config/{cfg_name} (valid)", True, ""))
+            except Exception as exc:
+                config_checks.append((f"config/{cfg_name}", False, str(exc)[:80]))
+        else:
+            config_checks.append((f"config/{cfg_name}", False, "file not found"))
 
     table = Table(title="Umbra Dev Doctor")
     table.add_column("Check", style="cyan")
@@ -905,10 +1242,26 @@ def dev_doctor() -> None:
         table.add_row(f"tool: {name}", "[green]✓ found[/green]" if ok else "[red]✗ not found[/red]")
 
     for name, present in key_checks:
-        all_ok = all_ok and present
-        table.add_row(
-            f"file: {name}", "[green]✓ exists[/green]" if present else "[yellow]⚠ missing[/yellow]"
-        )
+        # whatsapp bridge.js is optional; don't fail the overall check
+        is_optional = "optional" in name
+        if not is_optional:
+            all_ok = all_ok and present
+        if present:
+            table.add_row(f"file: {name}", "[green]✓ exists[/green]")
+        elif is_optional:
+            table.add_row(f"file: {name}", "[dim]— not built (optional)[/dim]")
+        else:
+            table.add_row(f"file: {name}", "[yellow]⚠ missing[/yellow]")
+
+    for cfg_label, ok, detail in config_checks:
+        all_ok = all_ok and ok
+        if ok:
+            table.add_row(f"config: {cfg_label}", "[green]✓ valid[/green]")
+        else:
+            table.add_row(
+                f"config: {cfg_label}",
+                "[red]✗ invalid[/red]" + (f"  [dim]{detail}[/dim]" if detail else ""),
+            )
 
     console.print(table)
 

@@ -146,6 +146,12 @@ class StreamHandler:
                     break
                 await dest.send(data)
                 self.bytes_received += len(data)
+                log.trace(
+                    "stream.relay.tunnel_to_dest",
+                    destination=self._destination,
+                    chunk_len=len(data),
+                    total_received=self.bytes_received,
+                )
                 if self._on_activity:
                     self._on_activity()
         except (anyio.ClosedResourceError, anyio.EndOfStream):
@@ -168,6 +174,12 @@ class StreamHandler:
                     break
                 await self._stream.send(data)
                 self.bytes_sent += len(data)
+                log.trace(
+                    "stream.relay.dest_to_tunnel",
+                    destination=self._destination,
+                    chunk_len=len(data),
+                    total_sent=self.bytes_sent,
+                )
                 if self._on_activity:
                     self._on_activity()
         except (anyio.ClosedResourceError, anyio.EndOfStream):

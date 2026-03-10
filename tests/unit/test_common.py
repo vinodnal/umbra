@@ -535,3 +535,649 @@ class TestAdditionalTypes:
         assert TransportStrategy.FAILOVER == "failover"
         assert TransportStrategy.ROUND_ROBIN == "round-robin"
         assert TransportStrategy.LOWEST_LATENCY == "lowest-latency"
+
+
+# ─── ConfigManager ─────────────────────────────────────────────────────────────
+
+
+class TestDeepMerge:
+    def test_shallow_merge(self) -> None:
+        from umbra.common.config import _deep_merge
+
+        result = _deep_merge({"a": 1, "b": 2}, {"b": 3, "c": 4})
+        assert result == {"a": 1, "b": 3, "c": 4}
+
+    def test_nested_merge(self) -> None:
+        from umbra.common.config import _deep_merge
+
+        base = {"log": {"level": "info", "format": "console"}}
+        updates = {"log": {"level": "debug"}}
+        result = _deep_merge(base, updates)
+        assert result == {"log": {"level": "debug", "format": "console"}}
+
+    def test_non_dict_value_overwrites(self) -> None:
+        from umbra.common.config import _deep_merge
+
+        result = _deep_merge({"key": {"nested": 1}}, {"key": "flat"})
+        assert result == {"key": "flat"}
+
+    def test_base_unchanged(self) -> None:
+        from umbra.common.config import _deep_merge
+
+        base = {"a": 1}
+        _deep_merge(base, {"a": 2})
+        assert base == {"a": 1}  # original must not be mutated
+
+
+class TestDiffConfig:
+    def test_no_changes(self) -> None:
+        from umbra.common.config import _diff_config
+
+        assert _diff_config({"a": 1}, {"a": 1}) == []
+
+    def test_simple_change(self) -> None:
+        from umbra.common.config import _diff_config
+
+        changed = _diff_config({"a": 1, "b": 2}, {"a": 1, "b": 3})
+        assert changed == ["b"]
+
+    def test_nested_change(self) -> None:
+        from umbra.common.config import _diff_config
+
+        changed = _diff_config({"log": {"level": "info"}}, {"log": {"level": "debug"}})
+        assert "log.level" in changed
+
+    def test_added_key_detected(self) -> None:
+        from umbra.common.config import _diff_config
+
+        changed = _diff_config({}, {"new_key": "x"})
+        assert "new_key" in changed
+
+    def test_removed_key_detected(self) -> None:
+        from umbra.common.config import _diff_config
+
+        changed = _diff_config({"old_key": "x"}, {})
+        assert "old_key" in changed
+
+
+class TestConfigManager:
+    def test_load_nonexistent_returns_defaults(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        mgr = ConfigManager(tmp_path / "no_such_file.toml")  # type: ignore[operator]
+        cfg = mgr.get()
+        assert cfg.general.mode == "client"
+
+    def test_load_valid_toml(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[general]\nmode = "server"\n')
+        mgr = ConfigManager(p)
+        cfg = mgr.get()
+        assert cfg.general.mode == "server"
+
+    def test_get_auto_loads_on_first_call(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"[server]\nmax_sessions = 42\n")
+        mgr = ConfigManager(p)
+        # Don't call load() explicitly — get() should auto-load.
+        assert mgr.get().server.max_sessions == 42
+
+    def test_path_property(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "custom.toml"  # type: ignore[operator]
+        mgr = ConfigManager(p)
+        assert mgr.path == p.resolve()  # type: ignore[operator]
+
+    def test_save_roundtrip(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"[server]\nmax_sessions = 25\n")
+        mgr = ConfigManager(p)
+        mgr.load()
+        mgr.save()
+        # Re-load from disk; value must survive the round-trip.
+        mgr2 = ConfigManager(p)
+        assert mgr2.get().server.max_sessions == 25
+
+    def test_update_known_section(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"[server]\nmax_sessions = 10\n")
+        mgr = ConfigManager(p)
+        mgr.update("server", {"max_sessions": 99})
+        # Value must be written back to disk.
+        mgr2 = ConfigManager(p)
+        assert mgr2.get().server.max_sessions == 99
+
+    def test_update_unknown_section_raises(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+        from umbra.common.errors import ConfigError
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"")
+        mgr = ConfigManager(p)
+        with pytest.raises(ConfigError, match="Unknown config section"):
+            mgr.update("no_such_section", {"key": "val"})
+
+    def test_update_validates_data(self, tmp_path: pytest.TempPathFactory) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"")
+        mgr = ConfigManager(p)
+        with pytest.raises(ValidationError):
+            mgr.update("general", {"mode": "invalid_mode_xyz"})
+
+    def test_reload_detects_changes(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"[server]\nmax_sessions = 10\n")
+        mgr = ConfigManager(p)
+        mgr.load()
+        # Overwrite file with new value.
+        p.write_bytes(b"[server]\nmax_sessions = 50\n")
+        changed = mgr.reload()
+        assert any("max_sessions" in c for c in changed)
+        assert mgr.get().server.max_sessions == 50
+
+    def test_reload_returns_empty_list_when_no_change(
+        self, tmp_path: pytest.TempPathFactory
+    ) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"[server]\nmax_sessions = 10\n")
+        mgr = ConfigManager(p)
+        mgr.load()
+        # Reload without modifying the file.
+        changed = mgr.reload()
+        assert changed == []
+
+    def test_validate_ok(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[general]\nmode = "client"\n')
+        mgr = ConfigManager(p)
+        ok, errors = mgr.validate()
+        assert ok is True
+        assert errors == []
+
+    def test_validate_missing_file(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        mgr = ConfigManager(tmp_path / "ghost.toml")  # type: ignore[operator]
+        ok, errors = mgr.validate()
+        assert ok is False
+        assert len(errors) > 0
+
+    def test_validate_invalid_values(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b'[general]\nmode = "bad_mode"\n')
+        mgr = ConfigManager(p)
+        ok, errors = mgr.validate()
+        assert ok is False
+        assert any("mode" in e for e in errors)
+
+    def test_section_schema_general(self) -> None:
+        from umbra.common.config import ConfigManager
+
+        mgr = ConfigManager("umbra.toml")
+        schema = mgr.section_schema("general")
+        assert "properties" in schema
+        assert "mode" in schema["properties"]
+
+    def test_section_schema_unknown_returns_empty(self) -> None:
+        from umbra.common.config import ConfigManager
+
+        mgr = ConfigManager("umbra.toml")
+        schema = mgr.section_schema("not_a_real_section")
+        assert schema == {}
+
+    def test_update_transport_creates_entry(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import ConfigManager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"")
+        mgr = ConfigManager(p)
+        mgr.update_transport("raw-tcp", {"enabled": False})
+        mgr2 = ConfigManager(p)
+        tcp_cfg = mgr2.get().get_transport_config("raw-tcp")
+        assert tcp_cfg.enabled is False
+
+
+class TestInitGetConfigManager:
+    def test_get_before_init_raises(self) -> None:
+        import umbra.common.config as _cfg_mod
+
+        # Force the singleton to None temporarily.
+        original = _cfg_mod._manager
+        _cfg_mod._manager = None
+        try:
+            from umbra.common.errors import ConfigError
+
+            with pytest.raises(ConfigError, match="not initialized"):
+                _cfg_mod.get_config_manager()
+        finally:
+            _cfg_mod._manager = original
+
+    def test_init_and_get_returns_same_instance(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import get_config_manager, init_config_manager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"")
+        mgr = init_config_manager(p)
+        assert get_config_manager() is mgr
+
+    def test_init_loads_config(self, tmp_path: pytest.TempPathFactory) -> None:
+        from umbra.common.config import init_config_manager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        p.write_bytes(b"[server]\nmax_sessions = 77\n")
+        mgr = init_config_manager(p)
+        assert mgr.get().server.max_sessions == 77
+
+
+# ─── config schema ────────────────────────────────────────────────────────────
+
+
+class TestConfigSchema:
+    """Verify that Pydantic JSON schemas contain descriptions, enums, and bounds."""
+
+    def test_general_mode_is_literal_enum(self) -> None:
+        from umbra.common.config import GeneralConfig
+
+        schema = GeneralConfig.model_json_schema()
+        mode_def = schema["properties"]["mode"]
+        enum_vals = mode_def.get("enum") or []
+        assert set(enum_vals) == {"client", "server", "bridge"}
+
+    def test_log_format_is_literal_enum(self) -> None:
+        from umbra.common.config import LogConfig
+
+        schema = LogConfig.model_json_schema()
+        fmt_def = schema["properties"]["format"]
+        enum_vals = fmt_def.get("enum") or []
+        assert set(enum_vals) == {"console", "json"}
+
+    def test_general_schema_has_descriptions(self) -> None:
+        from umbra.common.config import GeneralConfig
+
+        schema = GeneralConfig.model_json_schema()
+        for name in ("mode", "private_key"):
+            assert "description" in schema["properties"][name], (
+                f"GeneralConfig.{name} missing description in JSON schema"
+            )
+
+    def test_client_schema_has_reconnect_bounds(self) -> None:
+        from umbra.common.config import ClientConfig
+
+        schema = ClientConfig.model_json_schema()
+        rmb = schema["properties"]["reconnect_max_backoff"]
+        assert rmb.get("minimum") == 1
+        assert rmb.get("maximum") == 3600
+
+    def test_client_schema_reconnect_delay_bounds(self) -> None:
+        from umbra.common.config import ClientConfig
+
+        schema = ClientConfig.model_json_schema()
+        rbd = schema["properties"]["reconnect_base_delay"]
+        assert rbd.get("minimum") == 0.0
+        assert rbd.get("maximum") == 60.0
+
+    def test_server_schema_has_max_sessions_bounds(self) -> None:
+        from umbra.common.config import ServerConfig
+
+        schema = ServerConfig.model_json_schema()
+        ms = schema["properties"]["max_sessions"]
+        assert ms.get("minimum") == 1
+        assert ms.get("maximum") == 100_000
+
+    def test_server_max_stream_bandwidth_ge_zero(self) -> None:
+        from umbra.common.config import ServerConfig
+
+        schema = ServerConfig.model_json_schema()
+        msb = schema["properties"]["max_stream_bandwidth"]
+        assert msb.get("minimum") == 0
+
+    def test_host_port_pattern_in_client_schema(self) -> None:
+        from umbra.common.config import ClientConfig
+
+        schema = ClientConfig.model_json_schema()
+        socks = schema["properties"]["socks_listen"]
+        assert "pattern" in socks, "socks_listen must expose its HostPort pattern"
+
+    def test_host_port_pattern_in_server_schema(self) -> None:
+        from umbra.common.config import ServerConfig
+
+        schema = ServerConfig.model_json_schema()
+        listen = schema["properties"]["listen"]
+        assert "pattern" in listen, "server.listen must expose its HostPort pattern"
+
+    def test_social_encoding_pattern_in_whatsapp_schema(self) -> None:
+        from umbra.common.config import WhatsAppConfig
+
+        schema = WhatsAppConfig.model_json_schema()
+        enc = schema["properties"]["encoding"]
+        assert "pattern" in enc, "encoding must expose its SocialEncoding pattern"
+
+    def test_rate_limit_pattern_in_whatsapp_schema(self) -> None:
+        from umbra.common.config import WhatsAppConfig
+
+        schema = WhatsAppConfig.model_json_schema()
+        rl = schema["properties"]["rate_limit"]
+        assert "pattern" in rl, "rate_limit must expose its RateLimit pattern"
+
+    def test_social_encoding_pattern_in_twitter_schema(self) -> None:
+        from umbra.common.config import TwitterConfig
+
+        schema = TwitterConfig.model_json_schema()
+        enc = schema["properties"]["encoding"]
+        assert "pattern" in enc
+
+    def test_dns_poll_interval_bounds(self) -> None:
+        from umbra.common.config import DnsConfig
+
+        schema = DnsConfig.model_json_schema()
+        pi = schema["properties"]["poll_interval"]
+        assert pi.get("minimum") == 50
+        assert pi.get("maximum") == 10_000
+
+    def test_invalid_host_port_raises_validation_error(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import ClientConfig
+
+        with pytest.raises(ValidationError):
+            ClientConfig.model_validate({"socks_listen": "not_a_host_port"})
+
+    def test_valid_host_port_passes(self) -> None:
+        from umbra.common.config import ClientConfig
+
+        cfg = ClientConfig.model_validate({"socks_listen": "0.0.0.0:1080"})
+        assert cfg.socks_listen == "0.0.0.0:1080"
+
+    def test_invalid_encoding_raises_validation_error(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import WhatsAppConfig
+
+        with pytest.raises(ValidationError):
+            WhatsAppConfig.model_validate({"encoding": "b64_not_valid"})
+
+    def test_invalid_rate_limit_raises_validation_error(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import TwitterConfig
+
+        with pytest.raises(ValidationError):
+            TwitterConfig.model_validate({"rate_limit": "fast"})
+
+    def test_messenger_encoding_validated_by_annotated_type(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import MessengerConfig
+
+        with pytest.raises(ValidationError):
+            MessengerConfig.model_validate({"encoding": "invalid"})
+
+    def test_instagram_rate_limit_validated_by_annotated_type(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import InstagramConfig
+
+        with pytest.raises(ValidationError):
+            InstagramConfig.model_validate({"rate_limit": "10/year"})
+
+    @pytest.mark.parametrize(
+        "model_name,field_count_min",
+        [
+            ("GeneralConfig", 2),
+            ("ClientConfig", 5),
+            ("ServerConfig", 4),
+            ("ApiConfig", 3),
+            ("MetricsConfig", 1),
+        ],
+    )
+    def test_all_core_section_fields_have_descriptions(
+        self, model_name: str, field_count_min: int
+    ) -> None:
+        """Canary: every public field on every core section model has a description."""
+        import umbra.common.config as _cfg
+
+        model_cls = getattr(_cfg, model_name)
+        schema = model_cls.model_json_schema()
+        props = schema.get("properties", {})
+        assert len(props) >= field_count_min, f"{model_name} has fewer fields than expected"
+        for name, prop in props.items():
+            assert "description" in prop, (
+                f"{model_name}.{name} is missing a description in the JSON schema"
+            )
+
+
+# ─── cross-field validation ───────────────────────────────────────────────────
+
+
+class TestCrossFieldValidation:
+    """model_validator(mode='after') on UmbraConfig."""
+
+    def test_default_config_passes_cross_field_check(self) -> None:
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.default()
+        assert cfg.general.mode == "client"
+
+    def test_server_mode_with_valid_listen_passes(self) -> None:
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.model_validate(
+            {
+                "general": {"mode": "server"},
+                "server": {"listen": "0.0.0.0:9000"},
+            }
+        )
+        assert cfg.general.mode == "server"
+
+    def test_server_mode_with_empty_listen_fails(self) -> None:
+        """mode=server with blank listen is rejected (HostPort pattern + cross-field)."""
+        from pydantic import ValidationError
+
+        from umbra.common.config import UmbraConfig
+
+        with pytest.raises(ValidationError):
+            UmbraConfig.model_validate(
+                {
+                    "general": {"mode": "server"},
+                    "server": {"listen": ""},
+                }
+            )
+
+    def test_api_non_local_origin_with_api_key_passes(self) -> None:
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.model_validate(
+            {
+                "api": {
+                    "enabled": True,
+                    "cors_origins": ["https://myapp.example.com"],
+                    "api_key": "secret-key",
+                }
+            }
+        )
+        assert cfg.api.api_key == "secret-key"
+
+    def test_api_non_local_origin_without_api_key_fails(self) -> None:
+        from pydantic import ValidationError
+
+        from umbra.common.config import UmbraConfig
+
+        with pytest.raises(ValidationError, match="api_key"):
+            UmbraConfig.model_validate(
+                {
+                    "api": {
+                        "enabled": True,
+                        "cors_origins": ["https://myapp.example.com"],
+                        "api_key": "",
+                    }
+                }
+            )
+
+    def test_api_localhost_origin_without_api_key_passes(self) -> None:
+        """localhost origins are exempt from the api_key requirement."""
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.model_validate(
+            {
+                "api": {
+                    "enabled": True,
+                    "cors_origins": ["http://localhost:3000"],
+                    "api_key": "",
+                }
+            }
+        )
+        assert cfg.api.api_key == ""
+
+    def test_api_disabled_with_non_local_origin_no_key_passes(self) -> None:
+        """Disabled API doesn't trigger the api_key requirement."""
+        from umbra.common.config import UmbraConfig
+
+        cfg = UmbraConfig.model_validate(
+            {
+                "api": {
+                    "enabled": False,
+                    "cors_origins": ["https://myapp.example.com"],
+                    "api_key": "",
+                }
+            }
+        )
+        assert cfg.api.enabled is False
+
+
+class TestEnvOverrides:
+    """UMBRA_<SECTION>__<KEY> env vars override TOML values via UmbraSettings."""
+
+    def _make_toml(self, tmp_path: pytest.TempPathFactory, content: str) -> str:
+        from pathlib import Path
+
+        p = Path(str(tmp_path)) / "umbra.toml"
+        p.write_text(content, encoding="utf-8")
+        return str(p)
+
+    def test_flat_key_override(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UMBRA_GENERAL__MODE=bridge overrides general.mode from TOML."""
+        from umbra.common.config import ConfigManager
+
+        path = self._make_toml(tmp_path, '[general]\nmode = "client"\n')
+        monkeypatch.setenv("UMBRA_GENERAL__MODE", "bridge")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().general.mode == "bridge"
+
+    def test_nested_key_override(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UMBRA_GENERAL__LOG__LEVEL overrides general.log.level (nested key)."""
+        from umbra.common.config import ConfigManager
+        from umbra.common.types import LogLevel
+
+        path = self._make_toml(tmp_path, '[general]\n[general.log]\nlevel = "info"\n')
+        monkeypatch.setenv("UMBRA_GENERAL__LOG__LEVEL", "debug")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().general.log.level == LogLevel.DEBUG
+
+    def test_client_socks_listen_override(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UMBRA_CLIENT__SOCKS_LISTEN overrides client.socks_listen."""
+        from umbra.common.config import ConfigManager
+
+        path = self._make_toml(tmp_path, '[client]\nsocks_listen = "127.0.0.1:1080"\n')
+        monkeypatch.setenv("UMBRA_CLIENT__SOCKS_LISTEN", "0.0.0.0:1080")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().client.socks_listen == "0.0.0.0:1080"
+
+    def test_api_key_override(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UMBRA_API__API_KEY overrides api.api_key."""
+        from umbra.common.config import ConfigManager
+
+        path = self._make_toml(tmp_path, '[api]\napi_key = ""\n')
+        monkeypatch.setenv("UMBRA_API__API_KEY", "my-secret-key")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().api.api_key == "my-secret-key"
+
+    def test_numeric_field_override(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UMBRA_SERVER__MAX_SESSIONS overrides server.max_sessions as integer."""
+        from umbra.common.config import ConfigManager
+
+        path = self._make_toml(tmp_path, "[server]\nmax_sessions = 100\n")
+        monkeypatch.setenv("UMBRA_SERVER__MAX_SESSIONS", "500")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().server.max_sessions == 500
+
+    def test_env_wins_over_toml(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Env var takes precedence over the TOML file value."""
+        from umbra.common.config import ConfigManager
+
+        path = self._make_toml(tmp_path, '[general]\nprivate_key = "keys/umbra.key"\n')
+        monkeypatch.setenv("UMBRA_GENERAL__PRIVATE_KEY", "keys/override.key")
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().general.private_key == "keys/override.key"
+
+    def test_umbra_settings_direct(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """UmbraSettings reads env vars over init kwargs."""
+        from umbra.common.settings import UmbraSettings
+
+        monkeypatch.setenv("UMBRA_GENERAL__MODE", "bridge")
+        settings = UmbraSettings(general={"mode": "client"})  # type: ignore[arg-type]
+        assert settings.general.mode == "bridge"
+
+    def test_from_toml_applies_env(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UmbraConfig.from_toml applies env var overrides."""
+        from umbra.common.config import UmbraConfig
+
+        path = self._make_toml(tmp_path, '[general]\nmode = "client"\n')
+        monkeypatch.setenv("UMBRA_GENERAL__MODE", "bridge")
+        cfg = UmbraConfig.from_toml(path)
+        assert cfg.general.mode == "bridge"
+
+    def test_unset_env_uses_toml_value(
+        self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When no env var is set, TOML value is used as-is."""
+        from umbra.common.config import ConfigManager
+
+        monkeypatch.delenv("UMBRA_GENERAL__MODE", raising=False)
+        path = self._make_toml(
+            tmp_path,
+            '[general]\nmode = "server"\n[server]\nlisten = "0.0.0.0:9000"\n',
+        )
+        mgr = ConfigManager(path)
+        mgr.load()
+        assert mgr.get().general.mode == "server"

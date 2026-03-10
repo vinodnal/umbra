@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
   CheckCircle,
@@ -23,6 +23,36 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 
+// ── Utilities ────────────────────────────────────────────────────────────────
+
+/** Read a possibly-dotted key path from a nested object (e.g. "log.level"). */
+function getNestedValue(obj: Record<string, unknown> | undefined, path: string): unknown {
+  if (!obj) return undefined;
+  const parts = path.split('.');
+  let cur: unknown = obj;
+  for (const part of parts) {
+    if (cur === null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return cur;
+}
+
+/** Convert a flat dotted-key map back to a nested object for API payloads. */
+function unflattenDottedKeys(flat: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(flat)) {
+    const parts = key.split('.');
+    let cur = result;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const part = parts[i];
+      if (typeof cur[part] !== 'object' || cur[part] === null) cur[part] = {};
+      cur = cur[part] as Record<string, unknown>;
+    }
+    cur[parts[parts.length - 1]] = value;
+  }
+  return result;
+}
+
 // ── Structured section view ──────────────────────────────────────────────────
 
 function FieldValueDisplay({ value, sensitive }: { value: unknown; sensitive: boolean }) {
@@ -32,7 +62,13 @@ function FieldValueDisplay({ value, sensitive }: { value: unknown; sensitive: bo
     return <span className="text-muted-foreground/50 italic">—</span>;
   }
 
-  const displayVal = typeof value === 'object' ? JSON.stringify(value) : String(value);
+  const displayVal = Array.isArray(value)
+    ? value.length === 0
+      ? '[]'
+      : value.map(String).join(', ')
+    : typeof value === 'object'
+    ? JSON.stringify(value)
+    : String(value);
 
   if (sensitive && !revealed) {
     return (
@@ -55,17 +91,152 @@ function FieldValueDisplay({ value, sensitive }: { value: unknown; sensitive: bo
   );
 }
 
+/** Coerce a string form value to the appropriate type based on the JSON schema type. */
+function coerceFieldValue(raw: string, schemaType: string | undefined): unknown {
+  if (schemaType === 'boolean') return raw === 'true';
+  if (schemaType === 'integer') { const n = parseInt(raw, 10); return isNaN(n) ? null : n; }
+  if (schemaType === 'number') { const n = parseFloat(raw); return isNaN(n) ? null : n; }
+  if (schemaType === 'array') {
+    if (!raw.trim()) return [];
+    try { return JSON.parse(raw); } catch { return raw.split(',').map((s) => s.trim()).filter(Boolean); }
+  }
+  if (schemaType === 'object') {
+    if (!raw.trim()) return {};
+    try { return JSON.parse(raw); } catch { return raw; }
+  }
+  return raw;
+}
+
+function FieldInput({
+  fieldKey,
+  value,
+  schemaType,
+  schemaEnum,
+  placeholder,
+  sensitive,
+  onChange,
+}: {
+  fieldKey: string;
+  value: string;
+  schemaType: string | undefined;
+  schemaEnum?: unknown[] | null;
+  placeholder?: string;
+  sensitive: boolean;
+  onChange: (v: string) => void;
+}) {
+  if (schemaEnum && schemaEnum.length > 0) {
+    return (
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-md border border-border bg-black/40 px-2 py-1.5 text-xs text-foreground/90 focus:outline-none focus:ring-1 focus:ring-umbra-500"
+      >
+        {(value === '' || !schemaEnum.map(String).includes(value)) && (
+          <option value="" disabled>— select —</option>
+        )}
+        {schemaEnum.map((opt) => (
+          <option key={String(opt)} value={String(opt)}>{String(opt)}</option>
+        ))}
+      </select>
+    );
+  }
+  if (schemaType === 'boolean') {
+    return (
+      <input
+        type="checkbox"
+        checked={value === 'true'}
+        onChange={(e) => onChange(e.target.checked ? 'true' : 'false')}
+        className="h-4 w-4 rounded border-border"
+      />
+    );
+  }
+  if (schemaType === 'object' || schemaType === 'array') {
+    return (
+      <textarea
+        rows={2}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full resize-none rounded-md border border-border bg-black/40 px-2 py-1.5 font-mono text-xs text-foreground/90 focus:outline-none focus:ring-1 focus:ring-umbra-500"
+        spellCheck={false}
+      />
+    );
+  }
+  return (
+    <input
+      type={sensitive ? 'password' : schemaType === 'integer' || schemaType === 'number' ? 'number' : 'text'}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      autoComplete={sensitive ? 'new-password' : 'off'}
+      placeholder={placeholder}
+      className="w-full rounded-md border border-border bg-black/40 px-2 py-1.5 font-mono text-xs text-foreground/90 focus:outline-none focus:ring-1 focus:ring-umbra-500"
+    />
+  );
+}
+
 function ConfigSectionCard({
   sectionName,
   sectionData,
   schema,
+  onSaved,
 }: {
   sectionName: string;
   sectionData: Record<string, unknown> | undefined;
   schema: ConfigSectionSchema | undefined;
+  onSaved: () => void;
 }) {
   const fields = schema?.fields ?? {};
-  const allKeys = Object.keys(fields).length > 0 ? Object.keys(fields) : Object.keys(sectionData ?? {});
+  const allKeys = useMemo(
+    () => Object.keys(fields).length > 0 ? Object.keys(fields) : Object.keys(sectionData ?? {}),
+    [fields, sectionData],
+  );
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValues, setEditValues] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+
+  const startEdit = useCallback(() => {
+    const initial: Record<string, string> = {};
+    for (const key of allKeys) {
+      const val = getNestedValue(sectionData, key);
+      let strVal: string;
+      if (val === null || val === undefined) {
+        strVal = '';
+      } else if (typeof val === 'object') {
+        try { strVal = JSON.stringify(val); } catch { strVal = '[object]'; }
+      } else {
+        strVal = String(val);
+      }
+      initial[key] = strVal;
+    }
+    setEditValues(initial);
+    setIsEditing(true);
+  }, [allKeys, sectionData]);
+
+  const cancelEdit = () => {
+    setIsEditing(false);
+    setEditValues({});
+  };
+
+  const saveSection = async () => {
+    setSaving(true);
+    try {
+      const flat: Record<string, unknown> = {};
+      for (const key of allKeys) {
+        const raw = editValues[key] ?? '';
+        const schemaType = fields[key]?.type;
+        flat[key] = coerceFieldValue(raw, schemaType);
+      }
+      const payload = unflattenDottedKeys(flat);
+      const result = await api.updateConfigSection(sectionName, payload);
+      toast.success(result.message);
+      setIsEditing(false);
+      onSaved();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to save section');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Card>
@@ -79,19 +250,58 @@ function ConfigSectionCard({
               <CardDescription className="mt-0.5 text-xs">{schema.description}</CardDescription>
             )}
           </div>
-          {schema?.requires_restart === false && (
-            <Badge variant="secondary" className="gap-1 text-[10px] text-amber-400 border-amber-500/20">
-              <Zap className="h-2.5 w-2.5" />
-              Hot Reload
-            </Badge>
-          )}
+          <div className="flex items-center gap-2">
+            {schema?.requires_restart === false && (
+              <Badge variant="secondary" className="gap-1 text-[10px] text-amber-400 border-amber-500/20">
+                <Zap className="h-2.5 w-2.5" />
+                Hot Reload
+              </Badge>
+            )}
+            {isEditing ? (
+              <>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={cancelEdit}
+                  disabled={saving}
+                  className="h-7 gap-1 px-2 text-[11px]"
+                >
+                  <X className="h-3 w-3" />
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => void saveSection()}
+                  disabled={saving}
+                  className="h-7 gap-1 px-2 text-[11px]"
+                >
+                  {saving ? (
+                    <RefreshCw className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Save className="h-3 w-3" />
+                  )}
+                  {saving ? 'Saving…' : 'Save'}
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={startEdit}
+                className="h-7 gap-1 px-2 text-[11px]"
+              >
+                <Edit2 className="h-3 w-3" />
+                Edit
+              </Button>
+            )}
+          </div>
         </div>
       </CardHeader>
       <CardContent>
         <div className="divide-y divide-border/30">
           {allKeys.map((key) => {
             const fieldDef = fields[key];
-            const value = sectionData?.[key];
+            const value = getNestedValue(sectionData, key);
             const isHotReload = fieldDef?.hot_reload ?? false;
             const isSensitive = fieldDef?.sensitive ?? false;
 
@@ -109,17 +319,49 @@ function ConfigSectionCard({
                   {fieldDef?.title && fieldDef.title !== key && (
                     <p className="mt-px text-[10px] text-muted-foreground/60">{fieldDef.title}</p>
                   )}
+                  <p
+                    className="mt-0.5 select-all text-[9px] font-mono text-muted-foreground/30"
+                    title="Set this field via environment variable"
+                  >
+                    UMBRA_{sectionName.toUpperCase()}__{key.toUpperCase().replace(/\./g, '__')}
+                  </p>
                 </div>
                 <div className="flex-1 min-w-0">
-                  <FieldValueDisplay value={value} sensitive={isSensitive} />
-                  {fieldDef?.description && (
+                  {isEditing ? (
+                    <FieldInput
+                      fieldKey={key}
+                      value={editValues[key] ?? ''}
+                      schemaType={fieldDef?.type}
+                      schemaEnum={fieldDef?.enum}
+                      placeholder={fieldDef?.pattern ? `Pattern: ${fieldDef.pattern}` : undefined}
+                      sensitive={isSensitive}
+                      onChange={(v) => setEditValues((prev) => ({ ...prev, [key]: v }))}
+                    />
+                  ) : (
+                    <FieldValueDisplay value={value} sensitive={isSensitive} />
+                  )}
+                  {fieldDef?.description && !isEditing && (
                     <p className="mt-1 text-[11px] text-muted-foreground/50 leading-tight">
                       {fieldDef.description}
                     </p>
                   )}
                 </div>
-                <div className="shrink-0 text-[10px] text-muted-foreground/40 font-mono">
-                  {fieldDef?.type ?? typeof value}
+                <div className="shrink-0 text-right">
+                  <span className="text-[10px] text-muted-foreground/40 font-mono">
+                    {fieldDef?.type ?? typeof value}
+                    {fieldDef?.minimum != null && fieldDef?.maximum != null
+                      ? ` [${fieldDef.minimum}–${fieldDef.maximum}]`
+                      : fieldDef?.minimum != null
+                      ? ` [≥${fieldDef.minimum}]`
+                      : fieldDef?.maximum != null
+                      ? ` [≤${fieldDef.maximum}]`
+                      : ''}
+                  </span>
+                  {fieldDef?.enum && (fieldDef.enum as unknown[]).length > 0 && (
+                    <p className="mt-0.5 text-[9px] text-muted-foreground/30 font-mono">
+                      {(fieldDef.enum as unknown[]).join(' | ')}
+                    </p>
+                  )}
                 </div>
               </div>
             );
@@ -146,7 +388,7 @@ export default function ConfigPage() {
   const [viewMode, setViewMode] = useState<'structured' | 'raw'>('structured');
   const [editedRaw, setEditedRaw] = useState('');
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true);
     try {
       const [c, s] = await Promise.all([
@@ -162,11 +404,11 @@ export default function ConfigPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     void load();
-  }, []);
+  }, [load]);
 
   const validate = async () => {
     setValidating(true);
@@ -428,6 +670,7 @@ export default function ConfigPage() {
                     sectionName={sectionName}
                     sectionData={sectionData}
                     schema={sectionSchema}
+                    onSaved={() => void load()}
                   />
                 );
               })}
@@ -507,6 +750,15 @@ export default function ConfigPage() {
               <code className="rounded bg-secondary px-1 py-0.5 font-mono">cors_origins</code>, and{' '}
               <code className="rounded bg-secondary px-1 py-0.5 font-mono">allowed_keys_dir</code>{' '}
               to the running daemon without a restart.
+            </p>
+            <p>
+              <strong className="text-foreground/70">Env overrides:</strong> Set any field with{' '}
+              <code className="rounded bg-secondary px-1 py-0.5 font-mono">UMBRA_SECTION__KEY=value</code>{' '}
+              (double underscore). Nested keys also work:{' '}
+              <code className="rounded bg-secondary px-1 py-0.5 font-mono">UMBRA_GENERAL__LOG__LEVEL=debug</code>.{' '}
+              Env vars take precedence over{' '}
+              <code className="rounded bg-secondary px-1 py-0.5 font-mono">umbra.toml</code>.
+              Each field&apos;s env var name is shown below the field key.
             </p>
           </div>
         </>

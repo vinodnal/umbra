@@ -10,7 +10,7 @@ from rich.console import Console
 from rich.table import Table
 import typer
 
-from umbra.cli.dev import dev_app
+from umbra.cli.dev import _follow_log_files, dev_app
 
 app = typer.Typer(
     name="umbra",
@@ -128,35 +128,66 @@ def _print_status(data: dict[str, Any], api_url: str = "") -> None:
 # ─── Start ─────────────────────────────────────────────────────────────────────
 
 
+def _run_daemon(config_path: str, mode: str) -> None:
+    """Run the daemon loop. Invoked directly or as a hupper worker entry point."""
+    import anyio
+
+    from umbra.common.config import init_config_manager
+
+    cfg = init_config_manager(config_path).get()
+    console.print(f"[green]Starting Umbra in {mode!r} mode...[/green]")
+
+    if mode == "client":
+        from umbra.client.daemon import ClientDaemon
+
+        while True:
+            d = ClientDaemon.from_config(cfg)
+            anyio.run(d.run)
+            if not d._should_restart:
+                break
+            console.print("[yellow]Restarting client daemon...[/yellow]")
+    elif mode == "server":
+        from umbra.server.daemon import ServerDaemon
+
+        while True:
+            d = ServerDaemon.from_config(cfg)  # type: ignore[assignment]
+            anyio.run(d.run)
+            if not d._should_restart:
+                break
+            console.print("[yellow]Restarting server daemon...[/yellow]")
+    else:
+        err_console.print(f"Unknown mode: {mode!r}")
+        raise SystemExit(1)
+
+
 @app.command()
 def start(
     config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
     mode: str = typer.Option("", "--mode", "-m", help="Override mode (client/server)."),
     daemon: bool = typer.Option(False, "--daemon", "-d", help="Run in background (daemon mode)."),
+    reload: bool = typer.Option(
+        False, "--reload", help="Watch source files and auto-restart on changes (dev only)."
+    ),
 ) -> None:
     """Start the Umbra tunnel (client or server based on config)."""
-    import anyio
+    from umbra.common.config import init_config_manager
 
-    from umbra.common.config import load_config_or_default
-
-    cfg = load_config_or_default(config)
+    cfg = init_config_manager(config).get()
     actual_mode = mode or cfg.general.mode
 
-    console.print(f"[green]Starting Umbra in {actual_mode!r} mode...[/green]")
+    if reload:
+        import hupper  # type: ignore[import-untyped]
 
-    if actual_mode == "client":
-        from umbra.client.daemon import ClientDaemon
-
-        d = ClientDaemon.from_config(cfg)
-        anyio.run(d.run)
-    elif actual_mode == "server":
-        from umbra.server.daemon import ServerDaemon
-
-        d = ServerDaemon.from_config(cfg)  # type: ignore[assignment]
-        anyio.run(d.run)
+        console.print(
+            f"[green]Starting Umbra in {actual_mode!r} mode "
+            f"[dim](--reload: watching for changes)[/dim][/green]"
+        )
+        hupper.start_reloader(
+            "umbra.cli.main._run_daemon",
+            worker_kwargs={"config_path": config, "mode": actual_mode},
+        )
     else:
-        err_console.print(f"Unknown mode: {actual_mode!r}")
-        raise typer.Exit(1)
+        _run_daemon(config, actual_mode)
 
 
 # ─── Stop ──────────────────────────────────────────────────────────────────────
@@ -264,6 +295,9 @@ def config_validate(
         for error in exc.errors():
             err_console.print(f"  {' → '.join(str(x) for x in error['loc'])}: {error['msg']}")
         raise typer.Exit(1)  # noqa: B904
+    except Exception as exc:
+        err_console.print(f"Error reading {config!r}: {exc}")
+        raise typer.Exit(1)  # noqa: B904
 
 
 @config_app.command("reload")
@@ -294,6 +328,224 @@ def config_reload(
     except httpx.ConnectError:
         err_console.print(f"Cannot connect to API at {url}.")
         raise typer.Exit(1)  # noqa: B904
+
+
+@config_app.command("get")
+def config_get(
+    field: str = typer.Argument(
+        ...,
+        help="Dotted field path: 'section.key' (e.g. 'general.mode') or bare section name.",
+    ),
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+) -> None:
+    """Print a config field value or an entire section."""
+    import tomli_w
+
+    from umbra.common.config import ConfigManager
+
+    mgr = ConfigManager(config)
+    mgr.load()
+
+    section, _, key = field.partition(".")
+    section_model = getattr(mgr.get(), section, None)
+    if section_model is None:
+        err_console.print(f"Unknown section: {section!r}")
+        raise typer.Exit(1)
+
+    if not key:
+        section_dict = (
+            section_model.model_dump(exclude_none=True)
+            if hasattr(section_model, "model_dump")
+            else {k: v for k, v in dict(section_model).items() if v is not None}
+        )
+        console.print(tomli_w.dumps({section: section_dict}).strip())
+        return
+
+    section_dict = (
+        section_model.model_dump() if hasattr(section_model, "model_dump") else dict(section_model)
+    )
+    key_parts = key.split(".")
+    value: Any = section_dict
+    for part in key_parts:
+        if not isinstance(value, dict) or part not in value:
+            err_console.print(f"Unknown field {key!r} in section {section!r}.")
+            raise typer.Exit(1)
+        value = value[part]
+    console.print(repr(value))
+
+
+@config_app.command("set")
+def config_set(
+    field: str = typer.Argument(
+        ..., help="Dotted field path in 'section.key' format (e.g. 'general.mode')."
+    ),
+    value: str = typer.Argument(..., help="New value (JSON-typed: strings, numbers, booleans)."),
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+) -> None:
+    """Set a config field value and save to the config file."""
+    import json
+
+    from umbra.common.config import ConfigManager
+    from umbra.common.errors import ConfigError
+
+    section, _, key = field.partition(".")
+    if not section or not key:
+        err_console.print(
+            f"Field must be 'section.key' format (e.g. 'general.mode'), got: {field!r}"
+        )
+        raise typer.Exit(1)
+
+    try:
+        coerced: Any = json.loads(value)
+    except json.JSONDecodeError:
+        coerced = value  # treat as plain string
+
+    mgr = ConfigManager(config)
+    try:
+        mgr.load()
+        parts = key.split(".")
+        updates: dict[str, Any] = {}
+        node = updates
+        for part in parts[:-1]:
+            node[part] = {}
+            node = node[part]
+        node[parts[-1]] = coerced
+        mgr.update(section, updates)
+        console.print(f"[green]Set {field!r} = {coerced!r} in {config!r}[/green]")
+    except ConfigError as exc:
+        err_console.print(f"Config error: {exc}")
+        raise typer.Exit(1)  # noqa: B904
+    except Exception as exc:
+        err_console.print(f"Error: {exc}")
+        raise typer.Exit(1)  # noqa: B904
+
+
+@config_app.command("env")
+def config_env(
+    section: str = typer.Argument("", help="Section to filter (omit for all sections)."),
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+) -> None:
+    """Print the environment variable name for each config field.
+
+    Uses the UMBRA_<SECTION>__<KEY> format (double underscore).
+
+    Examples::
+
+      UMBRA_GENERAL__MODE=bridge
+      UMBRA_GENERAL__LOG__LEVEL=debug
+      UMBRA_SERVER__MAX_SESSIONS=500
+      UMBRA_API__API_KEY=my-secret
+    """
+    from umbra.common.config import (
+        load_config_or_default,
+    )
+
+    cfg = load_config_or_default(config)
+    _SECTION_MODELS: dict[str, Any] = {
+        "general": cfg.general,
+        "client": cfg.client,
+        "server": cfg.server,
+        "api": cfg.api,
+        "metrics": cfg.metrics,
+    }
+
+    sections_to_show = [section] if section else list(_SECTION_MODELS.keys())
+    for s in sections_to_show:
+        if s not in _SECTION_MODELS:
+            err_console.print(
+                f"Unknown section: {s!r}. Valid sections: {', '.join(_SECTION_MODELS)}"
+            )
+            raise typer.Exit(1)
+
+    _SENSITIVE = frozenset({"password", "api_key", "token", "secret", "cookie"})
+
+    def _flatten_fields(
+        d: dict[str, Any],
+        prefix: str = "",
+    ) -> list[tuple[str, Any]]:
+        """Flatten a nested dict to a list of (dotted_key, value) tuples."""
+        result: list[tuple[str, Any]] = []
+        for k, v in d.items():
+            full_key = f"{prefix}{k}" if prefix else k
+            if isinstance(v, dict):
+                result.extend(_flatten_fields(v, f"{full_key}."))
+            else:
+                result.append((full_key, v))
+        return result
+
+    table = Table(title="Config → Env Var Mapping  (UMBRA_<SECTION>__<KEY>)")
+    table.add_column("Section", style="cyan")
+    table.add_column("Field", style="magenta")
+    table.add_column("Env Var", style="green")
+    table.add_column("Current Value")
+
+    for sec in sections_to_show:
+        sec_instance = _SECTION_MODELS[sec]
+        sec_dict: dict[str, Any] = (
+            sec_instance.model_dump() if hasattr(sec_instance, "model_dump") else {}
+        )
+        for field_path, value in _flatten_fields(sec_dict):
+            env_key = field_path.upper().replace(".", "__")
+            env_var = f"UMBRA_{sec.upper()}__{env_key}"
+            is_sensitive = any(tok in field_path.lower() for tok in _SENSITIVE)
+            if is_sensitive and value:
+                val_str = "***"
+            elif value is not None:
+                val_str = str(value)
+            else:
+                val_str = "—"
+            table.add_row(sec, field_path, env_var, val_str)
+
+    console.print(table)
+    console.print()
+    console.print(
+        "[dim]Format:  [green]UMBRA_<SECTION>__<KEY>=<value>[/green]  "
+        "(double underscore separator)[/dim]"
+    )
+    console.print("[dim]Nested:  [green]UMBRA_GENERAL__LOG__LEVEL=debug[/green][/dim]")
+    console.print(
+        "[dim]Note:    Hyphens in transport names are not supported in env var names.[/dim]"
+    )
+    console.print("[dim]         Use the config file for transport-specific settings.[/dim]")
+
+
+@config_app.command("edit")
+def config_edit(
+    config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
+) -> None:
+    """Open the config file in $EDITOR, then validate on save."""
+    import os
+    from pathlib import Path
+    import subprocess
+
+    from pydantic import ValidationError
+
+    from umbra.common.config import UmbraConfig
+
+    path = Path(config)
+    if not path.exists():
+        err_console.print(
+            f"Config file not found: {config!r}. Run 'umbra config init' to create one."
+        )
+        raise typer.Exit(1)
+
+    editor = os.environ.get(
+        "EDITOR", os.environ.get("VISUAL", "notepad" if os.name == "nt" else "vi")
+    )
+    result = subprocess.run([editor, str(path.resolve())], check=False)  # noqa: S603
+    if result.returncode != 0:
+        err_console.print(
+            f"[yellow]Editor exited with code {result.returncode}. "
+            "File may not have been saved.[/yellow]"
+        )
+
+    try:
+        UmbraConfig.from_toml(config)
+        console.print(f"[green]✓ Config {config!r} is valid[/green]")
+    except ValidationError as exc:
+        err_console.print("[yellow]Warning: Config has validation errors after edit:[/yellow]")
+        for error in exc.errors():
+            err_console.print(f"  {' → '.join(str(x) for x in error['loc'])}: {error['msg']}")
 
 
 # ─── Keys subcommands ──────────────────────────────────────────────────────────
@@ -772,36 +1024,155 @@ def version() -> None:
 
 @app.command()
 def logs(
-    api_url: str = typer.Option(
-        _DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."
+    config: str = typer.Option(
+        "umbra.toml",
+        "--config",
+        "-c",
+        help=(
+            "Config file to read the log file path from. "
+            "Defaults to umbra.toml. "
+            "For the dev stack use config/dev-server.toml or config/dev-client.toml."
+        ),
     ),
     role: str = typer.Option(
-        "", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."
+        "server",
+        "--role",
+        "-r",
+        help="Daemon role: 'server' (default → :8081) or 'client' (→ :8082). Affects API URL.",
     ),
-    lines: int = typer.Option(50, "--lines", "-n", help="Number of recent log lines."),
-    level: str = typer.Option("info", "--level", "-l", help="Minimum log level."),
+    file_path: str = typer.Option(
+        "",
+        "--file",
+        help="Explicit log file path. Overrides general.log.file in the config.",
+    ),
+    follow: bool = typer.Option(
+        False,
+        "--follow",
+        "-f",
+        help="Follow log output continuously (Ctrl+C to stop).",
+    ),
+    lines: int = typer.Option(50, "--lines", "-n", help="Historical lines to show."),
+    source: str = typer.Option(
+        "auto",
+        "--source",
+        help=(
+            "Log source: auto | file | api. "
+            "'auto' uses the log file when --follow is set, the API otherwise."
+        ),
+    ),
+    api_url: str = typer.Option(
+        "",
+        "--api",
+        help="API URL override (source=api only). Defaults to the role-based address.",
+    ),
+    level: str = typer.Option(
+        "info",
+        "--level",
+        "-l",
+        help="Minimum log level filter (source=api only).",
+    ),
 ) -> None:
-    """Show recent logs from the running Umbra daemon."""
+    """Show or follow logs from a running Umbra daemon.
+
+    By default a snapshot of recent log entries is fetched from the
+    daemon's REST API.  Pass ``--follow`` to tail the configured log file
+    continuously instead.  The log file path is read from
+    ``general.log.file`` in the config; use ``--file PATH`` to override.
+
+    The log source can be forced with ``--source api | file | auto``.
+
+    Examples::
+
+      umbra logs                                   # API snapshot, server role
+      umbra logs --role client                     # client API snapshot
+      umbra logs --follow                          # follow server log file
+      umbra logs --follow --role client            # follow client log file
+      umbra logs --follow --config config/dev-server.toml
+      umbra logs --file logs/custom.log --follow   # explicit file path
+    """
+    from pathlib import Path as _Path
+
+    eff_source = source.lower()
+    if eff_source == "auto":
+        eff_source = "file" if (follow or file_path) else "api"
+
+    # ── File source (follow or explicit path) ─────────────────────────────────
+    if eff_source == "file":
+        resolved: str | None = file_path or None
+
+        if not resolved:
+            cfg_path = config
+            # Fall back to a role-specific dev config when umbra.toml is absent.
+            if not _Path(cfg_path).exists() and role in ("server", "client"):
+                dev_cfg = f"config/dev-{role}.toml"
+                if _Path(dev_cfg).exists():
+                    cfg_path = dev_cfg
+                    console.print(f"[dim]Config {config!r} not found — using {cfg_path!r}[/dim]")
+
+            try:
+                from umbra.common.config import UmbraConfig
+
+                cfg = UmbraConfig.from_toml(cfg_path)
+                resolved = cfg.general.log.file
+            except Exception as exc:
+                err_console.print(f"Cannot load config {cfg_path!r}: {exc}")
+                raise typer.Exit(1)  # noqa: B904
+
+        if not resolved:
+            err_console.print(
+                "No log file configured.\n"
+                'Set [bold]file = "logs/daemon.log"[/bold] under [general.log] '
+                "in your config and restart the daemon."
+            )
+            raise typer.Exit(1)
+
+        log_file = _Path(resolved)
+        if not log_file.is_absolute():
+            log_file = _Path.cwd() / log_file
+
+        if not log_file.exists():
+            err_console.print(
+                f"Log file not found: {log_file}\n"
+                "The daemon may not be running yet, or it hasn't produced any output."
+            )
+            raise typer.Exit(1)
+
+        label = role if role else "daemon"
+        console.print(f"[dim]source: {log_file}[/dim]")
+        _follow_log_files([(label, log_file)], lines=lines, follow=follow)
+        return
+
+    # ── API source (snapshot) ─────────────────────────────────────────────────
     import httpx
 
-    url = _resolve_api_url(api_url, role)
+    eff_api_url = api_url or (_DEFAULT_CLIENT_API if role == "client" else _DEFAULT_SERVER_API)
     try:
-        r = httpx.get(f"{url}/api/v1/logs", params={"n": lines, "level": level}, timeout=5)
+        r = httpx.get(
+            f"{eff_api_url}/api/v1/logs",
+            params={"n": lines, "level": level},
+            timeout=5,
+        )
         if r.status_code == 200:
             data = r.json()
             for entry in data.get("logs", []):
                 ts = entry.get("timestamp", "")
                 lvl = entry.get("level", "info").upper()
                 msg = entry.get("message", "")
-                color = {"DEBUG": "dim", "INFO": "blue", "WARNING": "yellow", "ERROR": "red"}.get(
-                    lvl, "white"
-                )
+                color = {
+                    "DEBUG": "dim",
+                    "INFO": "blue",
+                    "WARNING": "yellow",
+                    "ERROR": "red",
+                }.get(lvl, "white")
                 console.print(f"[dim]{ts}[/dim] [{color}]{lvl:7s}[/{color}] {msg}")
         else:
             err_console.print(f"API error: {r.status_code} {r.text}")
             raise typer.Exit(1)
     except httpx.ConnectError:
-        err_console.print(f"Cannot connect to API at {url}. Is Umbra running?")
+        err_console.print(
+            f"Cannot connect to API at {eff_api_url}.\n"
+            "Is Umbra running?  For file-based logs use: [cyan]umbra logs --follow[/cyan]"
+        )
         raise typer.Exit(1)  # noqa: B904
 
 

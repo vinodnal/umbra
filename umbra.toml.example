@@ -1,10 +1,10 @@
 # Umbra sample configuration
 # Copy this file to umbra.toml and edit as needed.
-# Environment overrides: UMBRA_<SECTION>_<KEY>
+# Environment overrides: UMBRA_<SECTION>__<KEY>  (double-underscore separator)
 # Examples:
-#   UMBRA_GENERAL_LOG__LEVEL=debug
-#   UMBRA_CLIENT_SOCKS_LISTEN=127.0.0.1:1090
-#   UMBRA_API_API_KEY=my-secret-key
+#   UMBRA_GENERAL__LOG__LEVEL=debug
+#   UMBRA_CLIENT__SOCKS_LISTEN=127.0.0.1:1090
+#   UMBRA_API__API_KEY=my-secret-key
 
 # ──────────────────────────────────────────────────────────────────────────────
 [general]
@@ -128,6 +128,38 @@ max_message_size = 60000
 bridge_node_path = "node"
 # Path to the compiled Baileys bridge script
 bridge_script = "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
+# Seconds to wait for the Baileys bridge process to emit its ready signal
+bridge_timeout = 30.0
+
+[transport.messenger]
+# Facebook Messenger DM transport — tunnels data via facebook.com DMs.
+# Requires a Facebook account on both client and server.
+enabled = false
+# Facebook account username or email for this node's relay account
+username = ""
+# Account password. Prefer: UMBRA_TRANSPORT_MESSENGER_PASSWORD=<value>
+password = ""
+# Directory for Messenger session state files
+session_dir = "state/messenger/"
+# Binary encoding: base65536 | base2048 | base64 | file_attachment
+encoding = "base65536"
+# Rate limit — Facebook allows ~15 automated sends/minute before flagging
+rate_limit = "15/minute"
+
+[transport.instagram]
+# Instagram Direct transport — tunnels data via instagram.com DMs.
+# Requires an Instagram account on both client and server.
+enabled = false
+# Instagram account username
+username = ""
+# Account password. Prefer: UMBRA_TRANSPORT_INSTAGRAM_PASSWORD=<value>
+password = ""
+# Directory for Instagram session state files
+session_dir = "state/instagram/"
+# Binary encoding: base65536 | base2048 | base64 | file_attachment
+encoding = "base65536"
+# Rate limit — Instagram DMs are heavily rate-limited; keep conservative
+rate_limit = "3/minute"
 
 [transport.twitter]
 # Twitter/X DM transport — tunnels data through Direct Messages via twikit.
@@ -154,6 +186,8 @@ rate_limit = "12/minute"
 poll_interval = 2.0
 # Maximum binary payload per DM (bytes) — base65536 at 10 000 chars ≈ 2 440 B
 max_message_size = 2400
+# Seconds before recv() times out while waiting for an inbound DM
+recv_timeout = 300.0
 
 [transport.dns]
 enabled = false

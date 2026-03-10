@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 import anyio
 import anyio.abc
 
+from umbra.common.config import RawTcpConfig
 from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -33,6 +34,8 @@ class TcpTransport(BaseTransport):
     Implements the ``Transport`` protocol over a plain TCP connection.
     Suitable for local development, intranet, or when wrapped by a VPN.
     """
+
+    config_model = RawTcpConfig
 
     def __init__(self) -> None:
         super().__init__(_TRANSPORT_ID)
@@ -79,6 +82,7 @@ class TcpTransport(BaseTransport):
     async def send(self, data: bytes) -> None:
         self._ensure_connected()
         assert self._stream is not None
+        log.trace("tcp.send", data_len=len(data))
         try:
             await self._stream.send(data)
         except anyio.ClosedResourceError as exc:
@@ -95,6 +99,7 @@ class TcpTransport(BaseTransport):
             self._on_disconnected()
             return b""
         self._record_received(len(data))
+        log.trace("tcp.recv", data_len=len(data))
         return data
 
     async def close(self) -> None:
@@ -137,6 +142,7 @@ class _TcpListenerTransport:
             transport = TcpTransport()
             transport._stream = stream
             transport._on_connected()
+            log.trace("tcp.connection_accepted")
             await handler(transport)
 
         await self._listener.serve(_handle)

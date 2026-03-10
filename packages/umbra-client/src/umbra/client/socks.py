@@ -83,27 +83,31 @@ class Socks5Server:
                 await stream.aclose()
 
         listener = await anyio.create_tcp_listener(local_host=host, local_port=int(port_str))
-        await listener.serve(handler)
+        async with listener:
+            await listener.serve(handler)
 
     async def _handle_connection(self, stream: anyio.abc.ByteStream) -> None:
         # ── Greeting ─────────────────────────────────────────────────────────
         greeting = await _recv_exactly(stream, 2)
         version, n_methods = greeting
+        log.trace("socks5.greeting", version=version, n_methods=n_methods)
         if version != _SOCKS5_VERSION:
             raise ProtocolError(f"SOCKS5: unexpected version byte {version:#x}")
         methods = await _recv_exactly(stream, n_methods)
 
         if _AUTH_NONE not in methods:
             await stream.send(bytes([_SOCKS5_VERSION, _AUTH_UNACCEPTABLE]))
+            log.warning("socks5.auth_rejected", reason="client requires authentication")
             raise ProtocolError("SOCKS5: client requires authentication")
         await stream.send(bytes([_SOCKS5_VERSION, _AUTH_NONE]))
 
         # ── Request ───────────────────────────────────────────────────────────
         req_header = await _recv_exactly(stream, 4)
         version, cmd, _rsv, atyp = req_header
-
+        log.trace("socks5.request", cmd=f"{cmd:#x}", atyp=f"{atyp:#x}")
         if cmd != _CMD_CONNECT:
             await stream.send(_socks5_reply(_REP_CMD_NOT_SUPPORTED))
+            log.warning("socks5.cmd_rejected", cmd=f"{cmd:#x}")
             raise ProtocolError(f"SOCKS5: unsupported command {cmd:#x}")
 
         destination = await _read_destination(stream, atyp)
@@ -124,6 +128,7 @@ class Socks5Server:
         async with anyio.create_task_group() as tg:
             tg.start_soon(_relay_socks_to_tunnel, stream, tunnel_stream)
             tg.start_soon(_relay_tunnel_to_socks, tunnel_stream, stream)
+        log.debug("socks5.relay_ended", destination=destination)
 
 
 async def _relay_socks_to_tunnel(src: anyio.abc.ByteStream, dst: object) -> None:
@@ -132,6 +137,7 @@ async def _relay_socks_to_tunnel(src: anyio.abc.ByteStream, dst: object) -> None
             data = await src.receive(max_bytes=65535)
             if not data:
                 break
+            log.trace("socks5.relay.client_to_tunnel", data_len=len(data))
             await dst.send(data)  # type: ignore[attr-defined]
     with contextlib.suppress(Exception):
         await dst.close()  # type: ignore[attr-defined]
@@ -143,6 +149,7 @@ async def _relay_tunnel_to_socks(src: object, dst: anyio.abc.ByteStream) -> None
             data = await src.recv()  # type: ignore[attr-defined]
             if not data:
                 break
+            log.trace("socks5.relay.tunnel_to_client", data_len=len(data))
             await dst.send(data)
     with contextlib.suppress(Exception):
         await dst.aclose()
@@ -162,14 +169,18 @@ async def _read_destination(stream: anyio.abc.ByteStream, atyp: int) -> str:
     if atyp == _ATYP_IPV4:
         addr_bytes = await _recv_exactly(stream, 4)
         host = str(ipaddress.IPv4Address(addr_bytes))
+        log.trace("socks5.destination.ipv4", host=host)
     elif atyp == _ATYP_DOMAIN:
         length_byte = await _recv_exactly(stream, 1)
         domain = await _recv_exactly(stream, length_byte[0])
         host = domain.decode("ascii")
+        log.trace("socks5.destination.domain", host=host)
     elif atyp == _ATYP_IPV6:
         addr_bytes = await _recv_exactly(stream, 16)
         host = f"[{ipaddress.IPv6Address(addr_bytes)}]"
+        log.trace("socks5.destination.ipv6", host=host)
     else:
+        log.warning("socks5.unknown_atyp", atyp=f"{atyp:#x}")
         raise ProtocolError(f"SOCKS5: unknown address type {atyp:#x}")
 
     port_bytes = await _recv_exactly(stream, 2)

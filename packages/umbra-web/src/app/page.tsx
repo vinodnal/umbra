@@ -116,12 +116,12 @@ export default function DashboardPage() {
   };
 
   const restartDaemon = async () => {
-    if (!confirm('Restart the Umbra daemon? It will stop and must be restarted by the process manager.')) return;
+    if (!confirm('Restart the Umbra daemon? It will briefly stop and come back up automatically.')) return;
     setRestarting(true);
     try {
       const r = await api.restart();
-      toast.success(r.message ?? 'Restart signal sent');
-      setTimeout(() => void refresh(), 3000);
+      toast.success(r.message ?? 'Restarting…');
+      setTimeout(() => void refresh(), 4000);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to restart daemon');
     } finally {

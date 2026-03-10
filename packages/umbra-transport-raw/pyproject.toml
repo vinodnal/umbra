@@ -19,6 +19,11 @@ raw-tcp = "umbra.transport.raw.tcp:TcpTransport"
 raw-tls = "umbra.transport.raw.tls:TlsTransport"
 raw-ws  = "umbra.transport.raw.websocket:WebSocketTransport"
 
+[project.entry-points."umbra.transport.configs"]
+raw-tcp = "umbra.common.config:RawTcpConfig"
+raw-tls = "umbra.common.config:RawTlsConfig"
+raw-ws  = "umbra.common.config:RawWsConfig"
+
 [tool.uv.sources]
 umbra-core = { workspace = true }
 

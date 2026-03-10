@@ -140,6 +140,7 @@ markers = [
     "integration: Tests that require network or Docker",
     "e2e: End-to-end tests (slow)",
     "social: Tests requiring real social media accounts",
+    "smoke: End-to-end smoke tests that require a live dev stack (umbra dev up)",
 ]
 
 # ─── Coverage ──────────────────────────────────────────────────

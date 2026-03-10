@@ -8,6 +8,7 @@ Rate limits: 3/minute (very conservative — Instagram DM limits are tight).
 
 from __future__ import annotations
 
+from umbra.common.config import InstagramConfig
 from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -26,6 +27,8 @@ class InstagramTransport(BaseTransport):
     TODO: Implement using Instagram Graph API + unofficial login.
     See docs/ARCHITECTURE.md §12.
     """
+
+    config_model = InstagramConfig
 
     def __init__(
         self,

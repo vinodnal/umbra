@@ -39,6 +39,7 @@ from umbra.common.errors import ProtocolError, TransportDisconnectedError, Trans
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
 from umbra.core.transport import BaseTransport
+from umbra.transport.dns.config import DnsConfig
 
 log = get_logger(__name__)
 
@@ -91,6 +92,8 @@ class DnsTransport(BaseTransport):
         poll_interval: Milliseconds between downstream poll queries (default 200).
         max_label_wait: Seconds to wait for each individual DNS response.
     """
+
+    config_model = DnsConfig
 
     def __init__(
         self,

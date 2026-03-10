@@ -27,6 +27,12 @@ messenger = "umbra.transport.social.messenger:MessengerTransport"
 instagram = "umbra.transport.social.instagram:InstagramTransport"
 twitter   = "umbra.transport.social.twitter:TwitterTransport"
 
+[project.entry-points."umbra.transport.configs"]
+whatsapp  = "umbra.common.config:WhatsAppConfig"
+messenger = "umbra.common.config:MessengerConfig"
+instagram = "umbra.common.config:InstagramConfig"
+twitter   = "umbra.common.config:TwitterConfig"
+
 [tool.uv.sources]
 umbra-core = { workspace = true }
 

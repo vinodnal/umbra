@@ -83,6 +83,13 @@
 | 1.4 | `errors.py` — Exception hierarchy | ✅ | |
 | 1.5 | `utils.py` — Shared utilities (rate limiter, retry, etc.) | ✅ | |
 | 1.6 | Unit tests for all common modules | ✅ | 78 tests pass |
+| 1.7 | `ConfigManager` — load/save/reload/update singleton + transport config discovery | ✅ | `init_config_manager()` / `get_config_manager()` |
+| 1.8 | Tests for `ConfigManager`, `_deep_merge`, `_diff_config`, singleton helpers | ✅ | 37 new tests added |
+| 1.9 | Config schema: `HostPort`/`RateLimit`/`SocialEncoding` Annotated types + `Literal` fields + `Field(description, ge, le)` on all fields | ✅ | feat/config-manager |
+| 1.10 | Config schema: cross-field `@model_validator` on `UmbraConfig` (server.listen, api_key) | ✅ | feat/config-manager |
+| 1.11 | API: `ConfigFieldSchema` extended with `pattern`/`minimum`/`maximum`; fallback PUT validation | ✅ | feat/config-manager |
+| 1.12 | Tests: `TestConfigSchema`, `TestCrossFieldValidation` (test_common.py) + `TestSchemaEnrichment` (test_api.py) + smoke scaffold | ✅ | feat/config-manager |
+| 1.13 | Settings: `UmbraSettings` (pydantic-settings) replaces `_apply_env_overrides`; nested key support via `UMBRA_<SECTION>__<KEY>` | ✅ | feat/config-manager |
 
 ---
 
@@ -210,7 +217,8 @@
 | 8.8 | `status` command (via API) | ✅ | Rich table + `version` + `logs` commands |
 | 8.9 | Rich output formatting (tables, colors) | ✅ | Rich panels, tables, status indicators |
 | 8.10 | Unit tests for CLI commands | ✅ | test_cli.py: config/keys/transports/status |
-| 8.11 | `umbra dev` subcommand group | ✅ | setup/up/down/ps/logs/test/lint/typecheck/build/doctor |
+| 8.11 | `umbra dev` subcommand group | ✅ | setup/up/down/ps/logs/test/lint/typecheck/build/doctor + default Python watcher auto-restart for server/client |
+| 8.12 | Unified logging: `_TeeStream` file sink + `umbra logs` redesign | ✅ | `configure_logging(file=)` writes to file+stderr; `umbra logs` supports `--source file\|api\|auto`, `--follow`, `--file`; `umbra dev logs` uses `general.log.file` from TOML with `.umbra-dev-logs` fallback; TTY-aware, ANSI-sanitized, injection-safe output |
 
 ---
 

@@ -15,7 +15,14 @@
 export function getApiBase(): string {
   if (typeof window !== 'undefined') {
     const override = window.localStorage.getItem('umbra_api_url');
-    if (override) return override.replace(/\/+$/, '') + '/api/v1';
+    if (override) {
+      try {
+        const parsed = new URL(override);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          return parsed.origin + '/api/v1';
+        }
+      } catch { /* invalid URL — fall through */ }
+    }
   }
   const envUrl = process.env.NEXT_PUBLIC_UMBRA_API_URL;
   if (envUrl) return envUrl.replace(/\/+$/, '') + '/api/v1';
@@ -31,7 +38,13 @@ export function getWsUrl(): string {
 
   const override = window.localStorage.getItem('umbra_api_url');
   if (override) {
-    return override.replace(/^https?/, (p) => (p === 'https' ? 'wss' : 'ws')).replace(/\/+$/, '') + '/ws/events';
+    try {
+      const parsed = new URL(override);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+        return `${wsProto}//${parsed.host}/ws/events`;
+      }
+    } catch { /* invalid URL — fall through */ }
   }
   const wsEnv = process.env.NEXT_PUBLIC_UMBRA_WS_URL;
   if (wsEnv) return wsEnv;
@@ -160,6 +173,9 @@ export interface TransportFieldSchema {
   description: string;
   default: unknown;
   enum: unknown[] | null;
+  pattern: string | null;
+  minimum: number | null;
+  maximum: number | null;
   required: boolean;
   sensitive: boolean;
 }
@@ -176,6 +192,9 @@ export interface ConfigFieldSchema {
   description: string;
   default: unknown;
   enum: unknown[] | null;
+  pattern: string | null;
+  minimum: number | null;
+  maximum: number | null;
   required: boolean;
   hot_reload: boolean; // true ⟹ can apply via POST /config/reload (no restart needed)
   sensitive: boolean;
@@ -191,6 +210,12 @@ export interface ConfigSectionSchema {
 
 export interface FullConfigSchema {
   sections: Record<string, ConfigSectionSchema>;
+}
+
+export interface ConfigSectionResponse {
+  section: string;
+  data: Record<string, unknown>;
+  schema_: ConfigSectionSchema;
 }
 
 // ── API methods ──────────────────────────────────────────────────────────────
@@ -238,6 +263,13 @@ export const api = {
   reloadConfig: () =>
     apiFetch<{ ok: boolean; message: string }>('/config/reload', { method: 'POST' }),
   configSchema: () => apiFetch<FullConfigSchema>('/config/schema'),
+  getConfigSection: (section: string) =>
+    apiFetch<ConfigSectionResponse>(`/config/section/${encodeURIComponent(section)}`),
+  updateConfigSection: (section: string, data: Record<string, unknown>) =>
+    apiFetch<{ ok: boolean; message: string }>(
+      `/config/section/${encodeURIComponent(section)}`,
+      { method: 'PUT', body: JSON.stringify({ data }) },
+    ),
   disconnectSession: (sessionId: string) =>
     apiFetch<{ ok: boolean; message: string }>(
       `/sessions/${encodeURIComponent(sessionId)}/disconnect`,

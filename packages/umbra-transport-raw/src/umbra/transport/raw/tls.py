@@ -17,6 +17,7 @@ import ssl
 import anyio
 import anyio.abc
 
+from umbra.common.config import RawTlsConfig
 from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -35,6 +36,8 @@ class TlsTransport(BaseTransport):
     This is the recommended baseline transport for Umbra. TLS blends in with
     normal HTTPS traffic; SNI spoofing allows domain fronting through CDNs.
     """
+
+    config_model = RawTlsConfig
 
     def __init__(self) -> None:
         super().__init__(_TRANSPORT_ID)
@@ -92,6 +95,7 @@ class TlsTransport(BaseTransport):
     async def send(self, data: bytes) -> None:
         self._ensure_connected()
         assert self._stream is not None
+        log.trace("tls.send", data_len=len(data))
         try:
             await self._stream.send(data)
         except anyio.ClosedResourceError as exc:
@@ -108,6 +112,7 @@ class TlsTransport(BaseTransport):
             self._on_disconnected()
             return b""
         self._record_received(len(data))
+        log.trace("tls.recv", data_len=len(data))
         return data
 
     async def close(self) -> None:
