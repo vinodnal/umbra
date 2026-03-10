@@ -5,6 +5,11 @@ All notable changes to Umbra are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.3] — 2026-03-10
+
+### Fixed
+- **ci**: Regenerate pnpm lockfile and switch to workspace-aware Docker build by @vinodnal ([`1976695`](https://github.com/vinodnal/umbra/commit/19766952cfb673bd1d4229fc555c75ae0a957180))
+
 ## [0.3.2] — 2026-03-10
 
 ### Fixed
@@ -93,7 +98,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **client**: Type _active_transport as Any to resolve Pylance attr errors by @vinodnal ([`2d682db`](https://github.com/vinodnal/umbra/commit/2d682dbdb3226280dc81fb5f2dad0fe28d17643d))
 - **api**: Shield uvicorn from anyio cancellation to eliminate CancelledError on restart by @vinodnal ([`cdba822`](https://github.com/vinodnal/umbra/commit/cdba822139e315990eacf6a0e0e406bb946b63d7))
 
-[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/vinodnal/umbra/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/vinodnal/umbra/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/vinodnal/umbra/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/vinodnal/umbra/compare/v0.2.0...v0.3.0
