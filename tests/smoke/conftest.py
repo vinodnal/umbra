@@ -15,7 +15,7 @@ import pytest
 
 _SERVER_API = "http://127.0.0.1:8081"
 _CLIENT_API = "http://127.0.0.1:8082"
-_METRICS = "http://127.0.0.1:9100"
+_METRICS = "http://127.0.0.1:8081"
 
 
 @pytest.fixture(scope="session")
