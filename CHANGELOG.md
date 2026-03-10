@@ -5,6 +5,11 @@ All notable changes to Umbra are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] — 2026-03-10
+
+### Release
+- V0.2.0 - merge dev into main by @vinodnal ([#6](https://github.com/vinodnal/umbra/pull/6))
+
 ## [0.2.0] — 2026-03-10
 
 ### Added
@@ -32,8 +37,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Make transports pluggable and actionable via API/CLI/Web by @Copilot ([#3](https://github.com/vinodnal/umbra/pull/3))
 - Transport schema endpoint, schema-driven config UI, and transports show CLI by @vinodnal ([`c1bad01`](https://github.com/vinodnal/umbra/commit/c1bad01185730f7865f89919d1da73cb3599f3af))
 - **api,cli,web**: Daemon restart, config hot-reload, schema form UI, and WS push by @vinodnal ([`9caf8c1`](https://github.com/vinodnal/umbra/commit/9caf8c154e9b46736e4e0cdc6bb5ddbd7bfac76c))
-- **common,cli,api,web**: ConfigManager, env-var overrides, TOML comment preservation ([`131ea13`](https://github.com/vinodnal/umbra/commit/131ea13ca8f2c5696339b3965110d969a4aab309))
-- **core,client,server**: Add granular structured logging across all modules ([`b4b8e0f`](https://github.com/vinodnal/umbra/commit/b4b8e0f204fd878deb88b1cd156bc1e320e980fb))
+- Transport control, daemon restart, config hot-reload, schema UI, WS push by @vinodnal ([#4](https://github.com/vinodnal/umbra/pull/4))
+- **common,cli,api,web**: ConfigManager, env-var overrides, TOML comment preservation by @vinodnal ([#5](https://github.com/vinodnal/umbra/pull/5))
+- **core,client,server**: Add granular structured logging across all modules by @vinodnal ([`b4b8e0f`](https://github.com/vinodnal/umbra/commit/b4b8e0f204fd878deb88b1cd156bc1e320e980fb))
 
 
 ### Changed
@@ -69,9 +75,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **logging**: Reconfigure stdout/stderr to UTF-8 on Windows by @vinodnal ([`08904cc`](https://github.com/vinodnal/umbra/commit/08904cca273c2f3c6d973f809d94bfa85c893e31))
 - **cli**: Install commit-msg pre-commit hook in dev setup by @vinodnal ([`a38fe70`](https://github.com/vinodnal/umbra/commit/a38fe7026816c86631621d6ca3f77a9326623b7c))
 - **client,api,web**: Implement transport reconnect and add Restart Daemon to UI by @vinodnal ([`bd87458`](https://github.com/vinodnal/umbra/commit/bd87458934a20b3bdeb580e56e2b167dd304c56f))
-- **client**: Type _active_transport as Any to resolve Pylance attr errors ([`2d682db`](https://github.com/vinodnal/umbra/commit/2d682dbdb3226280dc81fb5f2dad0fe28d17643d))
-- **api**: Shield uvicorn from anyio cancellation to eliminate CancelledError on restart ([`cdba822`](https://github.com/vinodnal/umbra/commit/cdba822139e315990eacf6a0e0e406bb946b63d7))
+- **client**: Type _active_transport as Any to resolve Pylance attr errors by @vinodnal ([`2d682db`](https://github.com/vinodnal/umbra/commit/2d682dbdb3226280dc81fb5f2dad0fe28d17643d))
+- **api**: Shield uvicorn from anyio cancellation to eliminate CancelledError on restart by @vinodnal ([`cdba822`](https://github.com/vinodnal/umbra/commit/cdba822139e315990eacf6a0e0e406bb946b63d7))
 
-[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/vinodnal/umbra/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/vinodnal/umbra/releases/tag/v0.2.0
 
