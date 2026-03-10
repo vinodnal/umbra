@@ -110,8 +110,8 @@ export function BandwidthChart({ stats }: BandwidthChartProps) {
               boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
             }}
             itemStyle={{ color: 'hsl(213 31% 75%)' }}
-            formatter={(value: number | undefined, name: string) => [
-              formatBytes(value ?? 0),
+            formatter={(value, name) => [
+              formatBytes(typeof value === 'number' ? value : 0),
               name === 'sent' ? '↑ Sent' : '↓ Received',
             ]}
             labelStyle={{ color: 'hsl(213 31% 60%)', marginBottom: 4 }}
