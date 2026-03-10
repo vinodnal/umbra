@@ -5,6 +5,11 @@ All notable changes to Umbra are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.5] — 2026-03-10
+
+### Fixed
+- **web**: Add ESLint config and public directory by @vinodnal ([`9e95d66`](https://github.com/vinodnal/umbra/commit/9e95d66f3984da6f7f2ccfd0503778e7be789dcb))
+
 ## [0.3.4] — 2026-03-10
 
 ### Fixed
@@ -103,7 +108,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **client**: Type _active_transport as Any to resolve Pylance attr errors by @vinodnal ([`2d682db`](https://github.com/vinodnal/umbra/commit/2d682dbdb3226280dc81fb5f2dad0fe28d17643d))
 - **api**: Shield uvicorn from anyio cancellation to eliminate CancelledError on restart by @vinodnal ([`cdba822`](https://github.com/vinodnal/umbra/commit/cdba822139e315990eacf6a0e0e406bb946b63d7))
 
-[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/vinodnal/umbra/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/vinodnal/umbra/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/vinodnal/umbra/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/vinodnal/umbra/compare/v0.3.1...v0.3.2
