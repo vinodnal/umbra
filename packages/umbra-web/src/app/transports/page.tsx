@@ -70,7 +70,7 @@ function FieldInput({
     return (
       <button
         type="button"
-        onClick={() => onChange(!value)}
+        onClick={() => onChange(!Boolean(value))}
         className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus:ring-1 focus:ring-umbra-500 ${
           value ? 'bg-umbra-600' : 'bg-muted'
         }`}

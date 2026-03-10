@@ -295,6 +295,9 @@ def config_validate(
         for error in exc.errors():
             err_console.print(f"  {' → '.join(str(x) for x in error['loc'])}: {error['msg']}")
         raise typer.Exit(1)  # noqa: B904
+    except Exception as exc:
+        err_console.print(f"Error reading {config!r}: {exc}")
+        raise typer.Exit(1)  # noqa: B904
 
 
 @config_app.command("reload")
@@ -361,10 +364,14 @@ def config_get(
     section_dict = (
         section_model.model_dump() if hasattr(section_model, "model_dump") else dict(section_model)
     )
-    if key not in section_dict:
-        err_console.print(f"Unknown field {key!r} in section {section!r}.")
-        raise typer.Exit(1)
-    console.print(repr(section_dict[key]))
+    key_parts = key.split(".")
+    value: Any = section_dict
+    for part in key_parts:
+        if not isinstance(value, dict) or part not in value:
+            err_console.print(f"Unknown field {key!r} in section {section!r}.")
+            raise typer.Exit(1)
+        value = value[part]
+    console.print(repr(value))
 
 
 @config_app.command("set")
@@ -396,7 +403,14 @@ def config_set(
     mgr = ConfigManager(config)
     try:
         mgr.load()
-        mgr.update(section, {key: coerced})
+        parts = key.split(".")
+        updates: dict[str, Any] = {}
+        node = updates
+        for part in parts[:-1]:
+            node[part] = {}
+            node = node[part]
+        node[parts[-1]] = coerced
+        mgr.update(section, updates)
         console.print(f"[green]Set {field!r} = {coerced!r} in {config!r}[/green]")
     except ConfigError as exc:
         err_console.print(f"Config error: {exc}")
@@ -518,7 +532,12 @@ def config_edit(
     editor = os.environ.get(
         "EDITOR", os.environ.get("VISUAL", "notepad" if os.name == "nt" else "vi")
     )
-    subprocess.run([editor, str(path.resolve())], check=False)  # noqa: S603
+    result = subprocess.run([editor, str(path.resolve())], check=False)  # noqa: S603
+    if result.returncode != 0:
+        err_console.print(
+            f"[yellow]Editor exited with code {result.returncode}. "
+            "File may not have been saved.[/yellow]"
+        )
 
     try:
         UmbraConfig.from_toml(config)

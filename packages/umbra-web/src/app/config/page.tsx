@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
   CheckCircle,
@@ -185,8 +185,10 @@ function ConfigSectionCard({
   onSaved: () => void;
 }) {
   const fields = schema?.fields ?? {};
-  const allKeys =
-    Object.keys(fields).length > 0 ? Object.keys(fields) : Object.keys(sectionData ?? {});
+  const allKeys = useMemo(
+    () => Object.keys(fields).length > 0 ? Object.keys(fields) : Object.keys(sectionData ?? {}),
+    [fields, sectionData],
+  );
 
   const [isEditing, setIsEditing] = useState(false);
   const [editValues, setEditValues] = useState<Record<string, string>>({});
@@ -196,7 +198,15 @@ function ConfigSectionCard({
     const initial: Record<string, string> = {};
     for (const key of allKeys) {
       const val = getNestedValue(sectionData, key);
-      initial[key] = val === null || val === undefined ? '' : typeof val === 'object' ? JSON.stringify(val) : String(val);
+      let strVal: string;
+      if (val === null || val === undefined) {
+        strVal = '';
+      } else if (typeof val === 'object') {
+        try { strVal = JSON.stringify(val); } catch { strVal = '[object]'; }
+      } else {
+        strVal = String(val);
+      }
+      initial[key] = strVal;
     }
     setEditValues(initial);
     setIsEditing(true);

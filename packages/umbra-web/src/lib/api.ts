@@ -15,7 +15,14 @@
 export function getApiBase(): string {
   if (typeof window !== 'undefined') {
     const override = window.localStorage.getItem('umbra_api_url');
-    if (override) return override.replace(/\/+$/, '') + '/api/v1';
+    if (override) {
+      try {
+        const parsed = new URL(override);
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          return parsed.origin + '/api/v1';
+        }
+      } catch { /* invalid URL — fall through */ }
+    }
   }
   const envUrl = process.env.NEXT_PUBLIC_UMBRA_API_URL;
   if (envUrl) return envUrl.replace(/\/+$/, '') + '/api/v1';
@@ -31,7 +38,13 @@ export function getWsUrl(): string {
 
   const override = window.localStorage.getItem('umbra_api_url');
   if (override) {
-    return override.replace(/^https?/, (p) => (p === 'https' ? 'wss' : 'ws')).replace(/\/+$/, '') + '/ws/events';
+    try {
+      const parsed = new URL(override);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+        return `${wsProto}//${parsed.host}/ws/events`;
+      }
+    } catch { /* invalid URL — fall through */ }
   }
   const wsEnv = process.env.NEXT_PUBLIC_UMBRA_WS_URL;
   if (wsEnv) return wsEnv;

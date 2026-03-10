@@ -668,7 +668,10 @@ def load_config_or_default(path: str | Path = "umbra.toml") -> UmbraConfig:
     """Load config from path, returning defaults if file is not found."""
     try:
         return UmbraConfig.from_toml(path)
-    except Exception:
+    except Exception as exc:
+        import structlog as _sl
+
+        _sl.get_logger().warning("config.load_failed", path=str(path), error=str(exc))
         return UmbraConfig.default()
 
 

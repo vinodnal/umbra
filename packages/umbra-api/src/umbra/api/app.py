@@ -193,12 +193,16 @@ def _build_one_field(
     minimum: float | None = (
         fdef.get("minimum")
         if fdef.get("minimum") is not None
-        else (fdef.get("exclusiveMinimum") or non_null.get("minimum"))
+        else fdef.get("exclusiveMinimum")
+        if fdef.get("exclusiveMinimum") is not None
+        else non_null.get("minimum")
     )
     maximum: float | None = (
         fdef.get("maximum")
         if fdef.get("maximum") is not None
-        else (fdef.get("exclusiveMaximum") or non_null.get("maximum"))
+        else fdef.get("exclusiveMaximum")
+        if fdef.get("exclusiveMaximum") is not None
+        else non_null.get("maximum")
     )
     return ConfigFieldSchema(
         type=ftype,
@@ -1224,12 +1228,16 @@ def create_app(
             t_minimum: float | None = (
                 resolved.get("minimum")
                 if resolved.get("minimum") is not None
-                else (resolved.get("exclusiveMinimum") or non_null.get("minimum"))
+                else resolved.get("exclusiveMinimum")
+                if resolved.get("exclusiveMinimum") is not None
+                else non_null.get("minimum")
             )
             t_maximum: float | None = (
                 resolved.get("maximum")
                 if resolved.get("maximum") is not None
-                else (resolved.get("exclusiveMaximum") or non_null.get("maximum"))
+                else resolved.get("exclusiveMaximum")
+                if resolved.get("exclusiveMaximum") is not None
+                else non_null.get("maximum")
             )
             fields[field_name] = TransportFieldSchema(
                 type=ftype,
