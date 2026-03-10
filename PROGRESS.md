@@ -1,8 +1,8 @@
 ﻿# Umbra — Project Progress Tracker
 
 > **Last Updated:** March 7, 2026
-> **Current Phase:** Phase 4 (Twitter/X DM transport), Phase 8–11 (CLI/API/Web done, Docker pending)
-> **Overall Progress:** █████████████████░░░░░░░░░░░░░ 57%
+> **Current Phase:** Phase 4 (Messenger/Instagram stubs), completed: WhatsApp, Twitter, Docker scripts, health checks
+> **Overall Progress:** ██████████████████████░░░░░░░ 65%
 
 ---
 
@@ -83,6 +83,13 @@
 | 1.4 | `errors.py` — Exception hierarchy | ✅ | |
 | 1.5 | `utils.py` — Shared utilities (rate limiter, retry, etc.) | ✅ | |
 | 1.6 | Unit tests for all common modules | ✅ | 78 tests pass |
+| 1.7 | `ConfigManager` — load/save/reload/update singleton + transport config discovery | ✅ | `init_config_manager()` / `get_config_manager()` |
+| 1.8 | Tests for `ConfigManager`, `_deep_merge`, `_diff_config`, singleton helpers | ✅ | 37 new tests added |
+| 1.9 | Config schema: `HostPort`/`RateLimit`/`SocialEncoding` Annotated types + `Literal` fields + `Field(description, ge, le)` on all fields | ✅ | feat/config-manager |
+| 1.10 | Config schema: cross-field `@model_validator` on `UmbraConfig` (server.listen, api_key) | ✅ | feat/config-manager |
+| 1.11 | API: `ConfigFieldSchema` extended with `pattern`/`minimum`/`maximum`; fallback PUT validation | ✅ | feat/config-manager |
+| 1.12 | Tests: `TestConfigSchema`, `TestCrossFieldValidation` (test_common.py) + `TestSchemaEnrichment` (test_api.py) + smoke scaffold | ✅ | feat/config-manager |
+| 1.13 | Settings: `UmbraSettings` (pydantic-settings) replaces `_apply_env_overrides`; nested key support via `UMBRA_<SECTION>__<KEY>` | ✅ | feat/config-manager |
 
 ---
 
@@ -131,8 +138,8 @@
 | 4.3 | `rate_limiter.py` — Token bucket with platform presets | ✅ | In umbra-common utils.py |
 | 4.4 | `session_store.py` — Persistent session storage | ✅ | |
 | 4.5 | WhatsApp: Baileys TypeScript bridge (`bridge/whatsapp/`) | ✅ | package.json, tsconfig, bridge.ts, types.ts |
-| 4.6 | WhatsApp: `whatsapp.py` — WhatsAppTransport | 🔵 | subprocess IPC scaffold; bridge RPC in progress |
-| 4.7 | WhatsApp: `bridge.py` — Bridge subprocess manager | 🔵 | Part of whatsapp.py |
+| 4.6 | WhatsApp: `whatsapp.py` — WhatsAppTransport | ✅ | subprocess IPC + full request/response correlation via anyio.Event |
+| 4.7 | WhatsApp: `bridge.py` — Bridge subprocess manager | ✅ | Integrated into whatsapp.py |
 | 4.8 | WhatsApp: `config.py` — WhatsApp-specific config | ✅ | |
 | 4.9 | Messenger: `messenger.py` — MessengerTransport (stub) | 🔵 | `messenger.py` exists; all methods raise TransportError |
 | 4.10 | Instagram: `instagram.py` — InstagramTransport (stub) | 🔵 | `instagram.py` exists; all methods raise TransportError |
@@ -210,7 +217,8 @@
 | 8.8 | `status` command (via API) | ✅ | Rich table + `version` + `logs` commands |
 | 8.9 | Rich output formatting (tables, colors) | ✅ | Rich panels, tables, status indicators |
 | 8.10 | Unit tests for CLI commands | ✅ | test_cli.py: config/keys/transports/status |
-| 8.11 | `umbra dev` subcommand group | ✅ | setup/up/down/ps/logs/test/lint/typecheck/build/doctor |
+| 8.11 | `umbra dev` subcommand group | ✅ | setup/up/down/ps/logs/test/lint/typecheck/build/doctor + default Python watcher auto-restart for server/client |
+| 8.12 | Unified logging: `_TeeStream` file sink + `umbra logs` redesign | ✅ | `configure_logging(file=)` writes to file+stderr; `umbra logs` supports `--source file\|api\|auto`, `--follow`, `--file`; `umbra dev logs` uses `general.log.file` from TOML with `.umbra-dev-logs` fallback; TTY-aware, ANSI-sanitized, injection-safe output |
 
 ---
 
@@ -268,8 +276,8 @@
 | 11.6 | `docker-compose.dev.yml` (development) | ✅ | |
 | 11.7 | Prometheus config (`deploy/prometheus.yml`) | ✅ | Scrapes server + api every 15s |
 | 11.8 | Grafana dashboard JSON (pre-provisioned) | ✅ | umbra-overview.json auto-provisioned |
-| 11.9 | Health check scripts | ⬜ | `scripts/healthcheck-{api,server,web,all}.sh` — not yet created |
-| 11.10 | Docker build verification | ⬜ | `scripts/verify-docker-builds.sh` + `.ps1` — not yet created |
+| 11.9 | Health check scripts | ✅ | `scripts/healthcheck-{api,server,web,all}.sh` |
+| 11.10 | Docker build verification | ✅ | `scripts/verify-docker-builds.sh` + `.ps1` |
 
 ---
 
@@ -298,7 +306,7 @@
 | **M0: Scaffold** | Phase 0 done | ✅ | All packages created, CI/CD, Docker, tooling configured |
 | **M1: Core Protocol** | Phase 1-2 done | ✅ | Noise crypto, yamux mux, framing, transport interface |
 | **M2: TCP Tunnel** | Phase 3, 7 done | ✅ | End-to-end TCP/TLS tunnel with SOCKS5 proxy and integration tests completeng) |
-| **M3: WhatsApp MVP** | Phase 4 (WA only) | 🔵 | Bridge scaffolded, transport stub done |
+| **M3: WhatsApp MVP** | Phase 4 (WA only) | ✅ | Bridge functional; IPC response tracking complete |
 | **M4: CLI & API** | Phase 8-9 done | ✅ | Full CLI + REST API implemented |
 | **M5: Web Dashboard** | Phase 10 done | ✅ | All 6 pages complete (dashboard, sessions, transports, logs, config, keys) |
 | **M6: All Transports** | Phase 5-6 done | 🔵 | Stubs done, full implementation pending |

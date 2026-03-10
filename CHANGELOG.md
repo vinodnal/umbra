@@ -5,58 +5,73 @@ All notable changes to Umbra are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
----
-
-## [Unreleased]
+## [0.2.0] — 2026-03-10
 
 ### Added
-- WebRTC signaling server (`umbra-transport-webrtc`) for SDP/ICE exchange via `aiohttp`.
-- DNS tunnel authoritative server (`umbra-transport-dns`) with asyncio UDP protocol,
-  session management, and upstream fragment reassembly.
-- Grafana pre-built "Umbra Overview" dashboard provisioned automatically.
-- `docs/development.md` — developer setup, testing, and transport authoring guide.
-- `docs/deployment.md` — production deployment, TLS, DNS NS setup, scaling.
-- `CONTRIBUTING.md` — contribution workflow, code style, and commit conventions.
+- Complete web dashboard, CLI, API, and Docker setup by @vinodnal ([`3183d87`](https://github.com/vinodnal/umbra/commit/3183d87945d4b04aee8c847001d531c1126912b4))
+- Add keys page; fix gitignore for web app route by @vinodnal ([`32f46f5`](https://github.com/vinodnal/umbra/commit/32f46f59cc98431fdde57d2fd5afa6a3a84f8f2e))
+- Implement DNS + WebRTC transports, monitoring, and docs by @vinodnal ([`66e5c59`](https://github.com/vinodnal/umbra/commit/66e5c59232012a3740aec04a8b43cce356267436))
+- Implement core transport modules and expand test coverage by @vinodnal ([`6eef54e`](https://github.com/vinodnal/umbra/commit/6eef54e4b534d5be8a1e72e0c5c555cb180d3e0e))
+- Raw transport tests, docs, health checks, CLI/API unit tests by @vinodnal ([`6d8f906`](https://github.com/vinodnal/umbra/commit/6d8f906fb51c41e9617d378130d5e6bd48b6674f))
+- WebRTC tests, responsive layout, Docker verify, API reference docs by @vinodnal ([`22ddc58`](https://github.com/vinodnal/umbra/commit/22ddc5849c6d807fe8341629b763acf9eaa8de2c))
+- Integration tests for DNS, SOCKS5, and WebRTC tunnels by @vinodnal ([`ffec6de`](https://github.com/vinodnal/umbra/commit/ffec6de8d18ee14485cfda222e655a70fc5c0b17))
+- Dev workflow — configs, key setup, VS Code tasks, dev.ps1 by @vinodnal ([`23d238e`](https://github.com/vinodnal/umbra/commit/23d238e7463a920800dd207d7ee8c6a911c86102))
+- **web**: Rebuild umbra-web dashboard with shadcn/ui + framer-motion by @vinodnal ([`694e9f1`](https://github.com/vinodnal/umbra/commit/694e9f160d9d2f19e04010be1271c41462f2f674))
+- Embed API server in client and server daemons; update related configurations and documentation by @vinodnal ([`bfad289`](https://github.com/vinodnal/umbra/commit/bfad2894039a477a9c127c74bf3b22dca53edd1b))
+- Add web dashboard task and update development scripts; enhance documentation with design diagram reference by @vinodnal ([`7296e28`](https://github.com/vinodnal/umbra/commit/7296e28a216ffedf94f155e0e1f0ffc14bb2f1e9))
+- Enhance transport statistics tracking in client and server daemons; improve byte formatting in CLI output by @vinodnal ([`91f9dfc`](https://github.com/vinodnal/umbra/commit/91f9dfc49b70b54032610aba164d16de06be0e97))
+- **transport**: Add Twitter/X DM transport by @vinodnal ([`31de741`](https://github.com/vinodnal/umbra/commit/31de741baaee9d529b9d8d1ca9c5653f87808d0a))
+- **dev**: Enable Twitter/X transport in dev mode flow by @vinodnal ([`a29bf56`](https://github.com/vinodnal/umbra/commit/a29bf56b9007cad8392decdbe8595b233670adb6))
+- **api/web**: Expand REST API and dashboard by @vinodnal ([`d512df9`](https://github.com/vinodnal/umbra/commit/d512df9600c0889c30977482bef3ea3e44171e27))
+- **server,client**: Harden daemons with robust error handling and retry by @vinodnal ([`8b7ec93`](https://github.com/vinodnal/umbra/commit/8b7ec93e5a8a40413a9ca786ccbab20e5c7bc884))
+- **cli**: Add dev subcommands for development environment management and include umbra-core dependency by @vinodnal ([`b16493c`](https://github.com/vinodnal/umbra/commit/b16493c836bc0789edbb073fbdfcb1df41246052))
+- **dev**: Enhance umbra dev CLI with new commands and logging improvements by @vinodnal ([`7068242`](https://github.com/vinodnal/umbra/commit/70682428bc17ac9465e42b83363208fe22111112))
+- Auto-install pre-commit hooks in dev setup + add docs by @vinodnal ([`139eaf6`](https://github.com/vinodnal/umbra/commit/139eaf6d0a65521a96143b6d6196962ca45a0fe3))
+- **cli**: Combined log tailing, --follow on up, clear logs on start by @vinodnal ([`c6a03dd`](https://github.com/vinodnal/umbra/commit/c6a03dd1cfa672fc674bcc448bdce30c6df31a66))
+- **daemon,cli**: Graceful shutdown on SIGTERM / CTRL_BREAK_EVENT by @vinodnal ([`248e103`](https://github.com/vinodnal/umbra/commit/248e1038b4e81d3f15c45f8d462e721a681c9580))
+- Make transports pluggable and actionable via API/CLI/Web by @Copilot ([#3](https://github.com/vinodnal/umbra/pull/3))
+- Transport schema endpoint, schema-driven config UI, and transports show CLI by @vinodnal ([`c1bad01`](https://github.com/vinodnal/umbra/commit/c1bad01185730f7865f89919d1da73cb3599f3af))
+- **api,cli,web**: Daemon restart, config hot-reload, schema form UI, and WS push by @vinodnal ([`9caf8c1`](https://github.com/vinodnal/umbra/commit/9caf8c154e9b46736e4e0cdc6bb5ddbd7bfac76c))
+- **common,cli,api,web**: ConfigManager, env-var overrides, TOML comment preservation ([`131ea13`](https://github.com/vinodnal/umbra/commit/131ea13ca8f2c5696339b3965110d969a4aab309))
+- **core,client,server**: Add granular structured logging across all modules ([`b4b8e0f`](https://github.com/vinodnal/umbra/commit/b4b8e0f204fd878deb88b1cd156bc1e320e980fb))
+
 
 ### Changed
-- DNS transport (`dns.py`): replaced stub with full HELO/upstream/downstream/poll
-  implementation using base32hex encoding and direct `dns.query.udp()` calls.
-- WebRTC transport (`webrtc.py`): replaced stub with full `aiortc` implementation;
-  lazy imports provide clear `TransportError` when `aiortc` is not installed.
+- Move dev_setup logic into umbra dev setup; delete scripts/dev_setup.py by @vinodnal ([`49ecc0e`](https://github.com/vinodnal/umbra/commit/49ecc0e80d3b5f5eed8ca0d50d16545966c1e249))
 
----
 
-## [0.1.0] — 2024-01-01
+### Documentation
+- Initial project design - architecture guide, progress tracker by @vinodnal ([`cdcd01c`](https://github.com/vinodnal/umbra/commit/cdcd01c91e73d157571af743221315a9ed849f56))
+- Sync README and development.md with actual code by @vinodnal ([`487ef38`](https://github.com/vinodnal/umbra/commit/487ef38218b92ad869c3ac37e3b8e42aa0d25b8a))
+- Update dev workflow docs; track .vscode/tasks.json; all 230 tests pass by @vinodnal ([`dac5d64`](https://github.com/vinodnal/umbra/commit/dac5d644e2bbb7b26f042a9511e0a8d097341932))
+- Sync api-reference, development, and configuration with transport control changes by @vinodnal ([`1dfda60`](https://github.com/vinodnal/umbra/commit/1dfda60a40bb5e3801629d7e660a1af8e4379d88))
+- Update agent instructions, development guide, README, and PROGRESS by @vinodnal ([`6643f58`](https://github.com/vinodnal/umbra/commit/6643f582548648ddf00809b194ff51c3967bd4d1))
 
-### Added
-- **umbra-common**: shared Pydantic v2 config models, `structlog` logging helpers,
-  and `UmbraError` exception hierarchy.
-- **umbra-core**: `Transport` protocol ABC, `BaseTransport`, Noise IK key exchange
-  and session encryption, yamux stream multiplexer, msgpack+padding framing,
-  Pluggable Transport 2.1 adapter, and transport registry via entry points.
-- **umbra-client**: SOCKS5 and HTTP CONNECT proxy daemon; connects to upstream
-  Umbra server over any registered transport.
-- **umbra-server**: relay daemon accepting tunnel connections and forwarding to
-  destination; TOML config, key management.
-- **umbra-transport-raw**: TCP, TLS, and WebSocket transport implementations.
-- **umbra-transport-social**: WhatsApp (Baileys Node.js bridge), Messenger, and
-  Instagram transport stubs.
-- **umbra-transport-webrtc**: WebRTC data channel transport (aiortc, lazy import).
-- **umbra-transport-dns**: DNS tunneling transport (dnspython, base32hex encoding,
-  direct UDP queries).
-- **umbra-cli**: `typer` + `rich` CLI with `start`, `stop`, `status`, `keygen`,
-  `config`, and `transport` sub-commands.
-- **umbra-api**: FastAPI REST API with WebSocket event stream; endpoints for
-  sessions, streams, transports, metrics, and config.
-- **umbra-web**: Next.js 14 App Router dashboard with Overview, Tunnels, Transports,
-  Logs, Metrics, and Settings pages.
-- Docker Compose stack: `umbra-server`, `umbra-api`, `umbra-web`, `prometheus`,
-  `grafana`, `caddy`.
-- Prometheus scrape config and Grafana datasource + dashboard provisioning.
-- 78 unit tests + 4 integration tests (all passing).
 
----
+### Fixed
+- Install workspace packages, fix framing decoder and encoding tests by @vinodnal ([`fc2855d`](https://github.com/vinodnal/umbra/commit/fc2855d0153932426498f43a014f162d15cf5687))
+- Correct transport entry points and structlog PrintLogger error by @vinodnal ([`0527701`](https://github.com/vinodnal/umbra/commit/0527701187484d88429232decd0b80d2872a78f8))
+- Add module-level app instance to umbra.api.app for uvicorn by @vinodnal ([`18915fa`](https://github.com/vinodnal/umbra/commit/18915fa24dd44aca2c65669c52b415b07155546f))
+- Ensure only enabled transports are used in client and server daemons by @vinodnal ([`5c4d6d5`](https://github.com/vinodnal/umbra/commit/5c4d6d5dcae6291226e5c34881c9bdbb96e337d3))
+- Session stats, reconnect, and stream error isolation by @vinodnal ([`59b6d1e`](https://github.com/vinodnal/umbra/commit/59b6d1e93b99f030cf12a5b182753f18e4ccad10))
+- Resolve all ruff lint errors for CI green by @vinodnal ([`56efc57`](https://github.com/vinodnal/umbra/commit/56efc5723cc1017241a29119d710192fd260e320))
+- Resolve all 106 mypy --strict errors across 24 packages by @vinodnal ([`e749c7a`](https://github.com/vinodnal/umbra/commit/e749c7a4da0c58aa867d636dabe1ef84565c1397))
+- Use getattr for Windows-only subprocess.CREATE_NEW_PROCESS_GROUP by @vinodnal ([`472a1a5`](https://github.com/vinodnal/umbra/commit/472a1a53f676d13152a8e35ce92d0444dcdb19cb))
+- Resolve ruff TC003/TC006/RUF100/E501 lint errors by @vinodnal ([`9f115a1`](https://github.com/vinodnal/umbra/commit/9f115a146fbf742d3647471ae44c31ad6c1dac35))
+- Apply ruff and mypy fixes across packages by @vinodnal ([`869428c`](https://github.com/vinodnal/umbra/commit/869428cec9bce1cf2137536cf01cc48fbe17e5a6))
+- Skip non-Python packages (umbra-web) in build loop by @vinodnal ([`4baee2a`](https://github.com/vinodnal/umbra/commit/4baee2a40bc3453e0734e73706b1d64ca265fa05))
+- Copy uv.lock into Docker builder stage so uv sync --frozen works by @vinodnal ([`f067f73`](https://github.com/vinodnal/umbra/commit/f067f73ba18f0abefb18ad90f9723b413ce3d52b))
+- Create keys/state dirs as root before switching to umbra user by @vinodnal ([`248fee0`](https://github.com/vinodnal/umbra/commit/248fee00b92c303df37e7cd73bbc0ea4700ec0d1))
+- Switch mypy hook to local uv run, remove no-commit-to-branch by @vinodnal ([`b515e0d`](https://github.com/vinodnal/umbra/commit/b515e0d2043824994fdd4540b8ebd5de60b6457b))
+- Improve process termination handling and state management by @vinodnal ([`9fd4785`](https://github.com/vinodnal/umbra/commit/9fd47855da6344111eb68e6760f169e58c46ffd7))
+- **cli**: Reliable process kill/liveness check on Windows by @vinodnal ([`c373bea`](https://github.com/vinodnal/umbra/commit/c373bea1b505e56ccbc6086dd7b54c4cf863900e))
+- **cli**: Replace ctypes.windll with ctypes.WinDLL to satisfy mypy strict by @vinodnal ([`1bc8023`](https://github.com/vinodnal/umbra/commit/1bc8023397aff3a2dfca10f9c2eda8dae84df77e))
+- **logging**: Reconfigure stdout/stderr to UTF-8 on Windows by @vinodnal ([`08904cc`](https://github.com/vinodnal/umbra/commit/08904cca273c2f3c6d973f809d94bfa85c893e31))
+- **cli**: Install commit-msg pre-commit hook in dev setup by @vinodnal ([`a38fe70`](https://github.com/vinodnal/umbra/commit/a38fe7026816c86631621d6ca3f77a9326623b7c))
+- **client,api,web**: Implement transport reconnect and add Restart Daemon to UI by @vinodnal ([`bd87458`](https://github.com/vinodnal/umbra/commit/bd87458934a20b3bdeb580e56e2b167dd304c56f))
+- **client**: Type _active_transport as Any to resolve Pylance attr errors ([`2d682db`](https://github.com/vinodnal/umbra/commit/2d682dbdb3226280dc81fb5f2dad0fe28d17643d))
+- **api**: Shield uvicorn from anyio cancellation to eliminate CancelledError on restart ([`cdba822`](https://github.com/vinodnal/umbra/commit/cdba822139e315990eacf6a0e0e406bb946b63d7))
 
-[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/vinodnal/umbra/releases/tag/v0.1.0
-[0.1.0]: https://github.com/your-org/umbra/releases/tag/v0.1.0
+[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/vinodnal/umbra/releases/tag/v0.2.0
+

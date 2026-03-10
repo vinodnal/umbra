@@ -98,6 +98,8 @@ class ServerDaemon:
         self._tunnel_server = TunnelServer(local_key, allowed_keys)
         self._active_transport_id: str = ""
         self._cancel_scope: anyio.CancelScope | None = None
+        self._api_server: object | None = None  # uvicorn.Server, kept for graceful stop
+        self._should_restart: bool = False
 
     @classmethod
     def from_config(cls, config: UmbraConfig) -> ServerDaemon:
@@ -105,12 +107,18 @@ class ServerDaemon:
         key_path = config.general.private_key
         try:
             local_key = KeyPair.load(key_path)
+            log.info("server.loaded_key", path=key_path)
         except FileNotFoundError:
             log.info("server.generating_key", path=key_path)
             local_key = KeyPair.generate_and_save(key_path)
 
         # Load allowed client keys from directory
         allowed_keys = _load_allowed_keys(config.server.allowed_keys_dir)
+        log.info(
+            "server.allowed_keys_loaded",
+            directory=config.server.allowed_keys_dir,
+            count=len(allowed_keys),
+        )
         return cls(config, local_key, allowed_keys if allowed_keys else None)
 
     @property
@@ -134,8 +142,20 @@ class ServerDaemon:
         """Cancel the running daemon task group, triggering a clean shutdown."""
         log.info("server.stopping")
         self._stats.state = TunnelState.STOPPED
+        # Signal uvicorn to exit gracefully *before* cancelling the scope so
+        # its lifespan handler shuts down cleanly instead of raising CancelledError.
+        if self._api_server is not None:
+            _s: object = self._api_server
+            if hasattr(_s, "should_exit"):
+                _s.should_exit = True
         if self._cancel_scope is not None:
             self._cancel_scope.cancel()
+
+    async def restart(self) -> None:
+        """Signal the daemon to stop and restart (sets flag, then closes)."""
+        log.info("server.restart_requested")
+        self._should_restart = True
+        await self.close()
 
     @property
     def public_key(self) -> bytes:
@@ -150,6 +170,7 @@ class ServerDaemon:
         configure_logging(
             level=self._config.general.log.level.value,
             fmt=self._config.general.log.format,
+            file=self._config.general.log.file,
         )
         log.info(
             "server.starting",
@@ -228,18 +249,25 @@ class ServerDaemon:
                 access_log=False,
             )
         )
+        self._api_server = server
         log.info("api.starting", listen=self._config.api.listen)
-        await server.serve()
+        try:
+            await server.serve()
+        finally:
+            self._api_server = None
 
     async def _run_api_safe(self) -> None:
         """Wrapper around ``_run_api`` that catches errors without crashing the daemon.
 
-        An API failure is non-fatal: the tunnel continues to serve clients
-        even if the management API goes down.  The error is logged at ERROR
-        level and the task exits cleanly.
+        Runs uvicorn inside a shielded anyio CancelScope so that
+        ``_cancel_scope.cancel()`` in ``close()`` cannot inject a
+        CancelledError into uvicorn lifespan receive() queue mid-shutdown.
+        Uvicorn is stopped cleanly via ``server.should_exit = True``; the shield
+        just prevents the race between the two shutdown signals.
         """
         try:
-            await self._run_api()
+            with anyio.CancelScope(shield=True):
+                await self._run_api()
         except Exception as exc:
             log.error("api.crashed", error=str(exc), exc_info=True)
             log.warning("api.disabled", reason="see api.crashed log entry above")
@@ -252,6 +280,7 @@ class ServerDaemon:
         """
         while True:
             await anyio.sleep(_EVICTION_INTERVAL)
+            log.trace("server.eviction_check", active_sessions=self._sessions.count)
             evicted = self._sessions.evict_idle(_IDLE_SESSION_TIMEOUT)
             if evicted:
                 log.info(
@@ -272,7 +301,8 @@ class ServerDaemon:
         remote_addr = _get_remote_addr(transport)
         log.debug("server.connection_accepted", remote=remote_addr)
 
-        # ── Noise IK handshake with timeout ───────────────────────────────────────
+        # ── Noise IK handshake with timeout ────────────────────────────────────────────
+        log.trace("server.handshake_starting", remote=remote_addr, timeout=_HANDSHAKE_TIMEOUT)
         try:
             with anyio.fail_after(_HANDSHAKE_TIMEOUT):
                 session_conn = await self._tunnel_server.accept(transport)  # type: ignore[arg-type]
@@ -292,6 +322,7 @@ class ServerDaemon:
 
         # ── Access control ────────────────────────────────────────────────────
         client_pub = session_conn.client_public
+        log.trace("server.access_check", remote=remote_addr, has_key=client_pub is not None)
         if client_pub:
             try:
                 self._access.admit(client_pub)
@@ -354,6 +385,11 @@ class ServerDaemon:
                     )
                     break
 
+                log.trace(
+                    "server.stream_dispatched",
+                    session_id=str(session_id),
+                    destination=destination,
+                )
                 session = self._sessions.get(session_id)  # type: ignore[arg-type]
                 if session:
                     session.active_streams += 1

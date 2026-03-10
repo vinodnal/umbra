@@ -17,6 +17,7 @@ import contextlib
 import websockets.asyncio.client as ws_client
 import websockets.exceptions
 
+from umbra.common.config import RawWsConfig
 from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -34,6 +35,8 @@ class WebSocketTransport(BaseTransport):
     WebSocket traffic is indistinguishable from normal browser traffic to a
     DPI firewall, especially when using wss:// with a valid SNI hostname.
     """
+
+    config_model = RawWsConfig
 
     def __init__(self) -> None:
         super().__init__(_TRANSPORT_ID)
@@ -78,6 +81,7 @@ class WebSocketTransport(BaseTransport):
     async def send(self, data: bytes) -> None:
         self._ensure_connected()
         assert self._ws is not None
+        log.trace("ws.send", data_len=len(data))
         try:
             await self._ws.send(data)
         except websockets.exceptions.ConnectionClosed as exc:
@@ -90,6 +94,7 @@ class WebSocketTransport(BaseTransport):
         if self._recv_buffer:
             chunk = bytes(self._recv_buffer[:max_bytes])
             del self._recv_buffer[:max_bytes]
+            log.trace("ws.recv_buffered", data_len=len(chunk), remaining=len(self._recv_buffer))
             return chunk
 
         self._ensure_connected()
@@ -105,10 +110,12 @@ class WebSocketTransport(BaseTransport):
         self._record_received(len(data))
 
         if len(data) <= max_bytes:
+            log.trace("ws.recv", data_len=len(data))
             return data
 
         # More data than requested — buffer the remainder
         self._recv_buffer.extend(data[max_bytes:])
+        log.trace("ws.recv_partial", data_len=max_bytes, buffered=len(self._recv_buffer))
         return data[:max_bytes]
 
     async def close(self) -> None:

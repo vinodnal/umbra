@@ -759,6 +759,23 @@ wheels = [
 ]
 
 [[package]]
+name = "git-cliff"
+version = "2.12.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/90/cf/dff8cd706d2e30e264cb3b9880235607188fb3ad596bfe6282147165bdcd/git_cliff-2.12.0.tar.gz", hash = "sha256:57b96b1f61167f85395353d6f47a89944b4882c03880312d53c09dacecb7ff86", size = 102106, upload-time = "2026-01-20T17:46:12.602Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e3/a5/dc5f800f6a6dc175faa0787653119754dbbe81a9db1274e041443690287b/git_cliff-2.12.0-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:e9ee9aa29e9435211712fdab4b5ec9fb432c4bc9d244e39351b2be57aeba7999", size = 6879200, upload-time = "2026-01-20T17:45:55.964Z" },
+    { url = "https://files.pythonhosted.org/packages/d7/b6/0e251bd49700e767c47d8d524a690ad713a3aed4318074278438042b8f25/git_cliff-2.12.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:e18512138db5ef57302155b1163c0a2cf43c3d79071a5e083883b65bb990218c", size = 6456349, upload-time = "2026-01-20T17:45:58.202Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/63/4e8780f60ad28e8c26ae2b2b365daff9ffa84cb441a5d5bf62c42a75e75a/git_cliff-2.12.0-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:d24c3e334fdf309c59802ea1a9cd3828e92c8c7cacdd619bcabdc638e00e2ade", size = 6916209, upload-time = "2026-01-20T17:45:59.931Z" },
+    { url = "https://files.pythonhosted.org/packages/71/83/0bfab93065e10bcbe97e6136ccf6c1e8552715ef61c11eb678c397ff5fb0/git_cliff-2.12.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:f1aa25b05a0315d0f58fc2ac21503538ca749fc3dd7476ee5d6bdf380d9f26ab", size = 7305605, upload-time = "2026-01-20T17:46:01.991Z" },
+    { url = "https://files.pythonhosted.org/packages/30/eb/78f624e387c1d9084ca7bcec3a8f28fda9fbbfbeb18c71465a727ee677b5/git_cliff-2.12.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:91eafd2f3ecf226b9a9c2a6c54d96df6042479927b48a97fcf46b728e8744bf1", size = 6927694, upload-time = "2026-01-20T17:46:03.798Z" },
+    { url = "https://files.pythonhosted.org/packages/49/3f/735ddcb426c9f77498a039e9398162345c59f29c7990fbf22a530a15fb97/git_cliff-2.12.0-py3-none-manylinux_2_5_i686.manylinux1_i686.whl", hash = "sha256:26c9771a50a039252c67803f4c7f187f2ce9c5eea336b8cef890e94483af7a9d", size = 7118983, upload-time = "2026-01-20T17:46:05.535Z" },
+    { url = "https://files.pythonhosted.org/packages/f0/97/68a5bd8063904fc43df7811e713483ccd831a877751283c6514dfb5b079e/git_cliff-2.12.0-py3-none-manylinux_2_5_x86_64.manylinux1_x86_64.whl", hash = "sha256:168f48b82f81ab8e1625d42adb739471623e25bd0a7e25b8c70490bad9e90e2b", size = 7541855, upload-time = "2026-01-20T17:46:07.348Z" },
+    { url = "https://files.pythonhosted.org/packages/f7/00/2ed0bf7d71340c20906c1317db50cd6c14bdf0c90fa68a62885c9daf40a9/git_cliff-2.12.0-py3-none-win32.whl", hash = "sha256:4bc609a748c1c3493fe3e00a48305d343255ddff80e564fbf8eb954aac387784", size = 6354818, upload-time = "2026-01-20T17:46:09.117Z" },
+    { url = "https://files.pythonhosted.org/packages/c0/fd/679d54e4ed37fdbadb58080219af8f35b5f659dd25e47ab1951b6349d1d0/git_cliff-2.12.0-py3-none-win_amd64.whl", hash = "sha256:c992b5756298251ecdd4db8abe087e90d00327f9eaf0c2470a44dbff64377d07", size = 7303564, upload-time = "2026-01-20T17:46:11.154Z" },
+]
+
+[[package]]
 name = "google-crc32c"
 version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -850,6 +867,15 @@ wheels = [
 [package.optional-dependencies]
 socks = [
     { name = "socksio" },
+]
+
+[[package]]
+name = "hupper"
+version = "1.12.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bd/e6/bb064537288eee2be97f3e0fcad8e7242bc5bbe9664ae57c7d29b3fa18c2/hupper-1.12.1.tar.gz", hash = "sha256:06bf54170ff4ecf4c84ad5f188dee3901173ab449c2608ad05b9bfd6b13e32eb", size = 43231, upload-time = "2024-01-26T09:14:57.294Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/86/7d/3888833e4f5ea56af4a9935066ec09a83228e533d7b8877f65889d706ee4/hupper-1.12.1-py3-none-any.whl", hash = "sha256:e872b959f09d90be5fb615bd2e62de89a0b57efc037bdf9637fb09cdf8552b19", size = 22830, upload-time = "2024-01-26T09:14:55.176Z" },
 ]
 
 [[package]]
@@ -1836,6 +1862,20 @@ wheels = [
 ]
 
 [[package]]
+name = "pydantic-settings"
+version = "2.13.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "python-dotenv" },
+    { name = "typing-inspection" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/52/6d/fffca34caecc4a3f97bda81b2098da5e8ab7efc9a66e819074a11955d87e/pydantic_settings-2.13.1.tar.gz", hash = "sha256:b4c11847b15237fb0171e1462bf540e294affb9b86db4d9aa5c01730bdbe4025", size = 223826, upload-time = "2026-02-19T13:45:08.055Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/00/4b/ccc026168948fec4f7555b9164c724cf4125eac006e176541483d2c959be/pydantic_settings-2.13.1-py3-none-any.whl", hash = "sha256:d56fd801823dbeae7f0975e1f8c8e25c258eb75d278ea7abb5d9cebb01b56237", size = 58929, upload-time = "2026-02-19T13:45:06.034Z" },
+]
+
+[[package]]
 name = "pyee"
 version = "13.0.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2342,12 +2382,13 @@ wheels = [
 
 [[package]]
 name = "umbra"
-version = "0.1.0"
+version = "0.2.0"
 source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
     { name = "commitizen" },
+    { name = "git-cliff" },
     { name = "hypothesis" },
     { name = "mypy" },
     { name = "pre-commit" },
@@ -2373,6 +2414,7 @@ dev = [
 [package.metadata.requires-dev]
 dev = [
     { name = "commitizen", specifier = ">=4.1" },
+    { name = "git-cliff", specifier = ">=2.12.0" },
     { name = "hypothesis", specifier = ">=6.0" },
     { name = "mypy", specifier = ">=1.14" },
     { name = "pre-commit", specifier = ">=4.0" },
@@ -2395,7 +2437,7 @@ dev = [
 
 [[package]]
 name = "umbra-api"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/umbra-api" }
 dependencies = [
     { name = "anyio" },
@@ -2416,10 +2458,11 @@ requires-dist = [
 
 [[package]]
 name = "umbra-cli"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/umbra-cli" }
 dependencies = [
     { name = "httpx" },
+    { name = "hupper" },
     { name = "rich" },
     { name = "typer" },
     { name = "umbra-common" },
@@ -2429,6 +2472,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "httpx", specifier = ">=0.28" },
+    { name = "hupper", specifier = ">=1.12" },
     { name = "rich", specifier = ">=13.0" },
     { name = "typer", specifier = ">=0.15" },
     { name = "umbra-common", editable = "packages/umbra-common" },
@@ -2437,7 +2481,7 @@ requires-dist = [
 
 [[package]]
 name = "umbra-client"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/umbra-client" }
 dependencies = [
     { name = "anyio" },
@@ -2452,26 +2496,30 @@ requires-dist = [
 
 [[package]]
 name = "umbra-common"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/umbra-common" }
 dependencies = [
     { name = "anyio" },
     { name = "pydantic" },
+    { name = "pydantic-settings" },
     { name = "structlog" },
     { name = "tomli-w" },
+    { name = "tomlkit" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "anyio", specifier = ">=4.0" },
     { name = "pydantic", specifier = ">=2.0" },
+    { name = "pydantic-settings", specifier = ">=2.3" },
     { name = "structlog", specifier = ">=24.0" },
     { name = "tomli-w", specifier = ">=1.0" },
+    { name = "tomlkit", specifier = ">=0.12" },
 ]
 
 [[package]]
 name = "umbra-core"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/umbra-core" }
 dependencies = [
     { name = "anyio" },
@@ -2492,7 +2540,7 @@ requires-dist = [
 
 [[package]]
 name = "umbra-server"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/umbra-server" }
 dependencies = [
     { name = "anyio" },
@@ -2509,7 +2557,7 @@ requires-dist = [
 
 [[package]]
 name = "umbra-transport-dns"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/umbra-transport-dns" }
 dependencies = [
     { name = "anyio" },
@@ -2526,7 +2574,7 @@ requires-dist = [
 
 [[package]]
 name = "umbra-transport-raw"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/umbra-transport-raw" }
 dependencies = [
     { name = "anyio" },
@@ -2543,7 +2591,7 @@ requires-dist = [
 
 [[package]]
 name = "umbra-transport-social"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/umbra-transport-social" }
 dependencies = [
     { name = "aiohttp" },
@@ -2569,7 +2617,7 @@ provides-extras = ["instagram"]
 
 [[package]]
 name = "umbra-transport-webrtc"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "packages/umbra-transport-webrtc" }
 dependencies = [
     { name = "aiohttp" },

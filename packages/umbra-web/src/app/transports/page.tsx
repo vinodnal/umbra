@@ -19,7 +19,7 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { api, type Transport, type TunnelStatus, type TransportSchema } from '@/lib/api';
+import { api, type Transport, type TunnelStatus, type TransportSchema, type TransportFieldSchema } from '@/lib/api';
 import { formatBytes } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -44,7 +44,7 @@ function FieldInput({
   onChange,
 }: {
   fieldName: string;
-  schema: { type: string; enum: unknown[] | null; sensitive: boolean; default: unknown };
+  schema: TransportFieldSchema;
   value: unknown;
   onChange: (v: unknown) => void;
 }) {
@@ -70,7 +70,7 @@ function FieldInput({
     return (
       <button
         type="button"
-        onClick={() => onChange(!value)}
+        onClick={() => onChange(!Boolean(value))}
         className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus:ring-1 focus:ring-umbra-500 ${
           value ? 'bg-umbra-600' : 'bg-muted'
         }`}
@@ -89,6 +89,9 @@ function FieldInput({
     return (
       <input
         type="number"
+        min={schema.minimum != null ? schema.minimum : undefined}
+        max={schema.maximum != null ? schema.maximum : undefined}
+        step={schema.type === 'integer' ? 1 : undefined}
         className="w-full rounded-lg border border-border bg-black/40 px-3 py-1.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-umbra-500"
         value={value === null || value === undefined ? '' : String(value)}
         onChange={(e) => {
@@ -192,7 +195,7 @@ function ConfigDialog({
   const fieldEntries =
     schema && Object.keys(schema.fields).length > 0
       ? Object.entries(schema.fields)
-      : Object.keys(values).map((k) => [k, { type: 'string', title: k, description: '', default: null, enum: null, required: false, sensitive: false }] as [string, typeof schema.fields[string]]);
+      : Object.keys(values).map((k) => [k, { type: 'string', title: k, description: '', default: null, enum: null, pattern: null, minimum: null, maximum: null, required: false, sensitive: false }] as [string, TransportFieldSchema]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">

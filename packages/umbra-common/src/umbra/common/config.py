@@ -12,71 +12,170 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import re
 import tomllib
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .types import LogLevel, TransportStrategy
 
-# ── Shared validator helpers ─────────────────────────────────────────────────
+# ── Annotated constraint types ────────────────────────────────────────────────
 
-_SOCIAL_ENCODINGS: frozenset[str] = frozenset(
-    {"base65536", "base2048", "base64", "file_attachment"}
-)
-_RATE_LIMIT_RE = re.compile(r"^\d+/(second|minute|hour)$")
+HostPort = Annotated[
+    str,
+    Field(pattern=r"^[^:\s]+:\d{1,5}$"),
+]
+"""``host:port`` string, e.g. ``127.0.0.1:9000`` or ``0.0.0.0:53``."""
+
+RateLimit = Annotated[
+    str,
+    Field(pattern=r"^\d+/(second|minute|hour)$"),
+]
+"""Rate-limit token, e.g. ``6/minute`` or ``100/hour``."""
+
+SocialEncoding = Annotated[
+    str,
+    Field(pattern=r"^(base65536|base2048|base64|file_attachment)$"),
+]
+"""Social-media payload encoding scheme."""
 
 # ─── Sub-config models ─────────────────────────────────────────────────────────
 
 
 class LogConfig(BaseModel):
-    level: LogLevel = LogLevel.INFO
-    format: str = "console"  # "console" | "json"
-    file: str | None = None  # Write to file if set
+    level: LogLevel = Field(
+        default=LogLevel.INFO,
+        description="Minimum log level to emit.",
+    )
+    format: Literal["console", "json"] = Field(
+        default="console",
+        description="Log output format: 'console' for human-readable, 'json' for structured.",
+    )
+    file: str | None = Field(
+        default=None,
+        description="Optional file path to write logs to. Null disables file logging.",
+    )
 
 
 class GeneralConfig(BaseModel):
-    mode: str = "client"  # "client" | "server" | "bridge"
-    private_key: str = "keys/umbra.key"
-    log: LogConfig = Field(default_factory=LogConfig)
-
-    @field_validator("mode")
-    @classmethod
-    def validate_mode(cls, v: str) -> str:
-        allowed = {"client", "server", "bridge"}
-        if v not in allowed:
-            raise ValueError(f"mode must be one of {allowed!r}, got {v!r}")
-        return v
+    mode: Literal["client", "server", "bridge"] = Field(
+        default="client",
+        description=(
+            "Operation mode for this node: 'client' forwards local traffic, "
+            "'server' relays it to destinations, 'bridge' does both."
+        ),
+    )
+    private_key: str = Field(
+        default="keys/umbra.key",
+        description="Path to the Ed25519 private key file used for Noise IK authentication.",
+        examples=["keys/umbra.key", "/etc/umbra/private.key"],
+    )
+    log: LogConfig = Field(
+        default_factory=LogConfig,
+        description="Logging configuration.",
+    )
 
 
 class ClientConfig(BaseModel):
-    server_public_key: str = ""
-    socks_listen: str = "127.0.0.1:1080"
-    http_listen: str | None = "127.0.0.1:8080"
-    strategy: TransportStrategy = TransportStrategy.FAILOVER
-    reconnect_max_backoff: int = 60  # seconds
-    reconnect_base_delay: float = 1.0  # seconds
+    server_public_key: str = Field(
+        default="",
+        description=(
+            "Base64-encoded Ed25519 public key of the server node. "
+            "Obtain from 'umbra keys show' on the server."
+        ),
+        examples=["base64:MCowBQYDK2VdAyEA..."],
+    )
+    socks_listen: HostPort = Field(
+        default="127.0.0.1:1080",
+        description="Bind address for the SOCKS5 proxy listener.",
+        examples=["127.0.0.1:1080", "0.0.0.0:1080"],
+    )
+    http_listen: HostPort | None = Field(
+        default="127.0.0.1:8080",
+        description="Bind address for the HTTP CONNECT proxy. Set to null to disable.",
+        examples=["127.0.0.1:8080"],
+    )
+    strategy: TransportStrategy = Field(
+        default=TransportStrategy.FAILOVER,
+        description="Transport selection strategy when multiple transports are enabled.",
+    )
+    reconnect_max_backoff: int = Field(
+        default=60,
+        ge=1,
+        le=3600,
+        description="Maximum reconnect back-off in seconds. Actual delay is capped at this value.",
+    )
+    reconnect_base_delay: float = Field(
+        default=1.0,
+        ge=0.0,
+        le=60.0,
+        description="Initial reconnect delay in seconds. Doubles on each consecutive failure.",
+    )
 
 
 class ServerConfig(BaseModel):
-    listen: str = "0.0.0.0:9000"
-    allowed_keys_dir: str = "keys/allowed/"
-    max_sessions: int = 100
-    dns_resolver: str = "https://1.1.1.1/dns-query"
-    max_stream_bandwidth: int = 0  # bytes/sec per stream; 0 = unlimited
+    listen: HostPort = Field(
+        default="0.0.0.0:9000",
+        description="Bind address for the Noise IK tunnel listener.",
+        examples=["0.0.0.0:9000", "0.0.0.0:443"],
+    )
+    allowed_keys_dir: str = Field(
+        default="keys/allowed/",
+        description="Directory containing allowed client Ed25519 public key files (.pub).",
+        examples=["keys/allowed/", "/etc/umbra/allowed-keys/"],
+    )
+    max_sessions: int = Field(
+        default=100,
+        ge=1,
+        le=100_000,
+        description="Maximum number of concurrent Noise IK sessions.",
+    )
+    dns_resolver: str = Field(
+        default="https://1.1.1.1/dns-query",
+        description="DNS-over-HTTPS resolver URL used for outbound hostname lookups.",
+        examples=["https://1.1.1.1/dns-query", "https://dns.google/dns-query"],
+    )
+    max_stream_bandwidth: int = Field(
+        default=0,
+        ge=0,
+        description="Per-stream bandwidth cap in bytes per second. 0 means unlimited.",
+    )
 
 
 class ApiConfig(BaseModel):
-    enabled: bool = True
-    listen: str = "127.0.0.1:8081"
-    api_key: str = ""  # Loaded from UMBRA_API_API_KEY env var
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    enabled: bool = Field(
+        default=True,
+        description="Enable or disable the REST/WebSocket API server.",
+    )
+    listen: HostPort = Field(
+        default="127.0.0.1:8081",
+        description="Bind address for the API server.",
+        examples=["127.0.0.1:8081", "0.0.0.0:8081"],
+    )
+    api_key: str = Field(
+        default="",
+        description=(
+            "API key for bearer-token authentication. "
+            "Set via UMBRA_API_API_KEY env var. Empty string disables auth."
+        ),
+    )
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:3000"],
+        description="Allowed CORS origins. Include the web dashboard origin.",
+        examples=[["http://localhost:3000"], ["https://dashboard.example.com"]],
+    )
 
 
 class MetricsConfig(BaseModel):
-    enabled: bool = True
-    listen: str = "127.0.0.1:9100"
+    enabled: bool = Field(
+        default=True,
+        description="Enable or disable the Prometheus metrics endpoint.",
+    )
+    listen: HostPort = Field(
+        default="127.0.0.1:9100",
+        description="Bind address for the Prometheus metrics scrape endpoint.",
+        examples=["127.0.0.1:9100", "0.0.0.0:9100"],
+    )
 
 
 # ─── Transport configs ─────────────────────────────────────────────────────────
@@ -85,105 +184,235 @@ class MetricsConfig(BaseModel):
 class BaseTransportConfig(BaseModel):
     model_config = ConfigDict(extra="allow")  # Allow transport-specific fields
 
-    enabled: bool = True
+    enabled: bool = Field(default=True, description="Enable or disable this transport.")
 
 
 class RawTcpConfig(BaseTransportConfig):
-    address: str = ""  # "host:port"
+    address: str = Field(
+        default="",
+        description="Remote server address as host:port.",
+        examples=["relay.example.com:9000"],
+    )
 
 
 class RawTlsConfig(BaseTransportConfig):
-    address: str = ""
-    sni: str | None = None  # SNI override (domain fronting)
-    alpn: list[str] = Field(default_factory=lambda: ["h2", "http/1.1"])
-    ca_cert: str | None = None
-    verify: bool = True
+    address: str = Field(
+        default="",
+        description="Remote server address as host:port.",
+        examples=["relay.example.com:443"],
+    )
+    sni: str | None = Field(
+        default=None,
+        description="TLS SNI override for domain fronting. Null uses the address hostname.",
+        examples=["cdn.example.com"],
+    )
+    alpn: list[str] = Field(
+        default_factory=lambda: ["h2", "http/1.1"],
+        description="ALPN protocol list for TLS negotiation.",
+    )
+    ca_cert: str | None = Field(
+        default=None,
+        description="Path to a PEM CA certificate for peer verification. Null uses system CAs.",
+    )
+    verify: bool = Field(
+        default=True,
+        description="Verify the server TLS certificate. Disable only in local development.",
+    )
 
 
 class RawWsConfig(BaseTransportConfig):
-    address: str = ""  # "wss://host/path"
-    headers: dict[str, str] = Field(default_factory=dict)
+    address: str = Field(
+        default="",
+        description="WebSocket server URL.",
+        examples=["wss://relay.example.com/ws"],
+    )
+    headers: dict[str, str] = Field(
+        default_factory=dict,
+        description="Additional HTTP headers to send with the WebSocket upgrade request.",
+    )
 
 
 class WhatsAppConfig(BaseTransportConfig):
-    phone: str = ""  # Relay account phone number
-    session_dir: str = "state/whatsapp/"
-    encoding: str = "base65536"  # base65536 | base2048 | base64 | file_attachment
-    rate_limit: str = "6/minute"
-    max_message_size: int = 60_000
-    bridge_node_path: str = "node"
-    bridge_script: str = "packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js"
-    bridge_timeout: float = 30.0  # seconds to wait for bridge ready signal
-
-    @field_validator("encoding")
-    @classmethod
-    def validate_encoding(cls, v: str) -> str:
-        if v not in _SOCIAL_ENCODINGS:
-            raise ValueError(f"encoding must be one of {_SOCIAL_ENCODINGS!r}, got {v!r}")
-        return v
-
-    @field_validator("rate_limit")
-    @classmethod
-    def validate_rate_limit(cls, v: str) -> str:
-        if not _RATE_LIMIT_RE.match(v):
-            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
-        return v
+    phone: str = Field(
+        default="",
+        description="E.164 phone number of the WhatsApp relay account.",
+        examples=["+12025551234"],
+    )
+    session_dir: str = Field(
+        default="state/whatsapp/",
+        description="Directory for Baileys session state files.",
+    )
+    encoding: SocialEncoding = Field(
+        default="base65536",
+        description="Message encoding scheme for WhatsApp payloads.",
+        examples=["base65536", "base64"],
+    )
+    rate_limit: RateLimit = Field(
+        default="6/minute",
+        description="Maximum send rate as <count>/<window>.",
+        examples=["6/minute", "3/minute"],
+    )
+    max_message_size: int = Field(
+        default=60_000,
+        ge=1,
+        le=500_000,
+        description="Maximum payload bytes per WhatsApp message.",
+    )
+    bridge_node_path: str = Field(
+        default="node",
+        description="Path or name of the Node.js executable for the Baileys bridge.",
+    )
+    bridge_script: str = Field(
+        default="packages/umbra-transport-social/bridge/whatsapp/dist/bridge.js",
+        description="Path to the compiled Baileys bridge JavaScript entry point.",
+    )
+    bridge_timeout: float = Field(
+        default=30.0,
+        ge=1.0,
+        le=300.0,
+        description="Seconds to wait for the Baileys bridge to emit its ready signal.",
+    )
 
 
 class MessengerConfig(BaseTransportConfig):
-    username: str = ""
-    password: str = ""  # Prefer UMBRA_TRANSPORT_MESSENGER_PASSWORD env
-    session_dir: str = "state/messenger/"
-    encoding: str = "base65536"
-    rate_limit: str = "15/minute"
+    username: str = Field(
+        default="",
+        description="Facebook account username or email for the Messenger relay.",
+    )
+    password: str = Field(
+        default="",
+        description="Facebook account password. Prefer UMBRA_TRANSPORT_MESSENGER_PASSWORD env var.",
+    )
+    session_dir: str = Field(
+        default="state/messenger/",
+        description="Directory for Messenger session state files.",
+    )
+    encoding: SocialEncoding = Field(
+        default="base65536",
+        description="Message encoding scheme for Messenger payloads.",
+    )
+    rate_limit: RateLimit = Field(
+        default="15/minute",
+        description="Maximum send rate as <count>/<window>.",
+    )
 
 
 class InstagramConfig(BaseTransportConfig):
-    username: str = ""
-    password: str = ""  # Prefer UMBRA_TRANSPORT_INSTAGRAM_PASSWORD env
-    session_dir: str = "state/instagram/"
-    encoding: str = "base65536"
-    rate_limit: str = "3/minute"
+    username: str = Field(
+        default="",
+        description="Instagram account username for the DM relay.",
+    )
+    password: str = Field(
+        default="",
+        description=(
+            "Instagram account password. Prefer UMBRA_TRANSPORT_INSTAGRAM_PASSWORD env var."
+        ),
+    )
+    session_dir: str = Field(
+        default="state/instagram/",
+        description="Directory for Instagram session state files.",
+    )
+    encoding: SocialEncoding = Field(
+        default="base65536",
+        description="Message encoding scheme for Instagram DM payloads.",
+    )
+    rate_limit: RateLimit = Field(
+        default="3/minute",
+        description="Maximum send rate as <count>/<window>.",
+    )
 
 
 class TwitterConfig(BaseTransportConfig):
-    username: str = ""
-    email: str = ""  # Optional second auth factor
-    password: str = ""  # Prefer UMBRA_TRANSPORT_TWITTER_PASSWORD env
-    address: str = ""  # Numeric Twitter/X user ID of the peer/relay account
-    session_dir: str = "state/twitter/"
-    encoding: str = "base65536"  # base65536 | base2048 | base64 | file_attachment
-    rate_limit: str = "12/minute"  # ~187 sends/15-min window on twikit
-    poll_interval: float = 2.0  # seconds between DM history polls
-    max_message_size: int = 2400  # bytes (base65536 at 10k chars/DM ≈ 2440 B)
-    recv_timeout: float = 300.0  # seconds before recv() raises
-
-    @field_validator("encoding")
-    @classmethod
-    def validate_encoding(cls, v: str) -> str:
-        if v not in _SOCIAL_ENCODINGS:
-            raise ValueError(f"encoding must be one of {_SOCIAL_ENCODINGS!r}, got {v!r}")
-        return v
-
-    @field_validator("rate_limit")
-    @classmethod
-    def validate_rate_limit(cls, v: str) -> str:
-        if not _RATE_LIMIT_RE.match(v):
-            raise ValueError(f"rate_limit must be '<int>/second|minute|hour', got {v!r}")
-        return v
+    username: str = Field(
+        default="",
+        description="Twitter/X account username (without @) for the DM relay.",
+    )
+    email: str = Field(
+        default="",
+        description="Twitter/X account email address (optional second auth factor).",
+    )
+    password: str = Field(
+        default="",
+        description="Twitter/X account password. Prefer UMBRA_TRANSPORT_TWITTER_PASSWORD env var.",
+    )
+    address: str = Field(
+        default="",
+        description="Numeric Twitter/X user ID of the peer or relay account.",
+        examples=["12345678"],
+    )
+    session_dir: str = Field(
+        default="state/twitter/",
+        description="Directory for twikit session cookie files.",
+    )
+    encoding: SocialEncoding = Field(
+        default="base65536",
+        description="Message encoding scheme for Twitter DM payloads.",
+        examples=["base65536", "base2048"],
+    )
+    rate_limit: RateLimit = Field(
+        default="12/minute",
+        description=(
+            "Maximum send rate as <count>/<window>. ~187 sends per 15-min window on twikit."
+        ),
+        examples=["12/minute"],
+    )
+    poll_interval: float = Field(
+        default=2.0,
+        ge=0.5,
+        le=60.0,
+        description="Seconds between DM history polls when waiting for incoming data.",
+    )
+    max_message_size: int = Field(
+        default=2400,
+        ge=1,
+        le=10_000,
+        description="Maximum payload bytes per DM. base65536 at 10k chars ≈ 2440 bytes.",
+    )
+    recv_timeout: float = Field(
+        default=300.0,
+        ge=1.0,
+        description="Seconds before recv() raises a timeout error while waiting for a DM.",
+    )
 
 
 class WebRTCConfig(BaseTransportConfig):
-    signaling_url: str = ""
-    stun_servers: list[str] = Field(default_factory=lambda: ["stun:stun.l.google.com:19302"])
-    turn_servers: list[dict[str, Any]] = Field(default_factory=list)
+    signaling_url: str = Field(
+        default="",
+        description="WebSocket URL of the SDP signaling server.",
+        examples=["wss://signal.example.com/v1"],
+    )
+    stun_servers: list[str] = Field(
+        default_factory=lambda: ["stun:stun.l.google.com:19302"],
+        description="List of STUN server URIs for ICE candidate gathering.",
+    )
+    turn_servers: list[dict[str, Any]] = Field(
+        default_factory=list,
+        description="List of TURN server configurations for ICE relay fallback.",
+    )
 
 
 class DnsConfig(BaseTransportConfig):
-    domain: str = ""  # "tunnel.example.com"
-    dns_listen: str = "0.0.0.0:53"  # Server only
-    resolver: str = "8.8.8.8"
-    poll_interval: int = 200  # ms
+    domain: str = Field(
+        default="",
+        description="Base domain for the DNS tunnel, e.g. 'tunnel.example.com'.",
+        examples=["tunnel.example.com"],
+    )
+    dns_listen: HostPort = Field(
+        default="0.0.0.0:53",
+        description="Bind address for the authoritative DNS server (server mode only).",
+        examples=["0.0.0.0:53"],
+    )
+    resolver: str = Field(
+        default="8.8.8.8",
+        description="IP address of the upstream recursive resolver (client mode).",
+        examples=["8.8.8.8", "1.1.1.1"],
+    )
+    poll_interval: int = Field(
+        default=200,
+        ge=50,
+        le=10_000,
+        description="Milliseconds between DNS poll cycles when waiting for incoming data.",
+    )
 
 
 # ─── Root config ───────────────────────────────────────────────────────────────
@@ -199,22 +428,32 @@ class UmbraConfig(BaseModel):
     # Transport configs keyed by transport name
     transport: dict[str, BaseTransportConfig] = Field(default_factory=dict)
 
+    @model_validator(mode="after")
+    def check_cross_field_consistency(self) -> UmbraConfig:
+        """Enforce logical consistency rules that span multiple config sections."""
+        # Server mode: listen address must be non-empty
+        if self.general.mode == "server" and not self.server.listen:
+            raise ValueError("server.listen must be set when general.mode = 'server'")
+        # API exposed to non-local origins without an api_key is insecure
+        non_local = [
+            o for o in self.api.cors_origins if "localhost" not in o and "127.0.0.1" not in o
+        ]
+        if self.api.enabled and non_local and not self.api.api_key:
+            raise ValueError(
+                "api.api_key must be set when api.cors_origins includes non-localhost origins. "
+                f"Exposed origins: {non_local}"
+            )
+        return self
+
     @classmethod
     def from_toml(cls, path: str | Path = "umbra.toml") -> UmbraConfig:
         """Load config from a TOML file, with env var overrides applied."""
-        path = Path(path)
-        if not path.exists():
+        p = Path(path)
+        if not p.exists():
             from .errors import ConfigNotFoundError
 
-            raise ConfigNotFoundError(str(path))
-
-        with open(path, "rb") as f:
-            data = tomllib.load(f)
-
-        # Apply environment variable overrides
-        data = _apply_env_overrides(data)
-
-        return cls.model_validate(data)
+            raise ConfigNotFoundError(str(p))
+        return _load_from_toml_with_env(p)
 
     @classmethod
     def default(cls) -> UmbraConfig:
@@ -249,14 +488,16 @@ class UmbraConfig(BaseModel):
         }
 
         # [client]
-        data["client"] = {
+        client_data: dict[str, Any] = {
             "server_public_key": self.client.server_public_key,
             "socks_listen": self.client.socks_listen,
-            "http_listen": self.client.http_listen,
             "strategy": _ev(self.client.strategy),
             "reconnect_max_backoff": self.client.reconnect_max_backoff,
             "reconnect_base_delay": self.client.reconnect_base_delay,
         }
+        if self.client.http_listen is not None:
+            client_data["http_listen"] = self.client.http_listen
+        data["client"] = client_data
 
         # [server]
         server_data: dict[str, Any] = {
@@ -289,17 +530,26 @@ class UmbraConfig(BaseModel):
         # [transport.*]
         transport_data: dict[str, Any] = {}
         for name, tcfg in self.transport.items():
-            transport_data[name] = tcfg.model_dump()
+            transport_data[name] = tcfg.model_dump(exclude_none=True)
         if transport_data:
             data["transport"] = transport_data
 
         return str(tomli_w.dumps(data))
 
     def save_to_toml(self, path: str | Path) -> None:
-        """Write current config to a TOML file."""
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(self.to_toml(), encoding="utf-8")
+        """Write current config to a TOML file, preserving existing comments."""
+        import tomlkit
+
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        new_data = tomllib.loads(self.to_toml())
+        if p.exists():
+            with p.open(encoding="utf-8") as f:
+                doc: Any = tomlkit.load(f)
+            _apply_to_tomlkit_doc(doc, new_data)
+            p.write_text(tomlkit.dumps(doc), encoding="utf-8")
+        else:
+            p.write_text(self.to_toml(), encoding="utf-8")
 
 
 # ─── Transport class registry ──────────────────────────────────────────────────
@@ -325,59 +575,91 @@ def get_transport_config_class(name: str) -> type[BaseTransportConfig]:
     return _TRANSPORT_CONFIG_CLASSES.get(name, BaseTransportConfig)
 
 
+def _apply_to_tomlkit_doc(doc: Any, updates: dict[str, Any]) -> None:  # noqa: ANN401
+    """Recursively apply plain-dict *updates* into a tomlkit document in-place.
+
+    Recurses into existing sub-tables so that comments inside nested sections
+    are preserved.  New keys are inserted via simple assignment (tomlkit will
+    create the appropriate node type automatically).
+
+    ``None`` values are treated as deletions: the corresponding key is removed
+    from the document if it exists.  TOML has no null type, so silently writing
+    ``None`` would cause tomlkit to crash on the next ``dumps()`` call.
+    """
+    for key, value in updates.items():
+        if value is None:
+            # TOML has no null; remove the key so optional fields can be cleared.
+            if key in doc:
+                del doc[key]
+        elif isinstance(value, dict) and key in doc and hasattr(doc[key], "__setitem__"):
+            _apply_to_tomlkit_doc(doc[key], value)
+        else:
+            doc[key] = value
+
+
 def update_transport_in_toml(
     path: str | Path,
     transport_name: str,
     updates: dict[str, Any],
 ) -> None:
-    """Apply *updates* to ``[transport.<transport_name>]`` in a TOML file.
-
-    Performs a clean round-trip using *tomli_w* when available, or falls back
-    to regex-based in-place text editing if *tomli_w* is not installed.
+    """Apply *updates* to ``[transport.<transport_name>]`` in a TOML file,
+    preserving all existing comments and formatting via a tomlkit round-trip.
     """
-    import re
+    import tomlkit
 
     p = Path(path)
+    if p.exists():
+        with p.open(encoding="utf-8") as f:
+            doc: Any = tomlkit.load(f)
+    else:
+        doc = tomlkit.document()
 
-    try:
-        import tomli_w
+    if "transport" not in doc:
+        doc.add("transport", tomlkit.table())
+    if transport_name not in doc["transport"]:
+        doc["transport"].add(transport_name, tomlkit.table())
 
-        existing_data: dict[str, Any] = {}
-        if p.exists():
-            with p.open("rb") as f:
-                existing_data = tomllib.load(f)
-
-        if "transport" not in existing_data:
-            existing_data["transport"] = {}
-        if transport_name not in existing_data["transport"]:
-            existing_data["transport"][transport_name] = {}
-        existing_data["transport"][transport_name].update(updates)
-
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(tomli_w.dumps(existing_data), encoding="utf-8")
-        return
-    except ImportError:
-        pass
-
-    # Fallback: regex-based in-place editing
-    existing = p.read_text(encoding="utf-8") if p.exists() else ""
-    section_header = f"[transport.{transport_name}]"
-    if section_header not in existing:
-        existing = existing.rstrip() + f"\n\n{section_header}\n"
-    for key, value in updates.items():
-        val_str = "true" if value is True else "false" if value is False else repr(value)
-        pattern = re.compile(rf"(?m)^(\s*{re.escape(key)}\s*=\s*).*$")
-        if pattern.search(existing):
-            existing = pattern.sub(rf"\g<1>{val_str}", existing, count=1)
-        else:
-            existing = existing.rstrip() + f"\n{key} = {val_str}\n"
+    _apply_to_tomlkit_doc(doc["transport"][transport_name], updates)
 
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(existing, encoding="utf-8")
+    p.write_text(tomlkit.dumps(doc), encoding="utf-8")
+
+
+def _load_from_toml_with_env(path: Path) -> UmbraConfig:
+    """Load a TOML file then apply ``UMBRA_*`` env var overrides.
+
+    Uses :class:`umbra.common.settings.UmbraSettings` (pydantic-settings) for
+    proper nested-key support via double-underscore delimiter::
+
+        UMBRA_GENERAL__MODE=server
+        UMBRA_GENERAL__LOG__LEVEL=debug   # nested key — works correctly
+        UMBRA_API__API_KEY=my-secret-key
+
+    This replaces the deprecated :func:`_apply_env_overrides`.
+    """
+    with open(path, "rb") as f:
+        raw = tomllib.load(f)
+    from .settings import UmbraSettings  # lazy import to avoid circular dep
+
+    settings = UmbraSettings(**raw)
+    return UmbraConfig(
+        general=settings.general,
+        client=settings.client,
+        server=settings.server,
+        api=settings.api,
+        metrics=settings.metrics,
+        transport=settings.transport,
+    )
 
 
 def _apply_env_overrides(data: dict[str, Any]) -> dict[str, Any]:
-    """Apply UMBRA_<SECTION>_<KEY> environment variables over config dict."""
+    """Apply UMBRA_<SECTION>_<KEY> environment variables over config dict.
+
+    .. deprecated::
+        Use :func:`_load_from_toml_with_env` which supports nested keys via
+        ``UMBRA_<SECTION>__<KEY>`` (double-underscore).  This function only
+        handles flat top-level keys and will be removed in a future release.
+    """
     prefix = "UMBRA_"
     for key, value in os.environ.items():
         if not key.startswith(prefix):
@@ -396,8 +678,242 @@ def load_config_or_default(path: str | Path = "umbra.toml") -> UmbraConfig:
     """Load config from path, returning defaults if file is not found."""
     try:
         return UmbraConfig.from_toml(path)
-    except Exception:
+    except Exception as exc:
+        import structlog as _sl
+
+        _sl.get_logger().warning("config.load_failed", path=str(path), error=str(exc))
         return UmbraConfig.default()
+
+
+# ─── Config Manager ────────────────────────────────────────────────────────────
+
+
+def _deep_merge(base: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+    """Deep-merge *updates* into *base*, returning a new dict."""
+    result = dict(base)
+    for k, v in updates.items():
+        if k in result and isinstance(result[k], dict) and isinstance(v, dict):
+            result[k] = _deep_merge(result[k], v)
+        else:
+            result[k] = v
+    return result
+
+
+def _diff_config(
+    old: dict[str, Any],
+    new: dict[str, Any],
+    prefix: str = "",
+) -> list[str]:
+    """Return dotted-path field names that differ between *old* and *new*."""
+    changed: list[str] = []
+    all_keys: set[str] = set(old) | set(new)
+    for k in all_keys:
+        full_key = f"{prefix}.{k}" if prefix else k
+        old_val = old.get(k)
+        new_val = new.get(k)
+        if isinstance(old_val, dict) and isinstance(new_val, dict):
+            changed.extend(_diff_config(old_val, new_val, full_key))
+        elif old_val != new_val:
+            changed.append(full_key)
+    return changed
+
+
+class ConfigManager:
+    """Process-wide configuration manager.
+
+    Tracks the source TOML file so that all writes go back to it (not a
+    hardcoded ``umbra.toml``).  Transport config models are discovered
+    dynamically via entry points and ``config_model`` class attributes.
+
+    Use ``init_config_manager()`` once at daemon startup and
+    ``get_config_manager()`` everywhere else.  The class can also be
+    instantiated directly for one-off CLI operations.
+    """
+
+    def __init__(self, path: str | Path = "umbra.toml") -> None:
+        self._path: Path = Path(path).resolve()
+        self._config: UmbraConfig = UmbraConfig.default()
+        self._loaded: bool = False
+
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    # ── Load / reload / save ──────────────────────────────────────────────────
+
+    def load(self) -> ConfigManager:
+        """Read the TOML file into memory. Returns *self* for chaining."""
+        if not self._path.exists():
+            self._config = UmbraConfig.default()
+            self._loaded = True
+            return self
+        self._config = _load_from_toml_with_env(self._path)
+        self._loaded = True
+        return self
+
+    def reload(self) -> list[str]:
+        """Re-read from disk; return list of dotted field paths that changed."""
+        old_dump = self._config.model_dump() if self._loaded else {}
+        self.load()
+        new_dump = self._config.model_dump()
+        return _diff_config(old_dump, new_dump)
+
+    def save(self) -> None:
+        """Serialize the in-memory config to *self._path*, preserving comments."""
+        import tomlkit
+
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        new_data = tomllib.loads(self._config.to_toml())
+        if self._path.exists():
+            with self._path.open(encoding="utf-8") as f:
+                doc: Any = tomlkit.load(f)
+            _apply_to_tomlkit_doc(doc, new_data)
+            self._path.write_text(tomlkit.dumps(doc), encoding="utf-8")
+        else:
+            self._path.write_text(self._config.to_toml(), encoding="utf-8")
+
+    # ── Accessors ─────────────────────────────────────────────────────────────
+
+    def get(self) -> UmbraConfig:
+        """Return the current in-memory config (auto-loads on first call)."""
+        if not self._loaded:
+            self.load()
+        return self._config
+
+    def validate(self) -> tuple[bool, list[str]]:
+        """Validate the on-disk config file. Returns ``(ok, error_messages)``."""
+        if not self._path.exists():
+            return False, [f"Config file not found: {self._path}"]
+        try:
+            with open(self._path, "rb") as f:
+                data = tomllib.load(f)
+            UmbraConfig.model_validate(data)
+            return True, []
+        except Exception as exc:
+            return False, [str(exc)]
+
+    # ── Mutations ─────────────────────────────────────────────────────────────
+
+    def update(self, section: str, updates: dict[str, Any]) -> None:
+        """Deep-merge *updates* into a top-level config section, then save.
+
+        Only the supplied keys change; all other fields retain their current
+        values.  Raises ``ConfigError`` for unknown sections.
+        """
+        _SECTION_MODELS: dict[str, type[Any]] = {
+            "general": GeneralConfig,
+            "client": ClientConfig,
+            "server": ServerConfig,
+            "api": ApiConfig,
+            "metrics": MetricsConfig,
+        }
+        if section not in _SECTION_MODELS:
+            from .errors import ConfigError
+
+            raise ConfigError(f"Unknown config section: {section!r}")
+        if not self._loaded:
+            self.load()
+        existing = getattr(self._config, section).model_dump()
+        merged = _deep_merge(existing, updates)
+        model_cls = _SECTION_MODELS[section]
+        setattr(self._config, section, model_cls.model_validate(merged))
+        self.save()
+
+    def update_transport(self, name: str, updates: dict[str, Any]) -> None:
+        """Deep-merge *updates* into a transport's config, then save."""
+        if not self._loaded:
+            self.load()
+        existing = self._config.transport.get(name, BaseTransportConfig())
+        merged = _deep_merge(existing.model_dump(), updates)
+        cls = self.get_transport_config_class(name)
+        self._config.transport[name] = cls.model_validate(merged)
+        self.save()
+
+    # ── Schema ────────────────────────────────────────────────────────────────
+
+    def section_schema(self, section: str) -> dict[str, Any]:
+        """Return the Pydantic JSON schema dict for a config section."""
+        _SECTION_MODELS: dict[str, type[Any]] = {
+            "general": GeneralConfig,
+            "client": ClientConfig,
+            "server": ServerConfig,
+            "api": ApiConfig,
+            "metrics": MetricsConfig,
+        }
+        cls = _SECTION_MODELS.get(section)
+        return cls.model_json_schema() if cls is not None else {}
+
+    def transport_schema(self, name: str) -> dict[str, Any]:
+        """Return the Pydantic JSON schema dict for a transport's config model."""
+        return self.get_transport_config_class(name).model_json_schema()
+
+    # ── Transport config class discovery ─────────────────────────────────────
+
+    def get_transport_config_class(self, name: str) -> type[BaseTransportConfig]:
+        """Return the richest available config model class for *name*.
+
+        Discovery order:
+        1. ``umbra.transport.configs`` entry points (lightest, no heavy deps).
+        2. ``config_model`` class attribute on the transport class (discovered
+           via ``umbra.transports`` entry points — avoids importing umbra-core).
+        3. Hardcoded ``_TRANSPORT_CONFIG_CLASSES`` dict (always available).
+        """
+        from importlib.metadata import entry_points as _eps
+
+        # 1. Dedicated config entry points
+        try:
+            for ep in _eps(group="umbra.transport.configs"):
+                if ep.name == name:
+                    return ep.load()  # type: ignore[no-any-return]
+        except Exception:  # noqa: S110 — intentional fallthrough to next discovery tier
+            pass
+
+        # 2. config_model attribute on the transport class
+        try:
+            for ep in _eps(group="umbra.transports"):
+                if ep.name == name:
+                    transport_cls = ep.load()
+                    cm = getattr(transport_cls, "config_model", None)
+                    if cm is not None:
+                        return cm  # type: ignore[no-any-return]
+                    break
+        except Exception:  # noqa: S110 — intentional fallthrough to hardcoded dict
+            pass
+
+        # 3. Hardcoded fallback
+        return _TRANSPORT_CONFIG_CLASSES.get(name, BaseTransportConfig)
+
+
+# ── Module-level singleton ────────────────────────────────────────────────────
+
+_manager: ConfigManager | None = None
+
+
+def init_config_manager(path: str | Path = "umbra.toml") -> ConfigManager:
+    """Initialize (or re-initialize) the process-wide ``ConfigManager`` singleton.
+
+    Call once at daemon startup *before* constructing the daemon object so that
+    ``get_config_manager()`` works for the API and CLI inside that process.
+    Returns the initialized manager.
+    """
+    global _manager
+    _manager = ConfigManager(path)
+    _manager.load()
+    return _manager
+
+
+def get_config_manager() -> ConfigManager:
+    """Return the process-wide singleton.
+
+    Raises ``ConfigError`` if ``init_config_manager()`` has not been called.
+    """
+    if _manager is None:
+        from .errors import ConfigError
+
+        raise ConfigError(
+            "ConfigManager not initialized. Call init_config_manager() before starting the daemon."
+        )
+    return _manager
 
 
 def generate_sample_toml() -> str:

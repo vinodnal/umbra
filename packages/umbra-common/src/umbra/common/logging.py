@@ -19,18 +19,143 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from pathlib import Path
+import re
 import sys
-from typing import Any
+from typing import Any, Protocol, cast
 
 import structlog
 
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[mGKHFACBDJsurSTLMlhp]")
 
-def configure_logging(level: str = "info", fmt: str = "console") -> None:
+
+class _TeeStream:
+    """Write structlog output to stderr and simultaneously to a log file.
+
+    ANSI escape codes are stripped before writing to the file so the log
+    file remains clean and machine-readable regardless of the terminal
+    colour setting in use.
+    """
+
+    def __init__(self, file_path: str) -> None:
+        Path(file_path).parent.mkdir(parents=True, exist_ok=True)
+        self._file = open(file_path, "a", encoding="utf-8", errors="replace")  # noqa: SIM115
+
+    def write(self, s: str) -> int:
+        sys.stderr.write(s)
+        self._file.write(_ANSI_RE.sub("", s))
+        return len(s)
+
+    def flush(self) -> None:
+        sys.stderr.flush()
+        with contextlib.suppress(OSError):
+            self._file.flush()
+
+    def isatty(self) -> bool:
+        return False
+
+
+def _register_trace_level() -> None:
+    """Patch trace (level 5) into structlog at import time.
+
+    structlog 25.x only knows levels 10-50; it has no ``.trace()`` method on
+    its ``FilteringBoundLogger`` classes.  We add it by:
+    1. Registering level 5 with stdlib logging and structlog's internal maps.
+    2. Adding ``PrintLogger.trace`` so ``_proxy_to_logger("trace", …)`` works.
+    3. Patching ``.trace()`` onto every pre-built ``FilteringBoundLogger``.
+    4. Building and registering a ``FilteringBoundLogger`` at level 5 so that
+       ``configure_logging(level="trace")`` also works.
+    """
+    try:
+        import structlog._native as _native
+    except Exception:
+        # If structlog internals are unavailable, skip patching — runtime will
+        # still work without a `.trace()` convenience method.
+        return
+
+    _TRACE = 5
+    _NAME = "trace"
+
+    # If already registered, nothing to do. Use getattr to avoid mypy attr warnings.
+    try:
+        level_to_name = getattr(_native, "LEVEL_TO_NAME", None)
+        if level_to_name is not None and _TRACE in level_to_name:
+            return
+    except Exception:
+        # If the expected internals aren't present, abort safely.
+        return
+
+    # 1 — stdlib + structlog internal maps (guarded)
+    logging.addLevelName(_TRACE, _NAME.upper())
+    with contextlib.suppress(Exception):
+        getattr(_native, "LEVEL_TO_NAME", {})[_TRACE] = _NAME
+        getattr(_native, "NAME_TO_LEVEL", {})[_NAME] = _TRACE
+
+    # 2 — Ensure PrintLogger has a trace alias so _proxy_to_logger works
+    if hasattr(structlog, "PrintLogger") and hasattr(structlog.PrintLogger, "msg"):
+        with contextlib.suppress(Exception):
+            cast("Any", structlog.PrintLogger).trace = structlog.PrintLogger.msg
+
+    # 3 — Add .trace() to FilteringBoundLogger classes in the registry.
+    def _active(n: str) -> Any:
+        def _meth(self: Any, event: str | None = None, **kw: Any) -> Any:
+            return self._proxy_to_logger(n, event, **kw)
+
+        return _meth
+
+    def _nop(self: Any, event: str | None = None, **kw: Any) -> Any:
+        return None
+
+    with contextlib.suppress(Exception):
+        lv_map = getattr(_native, "LEVEL_TO_FILTERING_LOGGER", {})
+        for min_lv, cls in list(lv_map.items()):
+            with contextlib.suppress(Exception):
+                cast("Any", cls).trace = _active(_NAME) if min_lv <= _TRACE else _nop
+
+    # 4 — Register a FilteringBoundLogger factory for level 5 if available
+    with contextlib.suppress(Exception):
+        maker = getattr(_native, "_make_filtering_bound_logger", None)
+        if maker is not None:
+            getattr(_native, "LEVEL_TO_FILTERING_LOGGER", {})[_TRACE] = maker(_TRACE)
+
+
+_register_trace_level()
+
+
+class UmbraLogger(Protocol):
+    """Logger interface that includes the custom ``trace`` level (level 5).
+
+    All Umbra loggers implement this protocol; callers MUST use
+    ``get_logger()`` rather than constructing loggers directly so that the
+    concrete implementation (structlog + make_filtering_bound_logger) is
+    always used.
+    """
+
+    def trace(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def debug(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def info(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def warning(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def warn(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def error(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def critical(self, event: str | None = None, *args: Any, **kw: Any) -> Any: ...
+    def bind(self, **kw: Any) -> UmbraLogger: ...
+    def unbind(self, *keys: str) -> UmbraLogger: ...
+    def new(self, **kw: Any) -> UmbraLogger: ...
+
+
+def configure_logging(
+    level: str = "info",
+    fmt: str = "console",
+    file: str | None = None,
+) -> None:
     """Configure structlog and stdlib logging. Call once at startup.
 
     Args:
         level: Logging level (trace/debug/info/warn/error).
         fmt: Output format — "console" for human-readable, "json" for machine-readable.
+        file: Optional path to a log file.  When set, all structured log output is
+              written to both stderr *and* this file (ANSI codes stripped for the
+              file so it is always clean plain text).
     """
     # On Windows the default console codec (cp1252) cannot encode the box-drawing
     # characters emitted by structlog's ConsoleRenderer.  Reconfigure stdout/stderr
@@ -54,31 +179,37 @@ def configure_logging(level: str = "info", fmt: str = "console") -> None:
         renderer: Any = structlog.processors.JSONRenderer()
     else:
         renderer = structlog.dev.ConsoleRenderer(
+            # Detect colors from the real stderr TTY even when a file tee is active.
             colors=sys.stderr.isatty(),
             exception_formatter=structlog.dev.plain_traceback,
         )
+
+    # When a log file is configured, tee output to both stderr and the file.
+    log_stream: Any = _TeeStream(file) if file else sys.stderr
 
     structlog.configure(
         processors=[*shared_processors, renderer],
         wrapper_class=structlog.make_filtering_bound_logger(log_level),
         context_class=dict,
-        logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
+        logger_factory=structlog.PrintLoggerFactory(file=log_stream),
         cache_logger_on_first_use=True,
     )
 
     # Also configure stdlib logging so third-party libs go through structlog
     logging.basicConfig(
         format="%(message)s",
-        stream=sys.stderr,
+        stream=log_stream,
         level=log_level,
     )
     logging.getLogger("asyncio").setLevel(logging.WARNING)
     logging.getLogger("websockets").setLevel(logging.WARNING)
 
 
-def get_logger(name: str) -> structlog.stdlib.BoundLogger:
+def get_logger(name: str) -> UmbraLogger:
     """Get a structlog logger for the given name (usually __name__)."""
-    return structlog.get_logger().bind(logger=name)  # type: ignore[no-any-return]
+    from typing import cast
+
+    return cast("UmbraLogger", structlog.get_logger().bind(logger=name))
 
 
 def _parse_level(level: str) -> int:

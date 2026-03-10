@@ -111,6 +111,9 @@ class TransportFieldSchema(BaseModel):
     description: str = ""
     default: Any = None
     enum: list[Any] | None = None
+    pattern: str | None = None
+    minimum: float | None = None
+    maximum: float | None = None
     required: bool = False
     sensitive: bool = False  # Password-like fields that should be masked in the UI
 
@@ -130,6 +133,9 @@ class ConfigFieldSchema(BaseModel):
     description: str = ""
     default: Any = None
     enum: list[Any] | None = None
+    pattern: str | None = None
+    minimum: float | None = None
+    maximum: float | None = None
     required: bool = False
     hot_reload: bool = False  # Can be changed without a full daemon restart
     sensitive: bool = False
@@ -149,6 +155,22 @@ class FullConfigSchemaResponse(BaseModel):
     """Schema for all core config sections — drives the config form UI."""
 
     sections: dict[str, ConfigSectionSchema] = {}
+
+
+class ConfigSectionUpdateRequest(BaseModel):
+    """Partial update for one config section — only provided keys are changed."""
+
+    data: dict[str, Any]
+
+
+class ConfigSectionResponse(BaseModel):
+    """One config section: current values + field schema for UI form rendering."""
+
+    section: str
+    data: dict[str, Any]
+    schema_: ConfigSectionSchema = ConfigSectionSchema(section="")
+
+    model_config = {"populate_by_name": True}
 
 
 class ErrorResponse(BaseModel):

@@ -21,10 +21,14 @@ import time
 from typing import TYPE_CHECKING
 
 from umbra.common.errors import AuthError
+from umbra.common.logging import get_logger
 from umbra.common.types import KeyFingerprint, SessionId, TransportId
 
 if TYPE_CHECKING:
     import anyio
+
+
+log = get_logger(__name__)
 
 
 @dataclass
@@ -82,6 +86,11 @@ class Session:
         Call this whenever data is relayed on any stream belonging to this
         session so ``idle_time`` stays accurate.
         """
+        log.trace(
+            "session.touch",
+            session_id=str(self.session_id),
+            idle_before=round(self.idle_time, 3),
+        )
         self.last_active_at = time.time()
 
     async def close(self) -> None:
@@ -156,11 +165,20 @@ class SessionManager:
             remote_addr=remote_addr,
         )
         self._sessions[sid] = session
+        log.trace(
+            "session.created",
+            session_id=str(sid),
+            client=str(client_fingerprint),
+            transport=str(transport_id),
+            remote=remote_addr,
+            total=len(self._sessions),
+        )
         return session
 
     def remove(self, session_id: SessionId) -> None:
         """Remove a session by ID (no-op if not found)."""
         self._sessions.pop(session_id, None)
+        log.trace("session.removed", session_id=str(session_id), total=len(self._sessions))
 
     def get(self, session_id: SessionId) -> Session | None:
         """Return a session by ID, or ``None`` if not found."""
@@ -190,6 +208,11 @@ class SessionManager:
             List of evicted session IDs.
         """
         evicted: list[SessionId] = []
+        log.trace(
+            "session.eviction_scan",
+            active=len(self._sessions),
+            threshold_secs=max_idle_seconds,
+        )
         for sid, session in list(self._sessions.items()):
             if session.active_streams == 0 and session.idle_time > max_idle_seconds:
                 evicted.append(sid)

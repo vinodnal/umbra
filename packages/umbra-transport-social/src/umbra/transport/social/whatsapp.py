@@ -31,6 +31,7 @@ import anyio
 import anyio.abc
 from anyio.streams.buffered import BufferedByteReceiveStream
 
+from umbra.common.config import WhatsAppConfig
 from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -59,6 +60,8 @@ class WhatsAppTransport(BaseTransport):
     See docs/ARCHITECTURE.md §10 for the full WhatsApp bridge design.
     """
 
+    config_model = WhatsAppConfig
+
     def __init__(
         self,
         phone: str = "",
@@ -80,6 +83,9 @@ class WhatsAppTransport(BaseTransport):
         self._recv_buf: list[bytes] = []
         self._call_counter = 0
         self._peer_phone = ""  # Remote phone number (set during connect)
+        # RPC response tracking: call_id → (event, result_holder)
+        self._pending_calls: dict[str, anyio.Event] = {}
+        self._responses: dict[str, dict[str, Any]] = {}
 
     async def connect(self, address: str, **kwargs: object) -> None:
         """Connect to a peer WhatsApp account.
@@ -160,23 +166,53 @@ class WhatsAppTransport(BaseTransport):
             if not raw:
                 return b""
             try:
-                event = json.loads(raw.strip())
+                line = json.loads(raw.strip())
             except json.JSONDecodeError:
                 continue
-            if event.get("event") == "message":
-                raw_text: str = event["data"]["text"]
+            # RPC response (has "id") — resolve any waiting _bridge_call
+            rpc_id: str | None = line.get("id")
+            if rpc_id is not None:
+                self._responses[rpc_id] = line
+                pending = self._pending_calls.get(rpc_id)
+                if pending is not None:
+                    pending.set()
+                continue
+            # Incoming message event → decode and return to caller
+            if line.get("event") == "message":
+                raw_text: str = line["data"]["text"]
                 decoded = self._encoder.decode(raw_text.encode("utf-8"))
                 self._record_received(len(decoded))
                 return decoded
 
-    async def _bridge_call(self, method: str, params: dict[str, Any]) -> None:
+    async def _bridge_call(
+        self, method: str, params: dict[str, Any], timeout: float = 15.0
+    ) -> dict[str, Any]:
+        """Send a JSON-RPC request to the bridge and await the response.
+
+        The response is read by the concurrent ``recv()`` read loop: when it
+        encounters a line with an ``"id"`` field it stores the payload in
+        ``self._responses`` and fires the matching ``anyio.Event``.
+        """
         self._call_counter += 1
         call_id = str(self._call_counter)
+        event = anyio.Event()
+        self._pending_calls[call_id] = event
         req = json.dumps({"id": call_id, "method": method, "params": params})
         assert self._bridge is not None and self._bridge.stdin is not None
-        await self._bridge.stdin.send(req.encode() + b"\n")
-        # For simplicity, we don't await the response here — fire and forget.
-        # A production implementation would use an event map + a response reader task.
+        try:
+            await self._bridge.stdin.send(req.encode() + b"\n")
+            with anyio.fail_after(timeout):
+                await event.wait()
+        except TimeoutError as exc:
+            raise TransportError(
+                f"WhatsApp bridge '{method}' call timed out after {timeout}s"
+            ) from exc
+        finally:
+            self._pending_calls.pop(call_id, None)
+        result = self._responses.pop(call_id, {})
+        if "error" in result:
+            raise TransportError(f"WhatsApp bridge error: {result['error']}")
+        return dict(result.get("result", {}))
 
     async def close(self) -> None:
         if self._bridge:

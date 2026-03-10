@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "umbra-core"
-version = "0.1.0"
+version = "0.2.0"
 description = "Umbra tunnel protocol engine: Noise IK crypto, yamux mux, framing, transport registry, PT adapter"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-or-later" }

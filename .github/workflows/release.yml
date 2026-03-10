@@ -1,6 +1,7 @@
 name: Release
 
-# Triggered automatically when bump.yml pushes a version tag to dev.
+# Triggered when a version tag (v*.*.*) is pushed to main.
+# Guards against tags on other branches by checking the commit is reachable from main.
 # Builds all Python packages, generates the per-release changelog fragment,
 # and publishes a GitHub Release with the built artifacts attached.
 
@@ -9,14 +10,36 @@ on:
     tags:
       - "v*.*.*"
 
+# Only run when the tagged commit is actually on main.
+jobs:
+  guard:
+    name: Check tag is on main
+    runs-on: ubuntu-latest
+    outputs:
+      on_main: ${{ steps.check.outputs.on_main }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: check
+        run: |
+          if git merge-base --is-ancestor "${{ github.sha }}" origin/main 2>/dev/null || \
+             git branch -r --contains "${{ github.sha }}" | grep -q 'origin/main'; then
+            echo "on_main=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on_main=false" >> "$GITHUB_OUTPUT"
+          fi
+
 permissions:
   contents: write
   packages: write
+  pull-requests: read
 
-jobs:
   release:
     name: Build & publish GitHub Release
     runs-on: ubuntu-latest
+    needs: guard
+    if: needs.guard.outputs.on_main == 'true'
 
     steps:
       - uses: actions/checkout@v4
@@ -51,10 +74,15 @@ jobs:
       # ── Generate the changelog body for THIS release only ────────────────────
       - name: Generate release notes
         id: notes
-        uses: orhun/git-cliff-action@v3
-        with:
-          config: cliff.toml
-          args: --latest --strip header
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          uv run git-cliff --latest --strip header --output release-notes.md
+          {
+            echo "content<<CLIFF_EOF"
+            cat release-notes.md
+            echo "CLIFF_EOF"
+          } >> "$GITHUB_OUTPUT"
 
       # ── Extract version from tag ──────────────────────────────────────────────
       - name: Parse version

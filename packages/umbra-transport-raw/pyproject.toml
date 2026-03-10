@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "umbra-transport-raw"
-version = "0.1.0"
+version = "0.2.0"
 description = "Umbra raw TCP, TLS, and WebSocket transports"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-or-later" }
@@ -18,6 +18,11 @@ dependencies = [
 raw-tcp = "umbra.transport.raw.tcp:TcpTransport"
 raw-tls = "umbra.transport.raw.tls:TlsTransport"
 raw-ws  = "umbra.transport.raw.websocket:WebSocketTransport"
+
+[project.entry-points."umbra.transport.configs"]
+raw-tcp = "umbra.common.config:RawTcpConfig"
+raw-tls = "umbra.common.config:RawTlsConfig"
+raw-ws  = "umbra.common.config:RawWsConfig"
 
 [tool.uv.sources]
 umbra-core = { workspace = true }

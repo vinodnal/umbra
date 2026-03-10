@@ -28,7 +28,7 @@ from __future__ import annotations
 import contextlib
 import random
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import anyio
 
@@ -69,11 +69,13 @@ class ClientDaemon:
         self._server_public = server_public_key
         self._tunnel: TunnelClient | None = None
         self._stats = TunnelStats(state=TunnelState.STOPPED)
-        self._active_transport: object | None = None
+        self._active_transport: Any = None
         self._active_transport_id: str = ""
         self._cancel_scope: anyio.CancelScope | None = None
         self._connection_scope: anyio.CancelScope | None = None
         self._reconnect_attempts: int = 0
+        self._api_server: object | None = None  # uvicorn.Server, kept for graceful stop
+        self._should_restart: bool = False
 
     @classmethod
     def from_config(cls, config: UmbraConfig) -> ClientDaemon:
@@ -83,6 +85,7 @@ class ClientDaemon:
         key_path = config.general.private_key
         try:
             local_key = KeyPair.load(key_path)
+            log.info("client.loaded_key", path=key_path)
         except FileNotFoundError:
             log.info("client.generating_key", path=key_path)
             local_key = KeyPair.generate_and_save(key_path)
@@ -134,8 +137,19 @@ class ClientDaemon:
         """Cancel the running daemon task group, triggering a clean shutdown."""
         log.info("client.stopping")
         self._stats.state = TunnelState.STOPPED
+        # Signal uvicorn to exit gracefully *before* cancelling the scope.
+        if self._api_server is not None:
+            _s: object = self._api_server
+            if hasattr(_s, "should_exit"):
+                _s.should_exit = True
         if self._cancel_scope is not None:
             self._cancel_scope.cancel()
+
+    async def restart(self) -> None:
+        """Signal the daemon to stop and restart (sets flag, then closes)."""
+        log.info("client.restart_requested")
+        self._should_restart = True
+        await self.close()
 
     async def reconnect_transport(self, transport_name: str) -> None:
         """Drop the active connection so the reconnect loop reconnects immediately.
@@ -153,6 +167,7 @@ class ClientDaemon:
         configure_logging(
             level=self._config.general.log.level.value,
             fmt=self._config.general.log.format,
+            file=self._config.general.log.file,
         )
         log.info("client.starting", version=get_version())
         self._stats.state = TunnelState.STARTING
@@ -162,7 +177,7 @@ class ClientDaemon:
             self._cancel_scope = tg.cancel_scope
             tg.start_soon(self._handle_signals)
             if self._config.api.enabled:
-                tg.start_soon(self._run_api)
+                tg.start_soon(self._run_api_safe)
             tg.start_soon(self._connect_loop)
 
     async def _handle_signals(self) -> None:
@@ -196,8 +211,28 @@ class ClientDaemon:
                 access_log=False,
             )
         )
+        self._api_server = server
         log.info("api.starting", listen=self._config.api.listen)
-        await server.serve()
+        try:
+            await server.serve()
+        finally:
+            self._api_server = None
+
+    async def _run_api_safe(self) -> None:
+        """Wrapper around ``_run_api`` that catches errors without crashing the daemon.
+
+        Runs uvicorn inside a shielded anyio CancelScope so that
+        ``_cancel_scope.cancel()`` in ``close()`` cannot inject a
+        CancelledError into uvicorn lifespan receive() queue mid-shutdown.
+        Uvicorn is stopped cleanly via ``server.should_exit = True``; the shield
+        just prevents the race between the two shutdown signals.
+        """
+        try:
+            with anyio.CancelScope(shield=True):
+                await self._run_api()
+        except Exception as exc:
+            log.error("api.crashed", error=str(exc), exc_info=True)
+            log.warning("api.disabled", reason="see api.crashed log entry above")
 
     async def _connect_loop(self) -> None:
         """Connection loop with exponential back-off and jitter on failure.
@@ -218,6 +253,10 @@ class ClientDaemon:
             try:
                 await self._connect_once()
                 # Successful connection terminated gracefully — reset back-off.
+                log.debug(
+                    "client.backoff_reset",
+                    next_backoff=self._config.client.reconnect_base_delay,
+                )
                 backoff = self._config.client.reconnect_base_delay
             except (TransportError, HandshakeError, OSError) as exc:
                 log.warning("client.reconnecting", error=str(exc), backoff=round(backoff, 2))
@@ -225,6 +264,20 @@ class ClientDaemon:
                 self._reconnect_attempts += 1
                 await anyio.sleep(backoff)
                 # Exponential growth with ±25 % jitter.
+                backoff = min(max_backoff, backoff * 2) * (0.75 + 0.5 * random.random())  # noqa: S311
+            except BaseExceptionGroup as exc_group:
+                # anyio wraps task-group errors in ExceptionGroup — unwrap and
+                # re-raise if they are all expected reconnect errors; otherwise
+                # treat as unexpected.
+                flat = list(exc_group.exceptions)
+                if all(isinstance(e, TransportError | HandshakeError | OSError) for e in flat):
+                    first = flat[0]
+                    log.warning("client.reconnecting", error=str(first), backoff=round(backoff, 2))
+                else:
+                    log.error("client.unexpected_error", error=str(exc_group), exc_info=True)
+                self._stats.state = TunnelState.RECONNECTING
+                self._reconnect_attempts += 1
+                await anyio.sleep(backoff)
                 backoff = min(max_backoff, backoff * 2) * (0.75 + 0.5 * random.random())  # noqa: S311
             except Exception as exc:
                 # Unexpected error — log and reconnect rather than crashing.
@@ -263,6 +316,12 @@ class ClientDaemon:
             )
 
         transport_name = enabled_in_config[0]
+        log.trace(
+            "client.transport_candidates",
+            available=available,
+            enabled=enabled_in_config,
+            selected=transport_name,
+        )
         log.info("client.using_transport", transport=transport_name)
         transport = registry.create(transport_name)
         self._active_transport_id = transport_name
@@ -332,6 +391,7 @@ class ClientDaemon:
         if self._tunnel is None:
             raise ProtocolError("_serve_socks5 called before tunnel is connected")
         listen = self._config.client.socks_listen
+        log.trace("client.socks5_starting", listen=listen)
 
         async def connect_fn(destination: str) -> object:
             if self._tunnel is None:
@@ -348,6 +408,7 @@ class ClientDaemon:
         listen = self._config.client.http_listen
         if not listen:
             return
+        log.trace("client.http_proxy_starting", listen=listen)
 
         async def connect_fn(destination: str) -> object:
             if self._tunnel is None:
@@ -368,6 +429,7 @@ class ClientDaemon:
             await anyio.sleep(30)
             if self._tunnel is None:
                 break
+            log.trace("client.keepalive_ping")
             try:
                 await self._tunnel.ping()
             except Exception as exc:
@@ -383,8 +445,22 @@ class ClientDaemon:
         """
         tcfg = self._config.transport.get(transport_name)
         if tcfg and hasattr(tcfg, "address") and getattr(tcfg, "address", None):
-            return str(tcfg.address)
-        return self._config.server.listen
+            addr = str(getattr(tcfg, "address", None))
+            log.trace(
+                "client.server_address",
+                source="transport_config",
+                address=addr,
+                transport=transport_name,
+            )
+            return addr
+        addr = self._config.server.listen
+        log.trace(
+            "client.server_address",
+            source="server_listen",
+            address=addr,
+            transport=transport_name,
+        )
+        return addr
 
 
 async def _close_silent(obj: object) -> None:

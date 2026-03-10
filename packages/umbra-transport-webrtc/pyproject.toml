@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "umbra-transport-webrtc"
-version = "0.1.0"
+version = "0.2.0"
 description = "Umbra WebRTC data channel transport"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-or-later" }
@@ -18,6 +18,9 @@ dependencies = [
 
 [project.entry-points."umbra.transports"]
 webrtc = "umbra.transport.webrtc.webrtc:WebRTCTransport"
+
+[project.entry-points."umbra.transport.configs"]
+webrtc = "umbra.transport.webrtc.config:WebRTCConfig"
 
 [tool.uv.sources]
 umbra-core = { workspace = true }

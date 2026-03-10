@@ -12,6 +12,8 @@ Endpoints:
     POST /api/v1/config/validate               — validate umbra.toml on disk
     POST /api/v1/config/reload                 — hot-reload config (log level, API key, etc.)
     GET  /api/v1/config/schema                 — config section schemas for form UI
+    GET  /api/v1/config/section/{section}      — values + schema for one config section
+    PUT  /api/v1/config/section/{section}      — partial update one config section
     GET  /api/v1/keys/public                   — server public key
     GET  /api/v1/logs                          — recent log entries (ring buffer)
     GET  /api/v1/stats                         — detailed stats
@@ -58,7 +60,9 @@ from umbra.common.version import get_version
 from .models import (
     ConfigFieldSchema,
     ConfigResponse,
+    ConfigSectionResponse,
     ConfigSectionSchema,
+    ConfigSectionUpdateRequest,
     ConfigUpdateRequest,
     FullConfigSchemaResponse,
     KeyInfoResponse,
@@ -121,6 +125,143 @@ class _StdlibLogHandler(_stdlib_logging.Handler):
         _log_buffer.append(entry)
         if len(_log_buffer) > _MAX_LOGS:
             del _log_buffer[0]
+
+
+# ── Config section schema helpers (module-level so endpoints can share them) ──
+
+# Qualified field names that support hot-reload without a daemon restart.
+_CONFIG_HOT_RELOAD: frozenset[str] = frozenset(
+    {"general.log.level", "api.api_key", "api.cors_origins", "server.allowed_keys_dir"}
+)
+# Token substrings that flag a field as sensitive (masked in the UI).
+_CONFIG_SENSITIVE: frozenset[str] = frozenset({"password", "api_key", "token", "secret", "cookie"})
+
+
+def _resolve_ref(ref_path: str, defs: dict[str, Any]) -> dict[str, Any]:
+    """Look up a ``$ref`` path like ``#/$defs/LogLevel`` in *defs*."""
+    result = defs.get(ref_path.split("/")[-1], {})
+    return result if isinstance(result, dict) else {}
+
+
+def _non_null_branch(anyof: list[dict[str, Any]], defs: dict[str, Any]) -> dict[str, Any]:
+    """Return the first non-null branch of an ``anyOf``, resolving ``$ref`` if needed."""
+    for branch in anyof:
+        if branch.get("type") == "null":
+            continue
+        if "$ref" in branch:
+            return _resolve_ref(branch["$ref"], defs)
+        return branch
+    return {}
+
+
+def _resolve_fdef(fdef: dict[str, Any], defs: dict[str, Any]) -> dict[str, Any]:
+    """Resolve a top-level ``$ref`` in *fdef*, merging description/default from the original."""
+    if "$ref" not in fdef:
+        return fdef
+    ref_def = _resolve_ref(fdef["$ref"], defs)
+    merged = dict(ref_def)
+    for key in ("description", "default", "title", "examples"):
+        if key in fdef:
+            merged[key] = fdef[key]
+    return merged
+
+
+def _effective_type(fdef: dict[str, Any], defs: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """Return ``(type_string, non_null_anyOf_branch)`` for a field definition."""
+    ftype = fdef.get("type", "")
+    anyof: list[dict[str, Any]] = fdef.get("anyOf", [])
+    non_null: dict[str, Any] = {}
+    if not ftype and anyof:
+        non_null = _non_null_branch(anyof, defs)
+        ftype = non_null.get("type", "string")
+    return (ftype or "string", non_null)
+
+
+def _build_one_field(
+    section_name: str,
+    dotted_name: str,
+    leaf_name: str,
+    fdef: dict[str, Any],
+    defs: dict[str, Any],
+    required_list: list[str],
+) -> ConfigFieldSchema:
+    """Build one ``ConfigFieldSchema`` from an already-resolved field definition."""
+    ftype, non_null = _effective_type(fdef, defs)
+    qualified = f"{section_name}.{dotted_name}"
+    enum: list[Any] | None = fdef.get("enum") or non_null.get("enum") or None
+    pattern: str | None = fdef.get("pattern") or non_null.get("pattern") or None
+    minimum: float | None = (
+        fdef.get("minimum")
+        if fdef.get("minimum") is not None
+        else fdef.get("exclusiveMinimum")
+        if fdef.get("exclusiveMinimum") is not None
+        else non_null.get("minimum")
+    )
+    maximum: float | None = (
+        fdef.get("maximum")
+        if fdef.get("maximum") is not None
+        else fdef.get("exclusiveMaximum")
+        if fdef.get("exclusiveMaximum") is not None
+        else non_null.get("maximum")
+    )
+    return ConfigFieldSchema(
+        type=ftype,
+        title=str(fdef.get("title", leaf_name.replace("_", " ").title())),
+        description=str(fdef.get("description", "")),
+        default=fdef.get("default"),
+        enum=enum,
+        pattern=pattern,
+        minimum=minimum,
+        maximum=maximum,
+        required=leaf_name in required_list,
+        hot_reload=qualified in _CONFIG_HOT_RELOAD,
+        sensitive=any(tok in dotted_name.lower() for tok in _CONFIG_SENSITIVE),
+    )
+
+
+def _build_section_schema(
+    section_name: str,
+    model_cls: type[Any],
+    title: str,
+    description: str = "",
+) -> ConfigSectionSchema:
+    """Build a ``ConfigSectionSchema`` from a Pydantic model class.
+
+    Handles ``$ref`` resolution, ``anyOf`` nullable fields, nested sub-models
+    (flattened with dot-notation keys so env-var overrides match directly),
+    and enum / range constraints taken from Pydantic's JSON-schema output.
+    """
+    raw = model_cls.model_json_schema()
+    defs: dict[str, Any] = raw.get("$defs", {})
+    props: dict[str, Any] = raw.get("properties", {})
+    required_list: list[str] = raw.get("required", [])
+    fields: dict[str, ConfigFieldSchema] = {}
+
+    for fname, fdef in props.items():
+        resolved = _resolve_fdef(fdef, defs)
+        ftype, _ = _effective_type(resolved, defs)
+
+        if ftype == "object" and "properties" in resolved:
+            # Flatten nested sub-model (e.g. GeneralConfig.log → log.level, log.format, log.file)
+            sub_required: list[str] = resolved.get("required", [])
+            for sname, sdef in resolved["properties"].items():
+                sdef_r = _resolve_fdef(sdef, defs)
+                dotted = f"{fname}.{sname}"
+                fields[dotted] = _build_one_field(
+                    section_name, dotted, sname, sdef_r, defs, sub_required
+                )
+        else:
+            fields[fname] = _build_one_field(
+                section_name, fname, fname, resolved, defs, required_list
+            )
+
+    return ConfigSectionSchema(
+        section=section_name,
+        title=title,
+        description=description,
+        fields=fields,
+        requires_restart=not all(f.hot_reload for f in fields.values()),
+    )
 
 
 def create_app(
@@ -348,8 +489,20 @@ def create_app(
     # ── Config ────────────────────────────────────────────────────────────────
 
     def _find_config_path() -> str | None:
-        """Return path to the first existing umbra.toml, or None."""
+        """Return path to the active config file, or None.
+
+        Prefers the path tracked by ConfigManager (the file that was actually
+        loaded via --config), then falls back to the standard search locations.
+        """
         from pathlib import Path
+
+        from umbra.common.config import get_config_manager
+        from umbra.common.errors import ConfigError
+
+        try:
+            return str(get_config_manager().path)
+        except ConfigError:
+            pass
 
         candidates = ["umbra.toml", str(Path.home() / ".config/umbra/umbra.toml")]
         for candidate in candidates:
@@ -528,72 +681,32 @@ def create_app(
             ServerConfig as _ServerConfig,
         )
 
-        # Qualified field names (section.field) that support hot-reload.
-        _HOT_RELOAD = frozenset(
-            {"general.log.level", "api.api_key", "api.cors_origins", "server.allowed_keys_dir"}
-        )
-        _SENSITIVE = frozenset({"password", "api_key", "token", "secret", "cookie"})
-
-        def _build_section(
-            section_name: str,
-            model_cls: type[Any],
-            title: str,
-            description: str,
-        ) -> ConfigSectionSchema:
-            raw = model_cls.model_json_schema()
-            props: dict[str, Any] = raw.get("properties", {})
-            required_list: list[str] = raw.get("required", [])
-            fields: dict[str, ConfigFieldSchema] = {}
-            for fname, fdef in props.items():
-                ftype: str = fdef.get("type", "")
-                if not ftype and "anyOf" in fdef:
-                    non_null = [x.get("type", "") for x in fdef["anyOf"] if x.get("type") != "null"]
-                    ftype = non_null[0] if non_null else "string"
-                qualified = f"{section_name}.{fname}"
-                fields[fname] = ConfigFieldSchema(
-                    type=str(ftype) if ftype else "string",
-                    title=str(fdef.get("title", fname.replace("_", " ").title())),
-                    description=str(fdef.get("description", "")),
-                    default=fdef.get("default"),
-                    enum=fdef.get("enum"),
-                    required=fname in required_list,
-                    hot_reload=qualified in _HOT_RELOAD,
-                    sensitive=any(tok in fname.lower() for tok in _SENSITIVE),
-                )
-            return ConfigSectionSchema(
-                section=section_name,
-                title=title,
-                description=description,
-                fields=fields,
-                requires_restart=not all(f.hot_reload for f in fields.values()),
-            )
-
         sections: dict[str, ConfigSectionSchema] = {
-            "general": _build_section(
+            "general": _build_section_schema(
                 "general",
                 _GeneralConfig,
                 "General",
                 "Core daemon settings (mode, private key, logging).",
             ),
-            "client": _build_section(
+            "client": _build_section_schema(
                 "client",
                 _ClientConfig,
                 "Client",
                 "Client-mode settings (SOCKS5 proxy, reconnect strategy, server key).",
             ),
-            "server": _build_section(
+            "server": _build_section_schema(
                 "server",
                 _ServerConfig,
                 "Server",
                 "Server-mode settings (listen address, allowed keys, session limits).",
             ),
-            "api": _build_section(
+            "api": _build_section_schema(
                 "api",
                 _ApiConfig,
                 "API",
                 "REST API settings (listen address, API key, CORS origins).",
             ),
-            "metrics": _build_section(
+            "metrics": _build_section_schema(
                 "metrics",
                 _MetricsConfig,
                 "Metrics",
@@ -601,6 +714,182 @@ def create_app(
             ),
         }
         return FullConfigSchemaResponse(sections=sections)
+
+    @app.get(
+        "/api/v1/config/section/{section}",
+        response_model=ConfigSectionResponse,
+        tags=["config"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def get_config_section(section: str) -> ConfigSectionResponse:
+        """Return current values and field schema for one config section."""
+        section_model = getattr(cfg, section, None)
+        if section_model is None:
+            raise HTTPException(status_code=404, detail=f"Unknown section: {section!r}")
+
+        from umbra.common.config import (
+            ApiConfig as _ApiCfg,
+        )
+        from umbra.common.config import (
+            ClientConfig as _ClientCfg,
+        )
+        from umbra.common.config import (
+            GeneralConfig as _GeneralCfg,
+        )
+        from umbra.common.config import (
+            MetricsConfig as _MetricsCfg,
+        )
+        from umbra.common.config import (
+            ServerConfig as _ServerCfg,
+        )
+
+        _SECTION_META: dict[str, tuple[type[Any], str, str]] = {
+            "general": (
+                _GeneralCfg,
+                "General",
+                "Core daemon settings (mode, private key, logging).",
+            ),
+            "client": (
+                _ClientCfg,
+                "Client",
+                "Client-mode settings (SOCKS5 proxy, reconnect strategy, server key).",
+            ),
+            "server": (
+                _ServerCfg,
+                "Server",
+                "Server-mode settings (listen address, allowed keys, session limits).",
+            ),
+            "api": (_ApiCfg, "API", "REST API settings (listen address, API key, CORS origins)."),
+            "metrics": (_MetricsCfg, "Metrics", "Prometheus metrics export settings."),
+        }
+        section_data = section_model.model_dump() if hasattr(section_model, "model_dump") else {}
+        meta = _SECTION_META.get(section, (type(section_model), section.capitalize(), ""))
+        return ConfigSectionResponse(
+            section=section,
+            data=section_data,
+            schema_=_build_section_schema(section, meta[0], meta[1], meta[2]),
+        )
+
+    @app.put(
+        "/api/v1/config/section/{section}",
+        response_model=OkResponse,
+        tags=["config"],
+        dependencies=[Depends(check_api_key)],
+    )
+    async def update_config_section(
+        section: str,
+        body: ConfigSectionUpdateRequest,
+    ) -> OkResponse:
+        """Persist a partial update to one config section.
+
+        Applies hot-reloadable fields (log level, API key, CORS, allowed_keys_dir)
+        immediately; all other changes are written to the config file but require
+        a daemon restart to take effect.
+        """
+        if getattr(cfg, section, None) is None:
+            raise HTTPException(status_code=404, detail=f"Unknown section: {section!r}")
+
+        if not body.data:
+            raise HTTPException(status_code=422, detail="data must not be empty")
+
+        from umbra.common.config import get_config_manager
+        from umbra.common.errors import ConfigError
+
+        config_path = _find_config_path() or "umbra.toml"
+        try:
+            mgr = get_config_manager()
+            mgr.update(section, body.data)
+            config_path = str(mgr.path)
+        except ConfigError:
+            from pathlib import Path
+            import tomllib
+
+            import tomli_w
+
+            from umbra.common.config import (
+                ApiConfig as _ApiCfg2,
+            )
+            from umbra.common.config import (
+                ClientConfig as _ClientCfg2,
+            )
+            from umbra.common.config import (
+                GeneralConfig as _GeneralCfg2,
+            )
+            from umbra.common.config import (
+                MetricsConfig as _MetricsCfg2,
+            )
+            from umbra.common.config import (
+                ServerConfig as _ServerCfg2,
+            )
+            from umbra.common.config import (
+                _deep_merge,
+            )
+
+            _FALLBACK_MODELS: dict[str, type[Any]] = {
+                "general": _GeneralCfg2,
+                "client": _ClientCfg2,
+                "server": _ServerCfg2,
+                "api": _ApiCfg2,
+                "metrics": _MetricsCfg2,
+            }
+
+            p = Path(config_path)
+            try:
+                with p.open("rb") as f:
+                    raw = tomllib.load(f)
+            except Exception:
+                raw = {}
+            raw.setdefault(section, {})
+            merged_section = _deep_merge(raw[section], body.data)
+            # Validate the merged section before persisting.
+            # Use the validated model's dump (exclude_none=True) when writing so
+            # that None-valued Optional fields (e.g. http_listen=null) don't reach
+            # tomli_w, which cannot serialise TOML null.
+            if section in _FALLBACK_MODELS:
+                try:
+                    validated = _FALLBACK_MODELS[section].model_validate(merged_section)
+                except Exception as val_exc:
+                    raise HTTPException(
+                        status_code=422, detail=f"Invalid config: {val_exc}"
+                    ) from val_exc
+                raw[section] = validated.model_dump(exclude_none=True)
+            else:
+                raw[section] = merged_section
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(tomli_w.dumps(raw).encode())
+            # Sync in-memory cfg so subsequent reads and saves see proper typed models.
+            import contextlib
+
+            with contextlib.suppress(Exception):
+                setattr(cfg, section, _FALLBACK_MODELS[section].model_validate(merged_section))
+        except Exception as exc:
+            raise HTTPException(status_code=422, detail=f"Invalid config: {exc}") from exc
+
+        # Identify hot-reloadable fields that were touched.
+        # cfg is already up-to-date (either via mgr.update() or the fallback block above),
+        # so we only need to record which keys changed for the WS broadcast.
+        # Do NOT re-assign from raw body.data — that would replace typed Pydantic sub-models
+        # (e.g. LogConfig) with plain dicts, corrupting the in-memory config.
+        _HOT_RELOAD_FIELDS = {
+            "general": ["log"],
+            "api": ["api_key", "cors_origins"],
+            "server": ["allowed_keys_dir"],
+        }
+        reloaded: list[str] = []
+        for key in _HOT_RELOAD_FIELDS.get(section, []):
+            if key in body.data:
+                reloaded.append(f"{section}.{key}")
+
+        if reloaded:
+            await _broadcast("config_reloaded", {"fields": reloaded})
+
+        log.info("api.config_section_updated", section=section, fields=list(body.data.keys()))
+        msg = f"Section '{section}' updated in {config_path}."
+        if reloaded:
+            msg += f" Applied live: {', '.join(reloaded)}."
+        else:
+            msg += " Restart the daemon to apply."
+        return OkResponse(message=msg)
 
     # ── Keys ──────────────────────────────────────────────────────────────────
 
@@ -677,17 +966,14 @@ def create_app(
         dependencies=[Depends(check_api_key)],
     )
     async def restart_daemon(background_tasks: BackgroundTasks) -> OkResponse:
-        """Signal the daemon to stop; the process manager (systemd/supervisor) should restart it."""
+        """Signal the daemon to stop and restart itself."""
         log.info("api.restart_requested")
         await _broadcast("daemon_restarting", {})
-        if daemon and hasattr(daemon, "close"):
+        if daemon and hasattr(daemon, "restart"):
+            background_tasks.add_task(daemon.restart)
+        elif daemon and hasattr(daemon, "close"):
             background_tasks.add_task(daemon.close)
-        return OkResponse(
-            message=(
-                "Restart signal sent. The daemon will stop — restart it via the process manager"
-                " or run `umbra start` again."
-            )
-        )
+        return OkResponse(message="Restarting daemon…")
 
     # ── Stats ──────────────────────────────────────────────────────────────────
 
@@ -736,11 +1022,17 @@ def create_app(
 
     def _modify_transport_config(name: str, updates: dict[str, Any]) -> str:
         """Apply *updates* to transport section in the config file and return path."""
-        from umbra.common.config import update_transport_in_toml
+        from umbra.common.config import get_config_manager, update_transport_in_toml
+        from umbra.common.errors import ConfigError
 
-        config_path = _find_config_path() or "umbra.toml"
-        update_transport_in_toml(config_path, name, updates)
-        return config_path
+        try:
+            mgr = get_config_manager()
+            mgr.update_transport(name, updates)
+            return str(mgr.path)
+        except ConfigError:
+            config_path = _find_config_path() or "umbra.toml"
+            update_transport_in_toml(config_path, name, updates)
+            return config_path
 
     @app.get(
         "/api/v1/transports",
@@ -937,26 +1229,36 @@ def create_app(
         # Fields whose values should be masked in the UI (passwords, secrets).
         _SENSITIVE = frozenset({"password", "api_key", "api_secret", "token", "secret", "cookie"})
 
-        def _extract_type(field_def: dict[str, Any]) -> str:
-            """Resolve the primary JSON-schema type, handling anyOf/nullable."""
-            if "type" in field_def:
-                return str(field_def["type"])
-            if "anyOf" in field_def:
-                for sub in field_def["anyOf"]:
-                    t = sub.get("type", "")
-                    if t and t != "null":
-                        return str(t)
-            return "string"
-
+        t_defs: dict[str, Any] = raw_schema.get("$defs", {})
         fields: dict[str, TransportFieldSchema] = {}
         for field_name, field_def in properties.items():
-            title = str(field_def.get("title", field_name.replace("_", " ").title()))
+            resolved = _resolve_fdef(field_def, t_defs)
+            ftype, non_null = _effective_type(resolved, t_defs)
+            t_enum: list[Any] | None = resolved.get("enum") or non_null.get("enum") or None
+            t_pattern: str | None = resolved.get("pattern") or non_null.get("pattern") or None
+            t_minimum: float | None = (
+                resolved.get("minimum")
+                if resolved.get("minimum") is not None
+                else resolved.get("exclusiveMinimum")
+                if resolved.get("exclusiveMinimum") is not None
+                else non_null.get("minimum")
+            )
+            t_maximum: float | None = (
+                resolved.get("maximum")
+                if resolved.get("maximum") is not None
+                else resolved.get("exclusiveMaximum")
+                if resolved.get("exclusiveMaximum") is not None
+                else non_null.get("maximum")
+            )
             fields[field_name] = TransportFieldSchema(
-                type=_extract_type(field_def),
-                title=title,
-                description=str(field_def.get("description", "")),
-                default=field_def.get("default"),
-                enum=field_def.get("enum"),
+                type=ftype,
+                title=str(resolved.get("title", field_name.replace("_", " ").title())),
+                description=str(resolved.get("description", "")),
+                default=resolved.get("default"),
+                enum=t_enum,
+                pattern=t_pattern,
+                minimum=t_minimum,
+                maximum=t_maximum,
                 required=field_name in required_list,
                 sensitive=any(tok in field_name.lower() for tok in _SENSITIVE),
             )

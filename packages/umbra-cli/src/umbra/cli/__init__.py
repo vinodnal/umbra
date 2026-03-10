@@ -1,5 +1,5 @@
 """umbra-cli package."""
 
-from umbra.cli.main import app, main
+from umbra.cli.main import app
 
-__all__ = ["app", "main"]
+__all__ = ["app"]

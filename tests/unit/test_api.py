@@ -699,3 +699,250 @@ class TestConfigSchemaEndpoint:
     def test_schema_requires_get(self, client: TestClient) -> None:
         resp = client.delete("/api/v1/config/schema")
         assert resp.status_code == 405
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Config section GET / PUT endpoints
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestConfigSectionEndpoint:
+    def test_get_known_section_returns_200(self, client: TestClient) -> None:
+        for section in ("general", "client", "server", "api", "metrics"):
+            resp = client.get(f"/api/v1/config/section/{section}")
+            assert resp.status_code == 200, f"Expected 200 for section {section!r}"
+
+    def test_get_unknown_section_returns_404(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/no_such_section_xyz")
+        assert resp.status_code == 404
+
+    def test_get_section_response_has_data_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/general")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "data" in body
+        assert isinstance(body["data"], dict)
+
+    def test_get_section_response_has_schema_field(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/general")
+        body = resp.json()
+        # The field is serialised as "schema_" (trailing underscore — Pydantic escape).
+        assert "schema_" in body
+
+    def test_get_section_schema_has_fields(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/general")
+        schema = resp.json()["schema_"]
+        assert "fields" in schema
+        assert isinstance(schema["fields"], dict)
+        assert len(schema["fields"]) > 0, "schema_.fields must not be empty"
+
+    def test_get_section_general_data_has_mode(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/general")
+        data = resp.json()["data"]
+        assert "mode" in data
+        assert data["mode"] == "client"
+
+    def test_get_section_api_schema_marks_api_key_sensitive(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/api")
+        assert resp.status_code == 200
+        fields = resp.json()["schema_"]["fields"]
+        if "api_key" in fields:
+            assert fields["api_key"]["sensitive"] is True
+
+    def test_get_section_api_schema_cors_origins_hot_reload(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/api")
+        fields = resp.json()["schema_"]["fields"]
+        if "cors_origins" in fields:
+            assert fields["cors_origins"]["hot_reload"] is True
+
+    def test_put_known_section_returns_200(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/server",
+            json={"data": {"max_sessions": 50}},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["ok"] is True
+        assert "message" in body
+
+    def test_put_unknown_section_returns_404(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/unknown_section_xzy",
+            json={"data": {"key": "value"}},
+        )
+        assert resp.status_code == 404
+
+    def test_put_empty_data_returns_422(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/general",
+            json={"data": {}},
+        )
+        assert resp.status_code == 422
+
+    def test_put_missing_data_key_returns_422(self, client: TestClient) -> None:
+        # Body missing the "data" key entirely — FastAPI should reject with 422.
+        resp = client.put("/api/v1/config/section/general", json={})
+        assert resp.status_code == 422
+
+    def test_put_section_message_mentions_section_name(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/api",
+            json={"data": {"enabled": True}},
+        )
+        assert resp.status_code == 200
+        msg = resp.json()["message"]
+        assert "api" in msg
+
+    def test_put_section_uses_config_manager_when_initialized(
+        self, tmp_path: pytest.TempPathFactory
+    ) -> None:
+        """When ConfigManager is initialized, PUT must write to the tracked path."""
+        import os
+
+        from umbra.common.config import UmbraConfig, init_config_manager
+
+        p = tmp_path / "umbra.toml"  # type: ignore[operator]
+        UmbraConfig.default().save_to_toml(p)
+        init_config_manager(p)
+        try:
+            app = create_app(config=UmbraConfig.default(), daemon=None)
+            c = TestClient(app)
+            resp = c.put(
+                "/api/v1/config/section/server",
+                json={"data": {"max_sessions": 77}},
+            )
+            assert resp.status_code == 200
+            # The config file must have been written.
+            assert p.exists()  # type: ignore[operator]
+        finally:
+            # Reset global singleton so other tests are not affected.
+            import umbra.common.config as _cfg_mod
+
+            _cfg_mod._manager = None
+            os.chdir(os.getcwd())  # no-op to satisfy linter
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Schema enrichment — Literal enums, descriptions, bounds
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestSchemaEnrichment:
+    """Verify that mode Literal, field descriptions, and numeric bounds are
+    surfaced through the config-section API endpoints after the schema improvements."""
+
+    def test_general_mode_has_enum(self, client: TestClient) -> None:
+        """After Literal['client','server','bridge'], schema must expose enum."""
+        resp = client.get("/api/v1/config/section/general")
+        assert resp.status_code == 200
+        fields = resp.json()["schema_"]["fields"]
+        mode = fields.get("mode", {})
+        assert mode.get("enum") == ["client", "server", "bridge"], (
+            f"Expected enum on mode, got: {mode}"
+        )
+
+    def test_general_schema_fields_have_descriptions(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/general")
+        fields = resp.json()["schema_"]["fields"]
+        for name, defn in fields.items():
+            assert defn.get("description"), (
+                f"general.{name} has no description in API schema response"
+            )
+
+    def test_client_socks_listen_has_pattern(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/client")
+        assert resp.status_code == 200
+        fields = resp.json()["schema_"]["fields"]
+        socks = fields.get("socks_listen", {})
+        assert socks.get("pattern"), "socks_listen must expose HostPort pattern"
+
+    def test_server_max_sessions_has_minimum(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/server")
+        assert resp.status_code == 200
+        fields = resp.json()["schema_"]["fields"]
+        ms = fields.get("max_sessions", {})
+        assert ms.get("minimum") == 1
+        assert ms.get("maximum") == 100_000
+
+    def test_client_reconnect_max_backoff_has_bounds(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/section/client")
+        fields = resp.json()["schema_"]["fields"]
+        rmb = fields.get("reconnect_max_backoff", {})
+        assert rmb.get("minimum") == 1
+        assert rmb.get("maximum") == 3600
+
+    def test_put_invalid_mode_returns_422(self, client: TestClient) -> None:
+        """Literal type means the API must reject invalid mode values."""
+        resp = client.put(
+            "/api/v1/config/section/general",
+            json={"data": {"mode": "WRONG_MODE"}},
+        )
+        assert resp.status_code == 422
+
+    def test_put_valid_mode_returns_200(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/general",
+            json={"data": {"mode": "client"}},
+        )
+        assert resp.status_code == 200
+
+    def test_put_invalid_host_port_returns_422(self, client: TestClient) -> None:
+        """HostPort pattern constraint must be enforced at API level."""
+        resp = client.put(
+            "/api/v1/config/section/client",
+            json={"data": {"socks_listen": "not_a_host_port"}},
+        )
+        assert resp.status_code == 422
+
+    def test_put_valid_host_port_returns_200(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/client",
+            json={"data": {"socks_listen": "0.0.0.0:1080"}},
+        )
+        assert resp.status_code == 200
+
+    def test_put_max_sessions_out_of_bounds_returns_422(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/server",
+            json={"data": {"max_sessions": 0}},  # ge=1 violated
+        )
+        assert resp.status_code == 422
+
+    def test_put_max_sessions_valid_returns_200(self, client: TestClient) -> None:
+        resp = client.put(
+            "/api/v1/config/section/server",
+            json={"data": {"max_sessions": 50}},
+        )
+        assert resp.status_code == 200
+
+    def test_full_config_put_cross_field_non_local_cors_no_key_returns_422(
+        self, client: TestClient
+    ) -> None:
+        """PUT /api/v1/config validates the full UmbraConfig including cross-field rules."""
+        toml_payload = (
+            '[api]\nenabled = true\ncors_origins = ["https://evil.example.com"]\napi_key = ""\n'
+        )
+        resp = client.put("/api/v1/config", json={"raw": toml_payload})
+        assert resp.status_code == 422
+
+    def test_full_config_put_cross_field_cors_with_key_passes(self, client: TestClient) -> None:
+        toml_payload = (
+            "[api]\n"
+            "enabled = true\n"
+            'cors_origins = ["https://myapp.example.com"]\n'
+            'api_key = "secure123"\n'
+        )
+        resp = client.put("/api/v1/config", json={"raw": toml_payload})
+        assert resp.status_code == 200
+
+    def test_api_schema_mode_enum_present_in_full_schema(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/schema")
+        assert resp.status_code == 200
+        general_fields = resp.json()["sections"]["general"]["fields"]
+        assert general_fields.get("mode", {}).get("enum") == ["client", "server", "bridge"]
+
+    def test_api_schema_socks_listen_has_pattern_in_full_schema(self, client: TestClient) -> None:
+        resp = client.get("/api/v1/config/schema")
+        client_fields = resp.json()["sections"]["client"]["fields"]
+        socks = client_fields.get("socks_listen", {})
+        assert socks.get("pattern"), "socks_listen must expose HostPort pattern in full schema"

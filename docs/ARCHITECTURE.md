@@ -1,7 +1,7 @@
 # Umbra — Architecture & Design Guide
 
-> **Version:** 0.1.0-alpha  
-> **Last Updated:** March 6, 2026  
+> **Version:** 0.1.0-alpha
+> **Last Updated:** March 6, 2026
 > **Status:** Pre-implementation
 
 ---
@@ -333,87 +333,87 @@ from umbra.common.types import TransportId, TransportStats
 class Transport(Protocol):
     """
     The Transport interface is Umbra's central abstraction.
-    
+
     Every transport — whether it sends bytes over raw TCP, encodes them
     as WhatsApp messages, or embeds them in DNS queries — implements
     this same interface. The tunnel protocol doesn't know or care
     which transport is in use.
-    
+
     Transports are BIDIRECTIONAL BYTE STREAMS. They accept bytes in
     and deliver bytes out. How those bytes travel between client and
     server is the transport's business.
-    
+
     Lifecycle:
         1. Create transport instance with config
         2. Client calls connect(), server calls accept()
         3. send()/recv() for data transfer
         4. close() when done
-    
+
     Thread safety:
         send() and recv() may be called concurrently from different
         tasks/coroutines. Implementations must handle this safely.
     """
-    
+
     @property
     def transport_id(self) -> TransportId:
         """Unique identifier for this transport type (e.g., 'raw-tcp', 'whatsapp')."""
         ...
-    
+
     @property
     def is_connected(self) -> bool:
         """Whether the transport has an active connection."""
         ...
-    
+
     @property
     def stats(self) -> TransportStats:
         """Current transport statistics (bytes sent/recv, latency, errors)."""
         ...
-    
+
     async def connect(self, address: str, **kwargs) -> None:
         """
         Client-side: establish connection to the given address.
-        
+
         The address format is transport-specific:
         - Raw TCP: "host:port"
         - WhatsApp: "+1234567890" (phone number of relay account)
         - DNS: "tunnel.example.com" (tunnel domain)
         - WebRTC: signaling server URL
-        
+
         Raises TransportError on failure.
         """
         ...
-    
+
     async def accept(self, **kwargs) -> 'Transport':
         """
         Server-side: wait for and accept an incoming connection.
         Returns a new Transport instance for the accepted connection.
-        
+
         Raises TransportError on failure.
         """
         ...
-    
+
     async def send(self, data: bytes) -> None:
         """
         Send data through the transport. May buffer internally.
-        
+
         For message-based transports (WhatsApp, DNS), the transport
         handles chunking large data into platform-appropriate message sizes.
-        
+
         Raises TransportError if the transport is disconnected.
         """
         ...
-    
+
     async def recv(self, max_bytes: int = 65535) -> bytes:
         """
         Receive up to max_bytes of data from the transport.
         Returns empty bytes b'' on EOF / clean close.
-        
+
         Blocks until data is available.
-        
+
         Raises TransportError on error.
         """
         ...
-    
+
     async def close(self) -> None:
         """
         Gracefully close the transport connection.
@@ -736,6 +736,11 @@ $ umbra status
 | `DELETE` | `/api/v1/sessions/{id}` | Terminate a session |
 | `GET` | `/api/v1/config` | Current effective configuration |
 | `PUT` | `/api/v1/config` | Update configuration (hot-reload) |
+| `POST` | `/api/v1/config/reload` | Hot-reload log level, API key, CORS origins |
+| `POST` | `/api/v1/config/validate` | Validate `umbra.toml` on disk |
+| `GET` | `/api/v1/config/schema` | JSON schema for all core config sections |
+| `GET` | `/api/v1/config/section/{section}` | Current values + field schema for one section |
+| `PUT` | `/api/v1/config/section/{section}` | Partial-update one config section |
 | `GET` | `/api/v1/logs` | Recent log entries (paginated) |
 | `GET` | `/api/v1/keys` | List authorized public keys |
 | `POST` | `/api/v1/keys` | Add a new authorized key |
@@ -894,17 +899,17 @@ from importlib.metadata import entry_points
 class TransportRegistry:
     def __init__(self):
         self._transports: dict[str, type[Transport]] = {}
-    
+
     def discover(self) -> None:
         """Load all installed transport plugins."""
         eps = entry_points(group="umbra.transports")
         for ep in eps:
             self._transports[ep.name] = ep.load()
-    
+
     def get(self, name: str) -> type[Transport]:
         """Get a transport class by name."""
         return self._transports[name]
-    
+
     def list(self) -> list[str]:
         """List all registered transport names."""
         return list(self._transports.keys())
@@ -1002,15 +1007,15 @@ async def _handle_connection(self, conn: Transport):
     # 1. Noise IK handshake (authenticate client)
     noise = NoiseSession(self.server_keypair)
     await noise.handshake_responder(conn)
-    
+
     # 2. Check client key against allowed list
     if noise.remote_static_key not in self.allowed_keys:
         await conn.close()
         return
-    
+
     # 3. Start multiplexer
     mux = Multiplexer(conn, noise)
-    
+
     # 4. Handle streams
     async for stream in mux.accept_streams():
         self.task_group.start_soon(self._handle_stream, stream)
@@ -1023,13 +1028,13 @@ async def _handle_stream(self, stream: MuxStream):
     # Read CONNECT request
     request = await stream.recv_message()
     host, port = request["host"], request["port"]
-    
+
     # Connect to destination
     dest = await anyio.connect_tcp(host, port)
-    
+
     # Send CONNECTED response
     await stream.send_message({"type": "CONNECTED"})
-    
+
     # Bidirectional relay
     async with anyio.create_task_group() as tg:
         tg.start_soon(relay, stream, dest)  # stream → destination
@@ -1140,6 +1145,117 @@ Total: Double encryption for most transports. Even DNS tunnel
 ## 12. Configuration System
 
 ### Config File: `umbra.toml`
+
+> **Note:** Log settings live under `[general.log]`, not as flat keys in `[general]`.
+> Use `level` and `format` sub-keys.
+
+```toml
+[general.log]
+level = "info"    # trace | debug | info | warn | error
+format = "console"  # "console" | "json"
+```
+
+### Schema Metadata
+
+Every field in every config model carries `Field(description=..., ge=..., le=...)` metadata.
+`ConfigManager.section_schema(section)` returns Pydantic JSON schema dicts that include:
+
+- `description` — human-readable field explanation
+- `enum` — for `Literal[...]` fields (`mode`, `log.format`)
+- `pattern` — for `HostPort`, `RateLimit`, `SocialEncoding` Annotated types
+- `minimum` / `maximum` — for numeric fields with bounds  (`max_sessions`, `reconnect_*`, etc.)
+
+The API endpoint `GET /api/v1/config/section/{section}` exposes this schema so the
+web dashboard can auto-generate dropdowns, validation hints, and input constraints.
+
+### Environment Variable Overrides (`UmbraSettings`)
+
+Env-var overrides are applied via `umbra.common.settings.UmbraSettings` (pydantic-settings).
+The format uses **double-underscore `__`** as the section-to-field delimiter, including for
+nested keys:
+
+```
+UMBRA_<SECTION>__<KEY>=value
+UMBRA_<SECTION>__<NESTED>__<KEY>=value
+```
+
+Examples:
+
+```bash
+UMBRA_GENERAL__MODE=server
+UMBRA_GENERAL__LOG__LEVEL=debug       # nested key — works correctly
+UMBRA_API__API_KEY=my-secret-key
+UMBRA_SERVER__MAX_SESSIONS=500
+```
+
+Env vars are applied on top of TOML data with higher priority (env wins).
+The old single-underscore format (`UMBRA_GENERAL_MODE`) is deprecated — it could
+not reach nested keys like `general.log.level`.
+
+> **Limitation:** Transport names containing hyphens (`raw-tcp`, `raw-tls`) cannot
+> be overridden via env vars because hyphens are not valid in variable names.
+
+### ConfigManager
+
+`umbra.common.config.ConfigManager` is a process-wide singleton that tracks the
+source TOML path and routes all writes back to it.
+
+```
+ConfigManager
+├── path          → absolute Path to the loaded TOML file
+├── load()        → read file + apply env overrides; return self
+├── reload()      → re-read from disk; return list of changed dotted paths
+├── save()        → write in-memory config back to path (preserves comments)
+├── get()         → return UmbraConfig (auto-loads on first call)
+├── validate()    → (ok: bool, errors: list[str])  — validates on-disk TOML
+├── update(section, updates)
+│     deep-merge *updates* into a core section; saves to disk;
+│     raises ConfigError for unknown sections
+├── update_transport(name, updates)
+│     deep-merge *updates* into transport[name]; saves to disk
+├── section_schema(section)   → Pydantic JSON schema dict (includes description,
+│                               enum, pattern, minimum, maximum)
+├── transport_schema(name)    → Pydantic JSON schema dict
+└── get_transport_config_class(name)
+      discovery order:
+      1. umbra.transport.configs entry points (no heavy deps)
+      2. config_model class attr on the transport class
+      3. hardcoded _TRANSPORT_CONFIG_CLASSES fallback
+```
+
+**Lifecycle:**
+```
+Daemon startup  →  init_config_manager(path)  →  ConfigManager loaded
+                                                        │
+                    get_config_manager()  ──────────────┘  (anywhere in process)
+```
+
+CLI commands that are not running inside a daemon (e.g., `umbra config set`)
+instantiate `ConfigManager` directly and do not use the singleton.
+
+### Transport Config Discovery
+
+Every transport can expose a rich config model by:
+
+1. **Entry-point declaration** in `pyproject.toml`:
+
+```toml
+[project.entry-points."umbra.transport.configs"]
+raw-tcp = "umbra.transport.raw.tcp_config:RawTcpConfig"
+```
+
+2. **`config_model` class attribute** on the transport class:
+
+```python
+class TcpTransport(BaseTransport):
+    config_model = RawTcpConfig
+```
+
+3. **Hardcoded fallback** in `_TRANSPORT_CONFIG_CLASSES` (always available).
+
+This three-tier discovery means third-party transport packages can declare
+rich config schemas without any special registration beyond a `pyproject.toml`
+entry point.
 
 ```toml
 # ═══════════════════════════════════════════════════════════════
@@ -1584,7 +1700,7 @@ All frames are padded to power-of-2 size buckets:
 ```
 Actual data    Padded to    Wire size
 0-128 bytes    128 bytes    128 + overhead
-129-256        256          256 + overhead  
+129-256        256          256 + overhead
 257-512        512          512 + overhead
 513-1024       1024         1024 + overhead
 ...

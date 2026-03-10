@@ -70,6 +70,11 @@ uv run umbra dev ps          # check running components + ports
 uv run umbra dev down        # stop everything
 ```
 
+`umbra dev up` enables auto-reload by default. When a `.py` file under
+`packages/` changes, `server` and `client` restart independently via
+[hupper](https://pypi.org/project/hupper/) — each daemon process is its own
+watcher parent. `web` is not affected (Next.js HMR handles that).
+
 *VS Code:* press `Ctrl+Shift+B` (default build task → **Umbra: Dev Stack**) — opens server, client, and web dashboard each in a dedicated terminal panel.
 
 ### Per-component commands
@@ -78,6 +83,7 @@ uv run umbra dev down        # stop everything
 uv run umbra dev up --component server   # start only server
 uv run umbra dev up --component client   # start only client
 uv run umbra dev up --component web      # start only web
+uv run umbra dev up --no-watch           # disable auto-reload (--reload flag omitted)
 uv run umbra dev logs                     # follow all components combined
 uv run umbra dev logs server             # follow server only
 uv run umbra dev logs server,client      # follow server + client merged
@@ -302,7 +308,7 @@ step-by-step release walkthrough.
 |---------|-------------|
 | `umbra dev doctor` | Check all tools and key/config files |
 | `umbra dev setup [--force]` | Generate keys, register allowed keys, patch dev configs |
-| `umbra dev up [--component ...] [--no-setup] [-f] [-n N]` | Start background dev processes; `-f` follows combined logs immediately |
+| `umbra dev up [--component ...] [--no-setup] [--watch/--no-watch] [-f] [-n N]` | Start background dev processes; `server`+`client` launched with `--reload` (hupper) by default; `-f` follows logs immediately |
 | `umbra dev down [--component ...]` | Stop tracked processes |
 | `umbra dev ps` | Show PID / status / port for each component |
 | `umbra dev logs [component\|all] [-f] [-n N] [--no-prefix]` | Tail one, several (`server,client`), or all component logs merged into one stream |

@@ -17,19 +17,44 @@ umbra config validate
 
 Configuration values are applied in this order (highest wins):
 
-1. **Environment variables** — `UMBRA_<SECTION>_<KEY>=value`
+1. **Environment variables** — `UMBRA_<SECTION>__<KEY>=value`
 2. **`umbra.toml`** — TOML config file
 3. **Built-in defaults** — sensible defaults for all options
 
 ## Environment Variable Format
 
-Nested keys use double-underscore (`__`) to separate levels:
+**Use double-underscore (`__`) as the delimiter** between the section name, field
+name, and any further nesting level:
 
 ```bash
-UMBRA_GENERAL_LOG__LEVEL=debug
-UMBRA_CLIENT_SOCKS_LISTEN=127.0.0.1:1090
-UMBRA_API_API_KEY=my-secret-key
+UMBRA_GENERAL__MODE=server
+UMBRA_GENERAL__LOG__LEVEL=debug          # nested key — works correctly
+UMBRA_CLIENT__SOCKS_LISTEN=0.0.0.0:1080
+UMBRA_CLIENT__RECONNECT_MAX_BACKOFF=120
+UMBRA_API__API_KEY=my-secret-key
+UMBRA_SERVER__MAX_SESSIONS=500
 ```
+
+Env var names are case-insensitive. Field name components use underscores within
+a single level (matching the TOML key names).
+
+> **Deprecated (single-underscore format):**
+> The older `UMBRA_GENERAL_MODE=...` single-underscore format is deprecated and
+> no longer supported. Broken nested keys like `UMBRA_GENERAL_LOG__LEVEL` were
+> never reliable. Migrate to the double-underscore format above; the old format
+> will be removed in a future release.
+
+### Transport-level overrides
+
+Transport env vars follow the same pattern under the `transport` section:
+
+```bash
+UMBRA_TRANSPORT__DNS__POLL_INTERVAL=500
+UMBRA_TRANSPORT__WHATSAPP__RATE_LIMIT=3/minute
+```
+
+> **Note:** Transport names containing hyphens (e.g. `raw-tcp`) cannot be
+> addressed via environment variables. Edit `umbra.toml` directly for those.
 
 ---
 
@@ -46,13 +71,13 @@ format = "console" # "console" (human) | "json" (structured)
 file   = ""        # Write logs to file (empty = stdout only)
 ```
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `mode` | `"client"` | Operating mode: `client`, `server`, or `bridge` |
-| `private_key` | `"keys/umbra.key"` | Path to the Ed25519 private key file |
-| `log.level` | `"info"` | Minimum log level: `trace`, `debug`, `info`, `warn`, `error` |
-| `log.format` | `"console"` | Log output format |
-| `log.file` | `null` | Optional log file path |
+| Key | Default | Type | Description |
+|-----|---------|------|-------------|
+| `mode` | `"client"` | `"client"\|"server"\|"bridge"` | Operating mode for this node |
+| `private_key` | `"keys/umbra.key"` | `string` | Path to the Ed25519 private key file |
+| `log.level` | `"info"` | `"trace"\|"debug"\|"info"\|"warn"\|"error"` | Minimum log level |
+| `log.format` | `"console"` | `"console"\|"json"` | Log output format |
+| `log.file` | `null` | `string\|null` | Optional log file path |
 
 ---
 
@@ -68,14 +93,14 @@ reconnect_max_backoff  = 60                  # Max reconnect delay in seconds
 reconnect_base_delay   = 1.0                 # Initial reconnect delay in seconds
 ```
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `server_public_key` | `""` | Path to server's public key (required) |
-| `socks_listen` | `"127.0.0.1:1080"` | SOCKS5 proxy bind address |
-| `http_listen` | `"127.0.0.1:8080"` | HTTP CONNECT proxy bind address (`null` to disable) |
-| `strategy` | `"failover"` | Multi-transport strategy: `failover`, `round-robin`, `lowest-latency` |
-| `reconnect_max_backoff` | `60` | Maximum retry delay (seconds) |
-| `reconnect_base_delay` | `1.0` | Base retry delay (seconds) |
+| Key | Default | Type / Range | Description |
+|-----|---------|-------------|-------------|
+| `server_public_key` | `""` | `string` | Base64-encoded Ed25519 public key of the server (required) |
+| `socks_listen` | `"127.0.0.1:1080"` | `host:port` | SOCKS5 proxy bind address |
+| `http_listen` | `"127.0.0.1:8080"` | `host:port\|null` | HTTP CONNECT proxy bind address (`null` to disable) |
+| `strategy` | `"failover"` | `"failover"\|"round-robin"\|"lowest-latency"` | Multi-transport selection strategy |
+| `reconnect_max_backoff` | `60` | `int 1–3600` | Maximum retry delay in seconds |
+| `reconnect_base_delay` | `1.0` | `float 0–60` | Initial retry delay in seconds (doubles on each failure) |
 
 ### Transport strategies
 
@@ -98,13 +123,13 @@ max_stream_bandwidth  = 0                               # Per-stream bandwidth c
 dns_resolver          = "https://1.1.1.1/dns-query"    # DoH resolver for server-side DNS lookups
 ```
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `listen` | `"0.0.0.0:9000"` | TCP listen address |
-| `allowed_keys_dir` | `"keys/allowed/"` | Directory of allowlisted client `.pub` files |
-| `max_sessions` | `100` | Maximum simultaneous sessions |
-| `max_stream_bandwidth` | `0` | Per-stream bandwidth cap in bytes/sec (`0` = no limit) |
-| `dns_resolver` | `"https://1.1.1.1/dns-query"` | DNS-over-HTTPS resolver URL for server-side lookups |
+| Key | Default | Type / Range | Description |
+|-----|---------|-------------|-------------|
+| `listen` | `"0.0.0.0:9000"` | `host:port` | Bind address for tunnel connections |
+| `allowed_keys_dir` | `"keys/allowed/"` | `string` | Directory of allowlisted client `.pub` key files |
+| `max_sessions` | `100` | `int 1–100 000` | Maximum simultaneous sessions |
+| `max_stream_bandwidth` | `0` | `int ≥0` | Per-stream bandwidth cap in bytes/sec (`0` = unlimited) |
+| `dns_resolver` | `"https://1.1.1.1/dns-query"` | `string` | DNS-over-HTTPS resolver URL for server-side lookups |
 
 ### Client allowlist
 
@@ -136,12 +161,12 @@ api_key      = ""                          # Empty = no auth (dev only)
 cors_origins = ["http://localhost:3000"]   # Allowed CORS origins
 ```
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `enabled` | `true` | Enable the management API |
-| `listen` | `"127.0.0.1:8081"` | API server bind address |
-| `api_key` | `""` | Bearer token required for API calls (set via `UMBRA_API_API_KEY`) |
-| `cors_origins` | `["http://localhost:3000"]` | Allowed CORS origins for the web dashboard |
+| Key | Default | Type | Description |
+|-----|---------|------|-------------|
+| `enabled` | `true` | `bool` | Enable the management API |
+| `listen` | `"127.0.0.1:8081"` | `host:port` | API server bind address |
+| `api_key` | `""` | `string` | Bearer token for API auth. Empty = no auth (dev only). Set via `UMBRA_API__API_KEY` |
+| `cors_origins` | `["http://localhost:3000"]` | `list[string]` | Allowed CORS origins for the web dashboard |
 
 > **Security note:** Always set `api_key` in production. Never expose the API port
 > to the public internet without authentication.

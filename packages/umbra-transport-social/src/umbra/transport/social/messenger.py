@@ -9,6 +9,7 @@ Status: Stub implementation — authentication and message delivery are
 
 from __future__ import annotations
 
+from umbra.common.config import MessengerConfig
 from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -33,6 +34,8 @@ class MessengerTransport(BaseTransport):
     TODO: Implement Messenger API client using aiohttp + playwright for
           initial cookie extraction. See docs/ARCHITECTURE.md §11.
     """
+
+    config_model = MessengerConfig
 
     def __init__(
         self,

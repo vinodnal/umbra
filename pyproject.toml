@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "umbra"
-version = "0.1.0"
+version = "0.2.0"
 description = "Modular tunneling system routing traffic through unconventional transports"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -61,6 +61,7 @@ dev = [
     "umbra-transport-raw",
     "umbra-transport-social",
     "umbra-transport-webrtc",
+    "git-cliff>=2.12.0",
 ]
 
 # ─── Ruff ──────────────────────────────────────────────────────
@@ -140,6 +141,7 @@ markers = [
     "integration: Tests that require network or Docker",
     "e2e: End-to-end tests (slow)",
     "social: Tests requiring real social media accounts",
+    "smoke: End-to-end smoke tests that require a live dev stack (umbra dev up)",
 ]
 
 # ─── Coverage ──────────────────────────────────────────────────
@@ -158,7 +160,7 @@ fail_under = 55
 # Run `uv run cz bump --help` for options.
 [tool.commitizen]
 name              = "cz_conventional_commits"
-version           = "0.1.0"
+version           = "0.2.0"
 version_scheme    = "semver"
 tag_format        = "v$version"
 update_changelog_on_bump = false   # git-cliff owns CHANGELOG.md

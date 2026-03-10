@@ -49,6 +49,7 @@ from typing import Any
 
 import anyio
 
+from umbra.common.config import TwitterConfig
 from umbra.common.errors import TransportDisconnectedError, TransportError
 from umbra.common.logging import get_logger
 from umbra.common.types import TransportId
@@ -68,6 +69,8 @@ class TwitterTransport(BaseTransport):
 
     See module docstring for full architecture and constraints.
     """
+
+    config_model = TwitterConfig
 
     def __init__(
         self,

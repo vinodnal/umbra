@@ -36,7 +36,10 @@ import anyio
 import anyio.abc
 
 from umbra.common.errors import MultiplexerError, ProtocolError
+from umbra.common.logging import get_logger
 from umbra.common.types import StreamId
+
+log = get_logger(__name__)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -152,6 +155,7 @@ class MuxStream:
         """Send data to the remote end of this stream."""
         if self._closed_local:
             raise MultiplexerError(f"Stream {self.stream_id} is half-closed (local)")
+        log.trace("mux.stream.send", stream_id=int(self.stream_id), data_len=len(data))
         frame = MuxFrame(
             version=_PROTO_VERSION,
             frame_type=FrameType.DATA,
@@ -164,8 +168,11 @@ class MuxStream:
     async def recv(self) -> bytes:
         """Receive data from the remote end. Empty bytes means EOF."""
         try:
-            return await self._recv_ch.receive()
+            data = await self._recv_ch.receive()
+            log.trace("mux.stream.recv", stream_id=int(self.stream_id), data_len=len(data))
+            return data
         except anyio.EndOfStream:
+            log.trace("mux.stream.eof", stream_id=int(self.stream_id))
             return b""
 
     async def close(self) -> None:
@@ -183,6 +190,7 @@ class MuxStream:
 
     async def _deliver(self, data: bytes) -> None:
         """Called by Multiplexer to push received data into the buffer."""
+        log.trace("mux.stream.deliver", stream_id=int(self.stream_id), data_len=len(data))
         with contextlib.suppress(anyio.ClosedResourceError, anyio.BrokenResourceError):
             # Local side already closed this stream; discard the incoming data.
             # This is a normal race condition: the remote hasn't processed our
@@ -217,7 +225,6 @@ class Multiplexer:
     """
 
     def __init__(self, transport: object, is_client: bool) -> None:
-
         self._transport: Transport = transport  # type: ignore[assignment]
         self._is_client = is_client
 
@@ -239,6 +246,7 @@ class Multiplexer:
         self._next_stream_id += 2  # keep parity (client=odd, server=even)
         stream = MuxStream(sid, self._send_frame)
         self._streams[int(sid)] = stream
+        log.debug("mux.stream_open", stream_id=int(sid), role="client")
 
         # Send SYN
         frame = MuxFrame(
@@ -256,6 +264,7 @@ class Multiplexer:
 
     async def ping(self) -> None:
         """Send a PING keepalive frame."""
+        log.trace("mux.ping_sent", seq=self._ping_seq)
         frame = MuxFrame(
             version=_PROTO_VERSION,
             frame_type=FrameType.PING,
@@ -269,6 +278,7 @@ class Multiplexer:
     async def close(self) -> None:
         """Send a GO_AWAY frame and close all streams."""
         self._closed = True
+        log.debug("mux.go_away_sent", active_streams=len(self._streams))
         frame = MuxFrame(
             version=_PROTO_VERSION,
             frame_type=FrameType.GO_AWAY,
@@ -284,13 +294,21 @@ class Multiplexer:
         exactly one decrypted frame (header + payload). We parse both header
         and data from the single chunk.
         """
+        log.debug("mux.run_started", role="client" if self._is_client else "server")
         while not self._closed:
             try:
                 raw = await self._transport.recv(max_bytes=65535)
-            except Exception:
+            except Exception as _exc:
+                log.debug("mux.run_transport_error", error=str(_exc))
                 break
 
+            log.trace("mux.recv_raw", raw_len=len(raw))
             if len(raw) < _MUX_HEADER_LEN:
+                log.debug(
+                    "mux.run_short_frame",
+                    got=len(raw),
+                    need=_MUX_HEADER_LEN,
+                )
                 break
 
             frame, data_len = MuxFrame.from_header(raw)
@@ -302,6 +320,8 @@ class Multiplexer:
 
         # Transport disconnected — unblock any tasks waiting on stream.recv()
         # or accept_stream() so they can exit cleanly.
+        n_streams = len(self._streams)
+        log.debug("mux.run_ended", open_streams_closed=n_streams)
         for stream in list(self._streams.values()):
             stream._remote_closed()
         self._streams.clear()
@@ -310,11 +330,14 @@ class Multiplexer:
 
     async def _handle_frame(self, frame: MuxFrame) -> None:
         if frame.frame_type == FrameType.GO_AWAY:
+            log.info("mux.go_away_received")
             self._closed = True
             return
 
         if frame.frame_type == FrameType.PING:
             if frame.has_flag(FrameFlag.SYN):
+                seq = int.from_bytes(frame.data, "big") if len(frame.data) >= 4 else 0
+                log.trace("mux.ping_received", seq=seq)
                 pong = MuxFrame(
                     version=_PROTO_VERSION,
                     frame_type=FrameType.PING,
@@ -323,12 +346,17 @@ class Multiplexer:
                     data=frame.data,
                 )
                 await self._send_frame(pong)
+                log.trace("mux.pong_sent", seq=seq)
+            else:
+                seq = int.from_bytes(frame.data, "big") if len(frame.data) >= 4 else 0
+                log.trace("mux.pong_received", seq=seq)
             return
 
         sid = frame.stream_id
 
         if frame.has_flag(FrameFlag.SYN) and sid not in self._streams:
             # New inbound stream
+            log.debug("mux.stream_accept", stream_id=sid, role="server")
             new_stream = MuxStream(StreamId(sid), self._send_frame)
             self._streams[sid] = new_stream
             await self._accept_ch_send.send(new_stream)
@@ -336,19 +364,30 @@ class Multiplexer:
 
         stream = self._streams.get(sid)
         if stream is None:
+            log.debug("mux.unknown_stream_id", stream_id=sid, frame_type=frame.frame_type.name)
             return  # Unknown stream — ignore (already closed)
 
         if frame.has_flag(FrameFlag.RST):
+            log.debug("mux.stream_rst", stream_id=sid)
             stream._remote_closed()
             del self._streams[sid]
             return
 
         if frame.data:
+            log.trace("mux.data_frame", stream_id=sid, data_len=len(frame.data))
             await stream._deliver(frame.data)
 
         if frame.has_flag(FrameFlag.FIN):
+            log.debug("mux.stream_fin", stream_id=sid)
             stream._remote_closed()
 
     async def _send_frame(self, frame: MuxFrame) -> None:
+        log.trace(
+            "mux.frame_sent",
+            frame_type=frame.frame_type.name,
+            stream_id=frame.stream_id,
+            flags=frame.flags,
+            data_len=len(frame.data),
+        )
         async with self._send_lock:
             await self._transport.send(frame.to_bytes())
