@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 from pathlib import Path
 import platform
 import queue
+import re
 import shutil
 import signal
 import subprocess
@@ -16,6 +18,7 @@ import time
 from typing import Annotated, Any
 
 from rich.console import Console
+from rich.markup import escape as _markup_escape
 from rich.table import Table
 import typer
 
@@ -777,6 +780,34 @@ _LOG_COLORS: dict[str, str] = {
     "web": "magenta",
 }
 
+# Maps dev component names to their TOML config files (relative to workspace root).
+_DEV_COMPONENT_CONFIGS: dict[str, str] = {
+    "server": "config/dev-server.toml",
+    "client": "config/dev-client.toml",
+}
+
+# Colour map for structured log levels.
+_LEVEL_COLORS: dict[str, str] = {
+    "trace": "dim",
+    "debug": "dim",
+    "info": "cyan",
+    "warning": "yellow",
+    "warn": "yellow",
+    "error": "red",
+    "critical": "bold red",
+}
+
+# Matches the level token printed by structlog's ConsoleRenderer: e.g. [info     ]
+_LOG_LEVEL_RE = re.compile(r"\[(trace|debug|info|warning|warn|error|critical)\s*\]", re.IGNORECASE)
+
+# ANSI escape sequences that may appear in raw log file content.
+_LOG_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[mGKHFACBDJsurSTLMlhp]")
+
+
+def _sanitize_line(line: str) -> str:
+    """Strip ANSI escape sequences and escape Rich markup from a log line."""
+    return _markup_escape(_LOG_ANSI_RE.sub("", line))
+
 
 def _tail_file_into_queue(
     name: str,
@@ -788,15 +819,12 @@ def _tail_file_into_queue(
     """Read the last *lines* of *log_file*, then stream new lines into *q*.
 
     Each item pushed is ``(component_name, line_text)``.
-    Pushes ``None`` when done (only if ``stop`` is set before new data arrives).
     """
     try:
         with open(log_file, encoding="utf-8", errors="replace") as f:
-            # Emit the last `lines` lines as historical context
             content = f.read().splitlines()
             for line in content[-lines:]:
                 q.put((name, line))
-            # Follow new lines until stop is requested
             while not stop.is_set():
                 line = f.readline()
                 if line:
@@ -807,6 +835,132 @@ def _tail_file_into_queue(
         pass
 
 
+def _print_log_line(
+    name: str,
+    raw_line: str,
+    prefix_color: str,
+    no_prefix: bool,
+    use_color: bool,
+    label_width: int = 8,
+) -> None:
+    """Render one log line to the terminal with optional component prefix and level colour."""
+    clean = _sanitize_line(raw_line)
+    if use_color:
+        m = _LOG_LEVEL_RE.search(clean)
+        line_color = _LEVEL_COLORS.get(m.group(1).lower(), "") if m else ""
+        prefix = "" if no_prefix else f"[{prefix_color}]{name:<{label_width}}[/{prefix_color}] │ "
+        if line_color:
+            console.print(f"{prefix}[{line_color}]{clean}[/{line_color}]")
+        else:
+            console.print(f"{prefix}{clean}")
+    else:
+        # Non-TTY: emit plain bytes so pipes/files stay clean.
+        prefix = "" if no_prefix else f"{name:<{label_width}} │ "
+        sys.stdout.write(f"{prefix}{clean}\n")
+        sys.stdout.flush()
+
+
+def _resolve_log_file_for_component(root: Path, name: str) -> Path | None:
+    """Return the best log file path for a dev component.
+
+    Priority:
+    1. ``general.log.file`` in the component's TOML config (config-driven, clean).
+    2. ``.umbra-dev-logs/<name>.log`` fallback (subprocess capture or web).
+    """
+    cfg_rel = _DEV_COMPONENT_CONFIGS.get(name)
+    if cfg_rel:
+        cfg_path = root / cfg_rel
+        if cfg_path.exists():
+            with contextlib.suppress(Exception):
+                from umbra.common.config import UmbraConfig
+
+                cfg = UmbraConfig.from_toml(cfg_path)
+                if cfg.general.log.file:
+                    candidate = Path(cfg.general.log.file)
+                    if not candidate.is_absolute():
+                        candidate = root / candidate
+                    return candidate
+    # Fallback: .umbra-dev-logs/<name>.log (always used for web)
+    fallback = root / _DEV_LOG_DIR / f"{name}.log"
+    return fallback if fallback.exists() else None
+
+
+def _follow_log_files(
+    targets: list[tuple[str, Path]],
+    lines: int = 50,
+    follow: bool = True,
+    no_prefix: bool = False,
+) -> None:
+    """Display and optionally follow one or more log files, merged into one stream.
+
+    This is the shared engine used by both ``umbra dev logs`` and ``umbra logs``.
+    Output is coloured only when the terminal is an interactive TTY; redirected
+    output is always plain text.
+    """
+    use_color = console.is_terminal
+
+    # Simple case: single file, no follow — read and exit.
+    if not follow and len(targets) == 1:
+        name, lf = targets[0]
+        try:
+            content = lf.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError as exc:
+            err_console.print(f"Cannot read {lf}: {exc}")
+            return
+        color = _LOG_COLORS.get(name, "white")
+        for line in content[-lines:]:
+            _print_log_line(name, line, color, no_prefix, use_color)
+        return
+
+    # Multi-file or follow: merge streams via queue + daemon threads.
+    log_q: queue.Queue[tuple[str, str] | None] = queue.Queue()
+    stop_event = threading.Event()
+
+    threads: list[threading.Thread] = []
+    for name, lf in targets:
+        t = threading.Thread(
+            target=_tail_file_into_queue,
+            args=(name, lf, log_q, lines, stop_event),
+            daemon=True,
+        )
+        t.start()
+        threads.append(t)
+
+    label_width = max(len(n) for n, _ in targets)
+    if follow:
+        sources = ", ".join(n for n, _ in targets)
+        console.print(f"[dim]--- following: {sources}  │  Ctrl+C to stop ---[/dim]")
+
+    try:
+        while True:
+            try:
+                item = log_q.get(timeout=0.3)
+            except queue.Empty:
+                if not follow:
+                    # Drain any remaining buffered lines and exit.
+                    while not log_q.empty():
+                        remaining = log_q.get_nowait()
+                        if remaining is None:
+                            break
+                        rname, rline = remaining
+                        rcolor = _LOG_COLORS.get(rname, "white")
+                        _print_log_line(rname, rline, rcolor, no_prefix, use_color, label_width)
+                    break
+                continue
+            if item is None:
+                break
+            name, line = item
+            color = _LOG_COLORS.get(name, "white")
+            _print_log_line(name, line, color, no_prefix, use_color, label_width)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop_event.set()
+        # Give threads a short window to finish cleanly before the process exits.
+        for t in threads:
+            t.join(timeout=0.5)
+
+
 @dev_app.command("logs")
 def dev_logs(
     component: Annotated[
@@ -814,10 +968,10 @@ def dev_logs(
         typer.Argument(
             help=(
                 "Component(s) to tail: server|client|web|all, "
-                "or comma-separated list. Defaults to all running components."
+                "or comma-separated list. Defaults to server."
             )
         ),
-    ] = "all",
+    ] = "server",
     follow: Annotated[
         bool, typer.Option("--follow", "-f", help="Follow (tail -f) the log.")
     ] = True,
@@ -830,106 +984,56 @@ def dev_logs(
 ) -> None:
     """Tail logs from one or more dev components, merged into a single stream.
 
+    Log file paths are read from each component's TOML config (general.log.file).
+    Falls back to .umbra-dev-logs/<component>.log for web or unconfigured components.
+
+    This command is an alias for 'umbra logs' targeting the dev stack configs.
+
     Examples::
 
-      umbra dev logs            # follow all running components
-      umbra dev logs server     # follow server only
-      umbra dev logs server,web # follow server + web
-      umbra dev logs -n 100     # show last 100 lines per component then follow
+      umbra dev logs            # follow server log (default)
+      umbra dev logs client     # follow client log
+      umbra dev logs all        # follow server + client + web merged
+      umbra dev logs server,web # follow specific components
+      umbra dev logs -n 100     # show last 100 historical lines then follow
       umbra dev logs --no-follow server  # dump and exit
     """
     root = _find_root()
 
-    # Resolve target list
+    # Resolve component list.
     if component == "all":
-        targets = list(_COMPONENTS.keys())
+        target_names = list(_COMPONENTS.keys())
     else:
-        targets = [c.strip() for c in component.split(",")]
-        for name in targets:
+        target_names = [c.strip() for c in component.split(",")]
+        for name in target_names:
             if name not in _COMPONENTS:
                 err_console.print(
                     f"Unknown component: {name!r}. Choose from: {', '.join(_COMPONENTS)}"
                 )
                 raise typer.Exit(1)
 
-    # Filter to only components that have a log file
-    valid: list[str] = []
-    for name in targets:
-        lf = root / _DEV_LOG_DIR / f"{name}.log"
-        if lf.exists():
-            valid.append(name)
+    # Resolve log file for each component.
+    targets: list[tuple[str, Path]] = []
+    for name in target_names:
+        lf = _resolve_log_file_for_component(root, name)
+        if lf and lf.exists():
+            targets.append((name, lf))
         else:
-            console.print(
-                f"[dim]{name}: no log file yet — skipping (start with 'umbra dev up')[/dim]"
+            hint = (
+                "configure general.log.file in the component config and run 'umbra dev up'"
+                if name in _DEV_COMPONENT_CONFIGS
+                else "run 'umbra dev up' first"
             )
+            console.print(f"[dim]{name}: no log file found — skipping ({hint})[/dim]")
 
-    if not valid:
-        err_console.print("No log files found. Start the stack with 'umbra dev up'.")
+    if not targets:
+        err_console.print(
+            "No log files found. Run 'umbra dev up' to start the stack, "
+            "or set general.log.file in your dev config."
+        )
         raise typer.Exit(1)
 
-    # ── single-component, no-follow: simple dump ──────────────────────────────
-    if not follow and len(valid) == 1:
-        name = valid[0]
-        content = (
-            (root / _DEV_LOG_DIR / f"{name}.log")
-            .read_text(encoding="utf-8", errors="replace")
-            .splitlines()
-        )
-        color = _LOG_COLORS.get(name, "white")
-        for line in content[-lines:]:
-            if no_prefix:
-                console.print(line)
-            else:
-                console.print(f"[{color}]{name:8s}[/{color}] │ {line}")
-        return
-
-    # ── multi-component or follow mode: merge streams via queue ──────────────
-    log_q: queue.Queue[tuple[str, str] | None] = queue.Queue()
-    stop_event = threading.Event()
-
-    threads: list[threading.Thread] = []
-    for name in valid:
-        lf = root / _DEV_LOG_DIR / f"{name}.log"
-        t = threading.Thread(
-            target=_tail_file_into_queue,
-            args=(name, lf, log_q, lines, stop_event),
-            daemon=True,
-        )
-        t.start()
-        threads.append(t)
-
-    label_width = max(len(n) for n in valid)
-    following_msg = ", ".join(valid)
-    if follow:
-        console.print(f"[dim]--- following: {following_msg}  │  Ctrl+C to stop ---[/dim]")
-
-    try:
-        while True:
-            try:
-                item = log_q.get(timeout=0.3)
-            except queue.Empty:
-                if not follow:
-                    # No more data expected — drain remaining items and exit
-                    while not log_q.empty():
-                        item = log_q.get_nowait()
-                        if item is None:
-                            break
-                        name, line = item
-                        color = _LOG_COLORS.get(name, "white")
-                        prefix = "" if no_prefix else f"[{color}]{name:<{label_width}}[/{color}] │ "
-                        console.print(f"{prefix}{line}")
-                    break
-                continue
-            if item is None:
-                break
-            name, line = item
-            color = _LOG_COLORS.get(name, "white")
-            prefix = "" if no_prefix else f"[{color}]{name:<{label_width}}[/{color}] │ "
-            console.print(f"{prefix}{line}")
-    except KeyboardInterrupt:
-        pass
-    finally:
-        stop_event.set()
+    _follow_log_files(targets, lines=lines, follow=follow, no_prefix=no_prefix)
 
 
 # ── test ──────────────────────────────────────────────────────────────────────

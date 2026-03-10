@@ -170,6 +170,7 @@ class ServerDaemon:
         configure_logging(
             level=self._config.general.log.level.value,
             fmt=self._config.general.log.format,
+            file=self._config.general.log.file,
         )
         log.info(
             "server.starting",

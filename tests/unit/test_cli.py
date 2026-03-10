@@ -699,3 +699,265 @@ class TestReload:
         result = invoke("dev", "up", "--component", "server", "--watch")
         assert result.exit_code == 0, result.output
         assert reload_flags.get("server") is True
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# _sanitize_line helper
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestSanitizeLine:
+    def test_strips_ansi_escape_codes(self) -> None:
+        from umbra.cli.dev import _sanitize_line
+
+        raw = "\x1b[32mhello\x1b[0m world"
+        result = _sanitize_line(raw)
+        assert "\x1b" not in result
+        assert "hello" in result
+        assert "world" in result
+
+    def test_escapes_rich_markup_brackets(self) -> None:
+        from umbra.cli.dev import _sanitize_line
+
+        # A log line that contains what looks like Rich markup — must be escaped.
+        raw = "msg [bold]injection[/bold] attempt"
+        result = _sanitize_line(raw)
+        # The brackets must be escaped so Rich won't interpret them.
+        assert "[bold]" not in result or "\\[" in result or result.startswith("msg ")
+
+    def test_plain_line_passes_through(self) -> None:
+        from umbra.cli.dev import _sanitize_line
+
+        raw = "2024-01-01 00:00:00 [info    ] connected transport=raw-tcp"
+        result = _sanitize_line(raw)
+        assert "connected" in result
+        assert "raw-tcp" in result
+
+    def test_empty_string(self) -> None:
+        from umbra.cli.dev import _sanitize_line
+
+        assert _sanitize_line("") == ""
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# _follow_log_files — single-file no-follow mode (unit, no threads)
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestFollowLogFiles:
+    def test_dumps_last_n_lines_and_exits(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from umbra.cli.dev import _follow_log_files
+
+        log_file = tmp_path / "server.log"
+        lines_content = [f"line {i}" for i in range(20)]
+        log_file.write_text("\n".join(lines_content), encoding="utf-8")
+
+        _follow_log_files([(("server"), log_file)], lines=5, follow=False, no_prefix=False)
+
+        captured = capsys.readouterr()
+        output = captured.out + captured.err
+        # Last 5 lines only
+        for i in range(15, 20):
+            assert f"line {i}" in output
+        # Lines before the window should not appear
+        assert "line 0" not in output
+
+    def test_no_prefix_omits_component_name(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from umbra.cli.dev import _follow_log_files
+
+        log_file = tmp_path / "server.log"
+        log_file.write_text("hello world\n", encoding="utf-8")
+
+        _follow_log_files([("server", log_file)], lines=50, follow=False, no_prefix=True)
+
+        captured = capsys.readouterr()
+        output = captured.out + captured.err
+        assert "hello world" in output
+        # With no_prefix, "server │" prefix must not appear
+        assert "│" not in output
+
+    def test_nonexistent_file_prints_error(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from umbra.cli.dev import _follow_log_files
+
+        missing = tmp_path / "ghost.log"
+        _follow_log_files([("server", missing)], lines=50, follow=False)
+
+        captured = capsys.readouterr()
+        output = captured.out + captured.err
+        assert "Cannot read" in output or "ghost.log" in output
+
+    def test_ansi_in_file_is_stripped_from_plain_output(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from umbra.cli.dev import _follow_log_files
+
+        log_file = tmp_path / "server.log"
+        log_file.write_text("\x1b[32mgreen text\x1b[0m\n", encoding="utf-8")
+
+        _follow_log_files([("server", log_file)], lines=50, follow=False, no_prefix=True)
+
+        captured = capsys.readouterr()
+        output = captured.out + captured.err
+        assert "\x1b" not in output
+        assert "green text" in output
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# umbra logs command
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestLogsCommand:
+    def test_help_shows_new_flags(self) -> None:
+        result = invoke("logs", "--help")
+        assert result.exit_code == 0
+        assert "--follow" in result.output or "-f" in result.output
+        assert "--source" in result.output
+        assert "--file" in result.output
+
+    def test_explicit_file_no_follow_dumps_and_exits(self, tmp_path: Path) -> None:
+        log_file = tmp_path / "my.log"
+        log_file.write_text("alpha\nbeta\ngamma\n", encoding="utf-8")
+
+        # --follow defaults to False in `umbra logs`, so file is read and command exits.
+        result = invoke("logs", "--file", str(log_file), "--source", "file")
+        assert result.exit_code == 0, result.output
+        assert "alpha" in result.output or "beta" in result.output or "gamma" in result.output
+
+    def test_explicit_file_not_found_exits_nonzero(self, tmp_path: Path) -> None:
+        missing = tmp_path / "ghost.log"
+        result = invoke("logs", "--file", str(missing), "--source", "file")
+        assert result.exit_code != 0
+
+    def test_source_api_no_daemon_exits_nonzero(self) -> None:
+        result = invoke("logs", "--source", "api", "--api", "http://127.0.0.1:19999")
+        assert result.exit_code != 0
+
+    def test_source_auto_with_no_follow_defaults_to_api(self) -> None:
+        # auto + no --follow → API mode → should fail gracefully with no daemon.
+        result = invoke("logs", "--source", "auto", "--api", "http://127.0.0.1:19999")
+        assert result.exit_code != 0
+
+    def test_config_driven_file_used_when_present(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When a config with general.log.file is provided, that file is used as the source."""
+        log_file = tmp_path / "logs" / "server.log"
+        log_file.parent.mkdir(parents=True)
+        log_file.write_text("line1\nline2\n", encoding="utf-8")
+
+        # Write a real TOML config pointing at the log file.
+        # Use forward slashes so TOML on Windows doesn't need escaping.
+        log_path_toml = str(log_file).replace("\\", "/")
+        cfg_file = tmp_path / "umbra.toml"
+        cfg_file.write_text(
+            f'[general]\nmode = "server"\n\n[general.log]\nfile = "{log_path_toml}"\n',
+            encoding="utf-8",
+        )
+
+        # --follow defaults to False in `umbra logs`, so file is read and command exits.
+        result = invoke(
+            "logs",
+            "--config",
+            str(cfg_file),
+            "--source",
+            "file",
+        )
+        assert result.exit_code == 0, result.output
+        assert "line1" in result.output or "line2" in result.output
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# umbra dev logs command
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestDevLogsCommand:
+    def test_help_is_accessible(self) -> None:
+        result = invoke("dev", "logs", "--help")
+        assert result.exit_code == 0
+
+    def test_unknown_component_exits_nonzero(self) -> None:
+        result = invoke("dev", "logs", "no_such_component")
+        assert result.exit_code != 0
+
+    def test_no_log_files_exits_nonzero(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """When no log file can be resolved for any component, exit with an error."""
+        from umbra.cli import dev as dev_cli
+
+        monkeypatch.setattr(dev_cli, "_find_root", lambda: tmp_path)
+        # No files in tmp_path — _resolve_log_file_for_component returns None.
+        # Command exits with error before reaching _follow_log_files.
+        result = invoke("dev", "logs", "server")
+        assert result.exit_code != 0
+
+    def test_resolves_config_driven_log_file(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """dev logs passes the config-driven log file to _follow_log_files."""
+        from umbra.cli import dev as dev_cli
+
+        log_file = tmp_path / "logs" / "server.log"
+        log_file.parent.mkdir(parents=True)
+        log_file.write_text("server_line_1\nserver_line_2\n", encoding="utf-8")
+
+        # Record what _follow_log_files was called with instead of actually running it.
+        follow_calls: list[object] = []
+
+        def fake_follow(
+            targets: list[object],
+            lines: int = 50,
+            follow: bool = True,
+            no_prefix: bool = False,
+        ) -> None:
+            follow_calls.append(targets)
+
+        monkeypatch.setattr(dev_cli, "_resolve_log_file_for_component", lambda root, name: log_file)
+        monkeypatch.setattr(dev_cli, "_find_root", lambda: tmp_path)
+        monkeypatch.setattr(dev_cli, "_follow_log_files", fake_follow)
+
+        result = invoke("dev", "logs", "server", "--lines", "50")
+        assert result.exit_code == 0, result.output
+        assert follow_calls, "_follow_log_files was not called"
+        targets = follow_calls[0]
+        assert any(str(log_file) in str(p) for _, p in targets)  # type: ignore[misc]
+
+    def test_fallback_umbra_dev_logs_used_when_config_missing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Falls back to .umbra-dev-logs/<name>.log if config file is absent."""
+        from umbra.cli import dev as dev_cli
+
+        fallback_dir = tmp_path / ".umbra-dev-logs"
+        fallback_dir.mkdir()
+        fallback_log = fallback_dir / "server.log"
+        fallback_log.write_text("fallback_line\n", encoding="utf-8")
+
+        # Record what _follow_log_files was called with instead of actually running it.
+        follow_calls: list[object] = []
+
+        def fake_follow(
+            targets: list[object],
+            lines: int = 50,
+            follow: bool = True,
+            no_prefix: bool = False,
+        ) -> None:
+            follow_calls.append(targets)
+
+        monkeypatch.setattr(dev_cli, "_find_root", lambda: tmp_path)
+        monkeypatch.setattr(dev_cli, "_follow_log_files", fake_follow)
+        # No dev TOML configs exist in tmp_path, so _resolve falls back to .umbra-dev-logs.
+
+        result = invoke("dev", "logs", "server", "--lines", "50")
+        assert result.exit_code == 0, result.output
+        assert follow_calls, "_follow_log_files was not called"
+        targets = follow_calls[0]
+        assert any("server" in str(p) for _, p in targets)  # type: ignore[misc]

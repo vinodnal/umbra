@@ -19,10 +19,40 @@ from __future__ import annotations
 
 import contextlib
 import logging
+from pathlib import Path
+import re
 import sys
 from typing import Any, Protocol, cast
 
 import structlog
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[mGKHFACBDJsurSTLMlhp]")
+
+
+class _TeeStream:
+    """Write structlog output to stderr and simultaneously to a log file.
+
+    ANSI escape codes are stripped before writing to the file so the log
+    file remains clean and machine-readable regardless of the terminal
+    colour setting in use.
+    """
+
+    def __init__(self, file_path: str) -> None:
+        Path(file_path).parent.mkdir(parents=True, exist_ok=True)
+        self._file = open(file_path, "a", encoding="utf-8", errors="replace")  # noqa: SIM115
+
+    def write(self, s: str) -> int:
+        sys.stderr.write(s)
+        self._file.write(_ANSI_RE.sub("", s))
+        return len(s)
+
+    def flush(self) -> None:
+        sys.stderr.flush()
+        with contextlib.suppress(OSError):
+            self._file.flush()
+
+    def isatty(self) -> bool:
+        return False
 
 
 def _register_trace_level() -> None:
@@ -113,12 +143,19 @@ class UmbraLogger(Protocol):
     def new(self, **kw: Any) -> UmbraLogger: ...
 
 
-def configure_logging(level: str = "info", fmt: str = "console") -> None:
+def configure_logging(
+    level: str = "info",
+    fmt: str = "console",
+    file: str | None = None,
+) -> None:
     """Configure structlog and stdlib logging. Call once at startup.
 
     Args:
         level: Logging level (trace/debug/info/warn/error).
         fmt: Output format — "console" for human-readable, "json" for machine-readable.
+        file: Optional path to a log file.  When set, all structured log output is
+              written to both stderr *and* this file (ANSI codes stripped for the
+              file so it is always clean plain text).
     """
     # On Windows the default console codec (cp1252) cannot encode the box-drawing
     # characters emitted by structlog's ConsoleRenderer.  Reconfigure stdout/stderr
@@ -142,22 +179,26 @@ def configure_logging(level: str = "info", fmt: str = "console") -> None:
         renderer: Any = structlog.processors.JSONRenderer()
     else:
         renderer = structlog.dev.ConsoleRenderer(
+            # Detect colors from the real stderr TTY even when a file tee is active.
             colors=sys.stderr.isatty(),
             exception_formatter=structlog.dev.plain_traceback,
         )
+
+    # When a log file is configured, tee output to both stderr and the file.
+    log_stream: Any = _TeeStream(file) if file else sys.stderr
 
     structlog.configure(
         processors=[*shared_processors, renderer],
         wrapper_class=structlog.make_filtering_bound_logger(log_level),
         context_class=dict,
-        logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
+        logger_factory=structlog.PrintLoggerFactory(file=log_stream),
         cache_logger_on_first_use=True,
     )
 
     # Also configure stdlib logging so third-party libs go through structlog
     logging.basicConfig(
         format="%(message)s",
-        stream=sys.stderr,
+        stream=log_stream,
         level=log_level,
     )
     logging.getLogger("asyncio").setLevel(logging.WARNING)

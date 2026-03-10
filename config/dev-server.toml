@@ -23,8 +23,10 @@ private_key = "keys/server.key"
 level  = "debug"
 # Output format: console (human-readable) | json (structured, for log shippers)
 format = "console"
-# Uncomment to additionally write logs to a file:
-# file = "logs/server.log"
+# Logs are written to both stderr and this file (ANSI codes stripped in the file).
+# Follow with:  umbra logs --follow                     (server)
+#               umbra logs --follow --config config/dev-server.toml
+file   = "logs/server.log"
 
 # ──────────────────────────────────────────────────────────────────────────────
 [server]
@@ -234,6 +236,10 @@ stun_servers   = ["stun:stun.l.google.com:19302"]
 # Optional TURN server list for relay-only ICE (needed behind symmetric NATs).
 # Format: [{"urls": "turn:turn.example.com:3478", "username": "u", "credential": "p"}]
 turn_servers   = []
+channel_name = "umbra"
+connect_timeout = 30.0
+signaling_timeout = 60.0
+ice_transport_policy = "all"
 
 [client]
 server_public_key = ""

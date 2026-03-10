@@ -218,6 +218,7 @@
 | 8.9 | Rich output formatting (tables, colors) | ✅ | Rich panels, tables, status indicators |
 | 8.10 | Unit tests for CLI commands | ✅ | test_cli.py: config/keys/transports/status |
 | 8.11 | `umbra dev` subcommand group | ✅ | setup/up/down/ps/logs/test/lint/typecheck/build/doctor + default Python watcher auto-restart for server/client |
+| 8.12 | Unified logging: `_TeeStream` file sink + `umbra logs` redesign | ✅ | `configure_logging(file=)` writes to file+stderr; `umbra logs` supports `--source file\|api\|auto`, `--follow`, `--file`; `umbra dev logs` uses `general.log.file` from TOML with `.umbra-dev-logs` fallback; TTY-aware, ANSI-sanitized, injection-safe output |
 
 ---
 

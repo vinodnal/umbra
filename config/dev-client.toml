@@ -24,11 +24,12 @@ private_key = "keys/client.key"
 level  = "debug"
 # Output format: console (human-readable) | json (structured, for log shippers)
 format = "console"
-# Uncomment to additionally write logs to a file:
-# file = "logs/client.log"
+# Logs are written to both stderr and this file (ANSI codes stripped in the file).
+# Follow with:  umbra logs --follow --role client
+#               umbra logs --follow --config config/dev-client.toml
+file   = "logs/client.log"
 
 # ──────────────────────────────────────────────────────────────────────────────
-file = ""
 [client]
 # Base64-encoded server public key used for Noise IK mutual authentication.
 # Filled in automatically by:  uv run umbra dev setup

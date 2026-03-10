@@ -10,7 +10,7 @@ from rich.console import Console
 from rich.table import Table
 import typer
 
-from umbra.cli.dev import dev_app
+from umbra.cli.dev import _follow_log_files, dev_app
 
 app = typer.Typer(
     name="umbra",
@@ -1024,36 +1024,155 @@ def version() -> None:
 
 @app.command()
 def logs(
-    api_url: str = typer.Option(
-        _DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."
+    config: str = typer.Option(
+        "umbra.toml",
+        "--config",
+        "-c",
+        help=(
+            "Config file to read the log file path from. "
+            "Defaults to umbra.toml. "
+            "For the dev stack use config/dev-server.toml or config/dev-client.toml."
+        ),
     ),
     role: str = typer.Option(
-        "", "--role", "-r", help="Daemon role: 'server' (default :8081) or 'client' (:8082)."
+        "server",
+        "--role",
+        "-r",
+        help="Daemon role: 'server' (default → :8081) or 'client' (→ :8082). Affects API URL.",
     ),
-    lines: int = typer.Option(50, "--lines", "-n", help="Number of recent log lines."),
-    level: str = typer.Option("info", "--level", "-l", help="Minimum log level."),
+    file_path: str = typer.Option(
+        "",
+        "--file",
+        help="Explicit log file path. Overrides general.log.file in the config.",
+    ),
+    follow: bool = typer.Option(
+        False,
+        "--follow",
+        "-f",
+        help="Follow log output continuously (Ctrl+C to stop).",
+    ),
+    lines: int = typer.Option(50, "--lines", "-n", help="Historical lines to show."),
+    source: str = typer.Option(
+        "auto",
+        "--source",
+        help=(
+            "Log source: auto | file | api. "
+            "'auto' uses the log file when --follow is set, the API otherwise."
+        ),
+    ),
+    api_url: str = typer.Option(
+        "",
+        "--api",
+        help="API URL override (source=api only). Defaults to the role-based address.",
+    ),
+    level: str = typer.Option(
+        "info",
+        "--level",
+        "-l",
+        help="Minimum log level filter (source=api only).",
+    ),
 ) -> None:
-    """Show recent logs from the running Umbra daemon."""
+    """Show or follow logs from a running Umbra daemon.
+
+    By default a snapshot of recent log entries is fetched from the
+    daemon's REST API.  Pass ``--follow`` to tail the configured log file
+    continuously instead.  The log file path is read from
+    ``general.log.file`` in the config; use ``--file PATH`` to override.
+
+    The log source can be forced with ``--source api | file | auto``.
+
+    Examples::
+
+      umbra logs                                   # API snapshot, server role
+      umbra logs --role client                     # client API snapshot
+      umbra logs --follow                          # follow server log file
+      umbra logs --follow --role client            # follow client log file
+      umbra logs --follow --config config/dev-server.toml
+      umbra logs --file logs/custom.log --follow   # explicit file path
+    """
+    from pathlib import Path as _Path
+
+    eff_source = source.lower()
+    if eff_source == "auto":
+        eff_source = "file" if (follow or file_path) else "api"
+
+    # ── File source (follow or explicit path) ─────────────────────────────────
+    if eff_source == "file":
+        resolved: str | None = file_path or None
+
+        if not resolved:
+            cfg_path = config
+            # Fall back to a role-specific dev config when umbra.toml is absent.
+            if not _Path(cfg_path).exists() and role in ("server", "client"):
+                dev_cfg = f"config/dev-{role}.toml"
+                if _Path(dev_cfg).exists():
+                    cfg_path = dev_cfg
+                    console.print(f"[dim]Config {config!r} not found — using {cfg_path!r}[/dim]")
+
+            try:
+                from umbra.common.config import UmbraConfig
+
+                cfg = UmbraConfig.from_toml(cfg_path)
+                resolved = cfg.general.log.file
+            except Exception as exc:
+                err_console.print(f"Cannot load config {cfg_path!r}: {exc}")
+                raise typer.Exit(1)  # noqa: B904
+
+        if not resolved:
+            err_console.print(
+                "No log file configured.\n"
+                'Set [bold]file = "logs/daemon.log"[/bold] under [general.log] '
+                "in your config and restart the daemon."
+            )
+            raise typer.Exit(1)
+
+        log_file = _Path(resolved)
+        if not log_file.is_absolute():
+            log_file = _Path.cwd() / log_file
+
+        if not log_file.exists():
+            err_console.print(
+                f"Log file not found: {log_file}\n"
+                "The daemon may not be running yet, or it hasn't produced any output."
+            )
+            raise typer.Exit(1)
+
+        label = role if role else "daemon"
+        console.print(f"[dim]source: {log_file}[/dim]")
+        _follow_log_files([(label, log_file)], lines=lines, follow=follow)
+        return
+
+    # ── API source (snapshot) ─────────────────────────────────────────────────
     import httpx
 
-    url = _resolve_api_url(api_url, role)
+    eff_api_url = api_url or (_DEFAULT_CLIENT_API if role == "client" else _DEFAULT_SERVER_API)
     try:
-        r = httpx.get(f"{url}/api/v1/logs", params={"n": lines, "level": level}, timeout=5)
+        r = httpx.get(
+            f"{eff_api_url}/api/v1/logs",
+            params={"n": lines, "level": level},
+            timeout=5,
+        )
         if r.status_code == 200:
             data = r.json()
             for entry in data.get("logs", []):
                 ts = entry.get("timestamp", "")
                 lvl = entry.get("level", "info").upper()
                 msg = entry.get("message", "")
-                color = {"DEBUG": "dim", "INFO": "blue", "WARNING": "yellow", "ERROR": "red"}.get(
-                    lvl, "white"
-                )
+                color = {
+                    "DEBUG": "dim",
+                    "INFO": "blue",
+                    "WARNING": "yellow",
+                    "ERROR": "red",
+                }.get(lvl, "white")
                 console.print(f"[dim]{ts}[/dim] [{color}]{lvl:7s}[/{color}] {msg}")
         else:
             err_console.print(f"API error: {r.status_code} {r.text}")
             raise typer.Exit(1)
     except httpx.ConnectError:
-        err_console.print(f"Cannot connect to API at {url}. Is Umbra running?")
+        err_console.print(
+            f"Cannot connect to API at {eff_api_url}.\n"
+            "Is Umbra running?  For file-based logs use: [cyan]umbra logs --follow[/cyan]"
+        )
         raise typer.Exit(1)  # noqa: B904
 
 
