@@ -42,7 +42,7 @@ _COMPONENTS = {
     },
     "client": {
         "cmd": ["uv", "run", "--no-sync", "umbra", "start", "--config", "config/dev-client.toml"],
-        "desc": "Tunnel client  (SOCKS5 :1080 / HTTP :8080 / API :8082)",
+        "desc": "Tunnel client  (SOCKS5 :1080 / HTTP :8080 / API :8082 / metrics :9101)",
         "port": 1080,
         "api_port": 8082,
         "supports_reload": True,
@@ -308,8 +308,28 @@ def dev_setup(
         else:
             console.print("[dim]dev-client.toml  server_public_key already current[/dim]")
 
-    # ── Twitter/X credentials ─────────────────────────────────────────────────
+    # ── State directories ─────────────────────────────────────────────────────
+    # Create all session-state directories up front so transport daemons don't
+    # crash on first start because the directory doesn't exist yet.
+    _STATE_DIRS = [
+        "state/twitter-server",
+        "state/twitter-client",
+        "state/whatsapp-server",
+        "state/whatsapp-client",
+        "state/messenger-server",
+        "state/messenger-client",
+        "state/instagram-server",
+        "state/instagram-client",
+    ]
+    for d in _STATE_DIRS:
+        (root / d).mkdir(parents=True, exist_ok=True)
+    console.print(f"[green]state dirs   created  -> state/*[/green]  ({len(_STATE_DIRS)} dirs)")
+
+    # ── Social-transport credentials ──────────────────────────────────────────
     _setup_twitter_credentials(root)
+    _setup_whatsapp_credentials(root)
+    _setup_messenger_credentials(root)
+    _setup_instagram_credentials(root)
 
     # ── pre-commit hooks ──────────────────────────────────────────────────────
     console.print()
@@ -334,7 +354,19 @@ def dev_setup(
         console.print(f"[yellow]pre-commit install skipped: {exc}[/yellow]")
 
     console.print()
-    console.print("[bold green]Setup complete.[/bold green] Start the dev stack:")
+    console.print("[bold green]Setup complete.[/bold green]")
+    console.print()
+    console.print("[bold]Port assignments:[/bold]")
+    console.print("  Tunnel server   [cyan]0.0.0.0:9000[/cyan]          (Noise IK listener)")
+    console.print("  SOCKS5 proxy    [cyan]127.0.0.1:1080[/cyan]")
+    console.print("  HTTP proxy      [cyan]127.0.0.1:8080[/cyan]")
+    console.print("  Server API      [cyan]http://127.0.0.1:8081/docs[/cyan]")
+    console.print("  Client API      [cyan]http://127.0.0.1:8082/docs[/cyan]")
+    console.print("  Server metrics  [cyan]http://127.0.0.1:9100/metrics[/cyan]")
+    console.print("  Client metrics  [cyan]http://127.0.0.1:9101/metrics[/cyan]")
+    console.print("  Web dashboard   [cyan]http://localhost:3000[/cyan]")
+    console.print()
+    console.print("Start the dev stack:")
     console.print("  [cyan]umbra dev up[/cyan]")
 
 
@@ -362,6 +394,134 @@ def _patch_toml(cfg_path: Path, fields: dict[str, str | bool]) -> bool:
         cfg_path.write_text(text, encoding="utf-8")
         return True
     return False
+
+
+def _setup_whatsapp_credentials(root: Path) -> None:
+    """Patch WhatsApp phone numbers from UMBRA_DEV_WHATSAPP_* env vars."""
+    s_phone = os.environ.get("UMBRA_DEV_WHATSAPP_SERVER_PHONE", "")
+    c_phone = os.environ.get("UMBRA_DEV_WHATSAPP_CLIENT_PHONE", "")
+
+    console.print()
+    client_cfg = root / "config" / "dev-client.toml"
+    server_cfg = root / "config" / "dev-server.toml"
+
+    if s_phone:
+        changed = _patch_toml(server_cfg, {"phone": s_phone})
+        console.print(
+            f"[green]whatsapp server  {'updated' if changed else 'already current'} "
+            f"(phone: {s_phone})[/green]"
+        )
+    else:
+        console.print(
+            "[dim]whatsapp server  disabled — set UMBRA_DEV_WHATSAPP_SERVER_PHONE to enable[/dim]"
+        )
+
+    if c_phone:
+        changed = _patch_toml(client_cfg, {"phone": c_phone})
+        console.print(
+            f"[green]whatsapp client  {'updated' if changed else 'already current'} "
+            f"(phone: {c_phone})[/green]"
+        )
+    else:
+        console.print(
+            "[dim]whatsapp client  disabled — set UMBRA_DEV_WHATSAPP_CLIENT_PHONE to enable[/dim]"
+        )
+
+
+def _setup_messenger_credentials(root: Path) -> None:
+    """Patch Messenger credentials from UMBRA_DEV_MESSENGER_* env vars."""
+    s_user = os.environ.get("UMBRA_DEV_MESSENGER_SERVER_USERNAME", "")
+    s_pass = os.environ.get("UMBRA_DEV_MESSENGER_SERVER_PASSWORD", "")
+    c_user = os.environ.get("UMBRA_DEV_MESSENGER_CLIENT_USERNAME", "")
+    c_pass = os.environ.get("UMBRA_DEV_MESSENGER_CLIENT_PASSWORD", "")
+
+    console.print()
+    client_cfg = root / "config" / "dev-client.toml"
+    server_cfg = root / "config" / "dev-server.toml"
+
+    if s_user and s_pass:
+        changed = _patch_toml(server_cfg, {"enabled": True, "username": s_user, "password": s_pass})
+        console.print(
+            f"[green]messenger server  {'updated' if changed else 'already current'} "
+            f"(user: {s_user})[/green]"
+        )
+    else:
+        missing = [
+            v
+            for v, val in [
+                ("UMBRA_DEV_MESSENGER_SERVER_USERNAME", s_user),
+                ("UMBRA_DEV_MESSENGER_SERVER_PASSWORD", s_pass),
+            ]
+            if not val
+        ]
+        console.print(f"[dim]messenger server  disabled — set {', '.join(missing)} to enable[/dim]")
+
+    if c_user and c_pass:
+        changed = _patch_toml(client_cfg, {"enabled": True, "username": c_user, "password": c_pass})
+        console.print(
+            f"[green]messenger client  {'updated' if changed else 'already current'} "
+            f"(user: {c_user})[/green]"
+        )
+    else:
+        missing_c = [
+            v
+            for v, val in [
+                ("UMBRA_DEV_MESSENGER_CLIENT_USERNAME", c_user),
+                ("UMBRA_DEV_MESSENGER_CLIENT_PASSWORD", c_pass),
+            ]
+            if not val
+        ]
+        console.print(
+            f"[dim]messenger client  disabled — set {', '.join(missing_c)} to enable[/dim]"
+        )
+
+
+def _setup_instagram_credentials(root: Path) -> None:
+    """Patch Instagram credentials from UMBRA_DEV_INSTAGRAM_* env vars."""
+    s_user = os.environ.get("UMBRA_DEV_INSTAGRAM_SERVER_USERNAME", "")
+    s_pass = os.environ.get("UMBRA_DEV_INSTAGRAM_SERVER_PASSWORD", "")
+    c_user = os.environ.get("UMBRA_DEV_INSTAGRAM_CLIENT_USERNAME", "")
+    c_pass = os.environ.get("UMBRA_DEV_INSTAGRAM_CLIENT_PASSWORD", "")
+
+    console.print()
+    client_cfg = root / "config" / "dev-client.toml"
+    server_cfg = root / "config" / "dev-server.toml"
+
+    if s_user and s_pass:
+        changed = _patch_toml(server_cfg, {"enabled": True, "username": s_user, "password": s_pass})
+        console.print(
+            f"[green]instagram server  {'updated' if changed else 'already current'} "
+            f"(user: @{s_user})[/green]"
+        )
+    else:
+        missing = [
+            v
+            for v, val in [
+                ("UMBRA_DEV_INSTAGRAM_SERVER_USERNAME", s_user),
+                ("UMBRA_DEV_INSTAGRAM_SERVER_PASSWORD", s_pass),
+            ]
+            if not val
+        ]
+        console.print(f"[dim]instagram server  disabled — set {', '.join(missing)} to enable[/dim]")
+
+    if c_user and c_pass:
+        changed = _patch_toml(client_cfg, {"enabled": True, "username": c_user, "password": c_pass})
+        console.print(
+            f"[green]instagram client  {'updated' if changed else 'already current'} "
+            f"(user: @{c_user})[/green]"
+        )
+    else:
+        missing_c = [
+            v
+            for v, val in [
+                ("UMBRA_DEV_INSTAGRAM_CLIENT_USERNAME", c_user),
+                ("UMBRA_DEV_INSTAGRAM_CLIENT_PASSWORD", c_pass),
+            ]
+            if not val
+        ]
+        console.print(
+            f"[dim]instagram client  disabled — set {', '.join(missing_c)} to enable[/dim]"
+        )
 
 
 def _setup_twitter_credentials(root: Path) -> None:
@@ -923,13 +1083,49 @@ def dev_doctor() -> None:
     ]
 
     root = _find_root()
+    bridge_js = (
+        root / "packages" / "umbra-transport-social" / "bridge" / "whatsapp" / "dist" / "bridge.js"
+    )
+
     key_checks: list[tuple[str, bool]] = [
         ("keys/server.key", (root / "keys" / "server.key").exists()),
         ("keys/client.key", (root / "keys" / "client.key").exists()),
         ("keys/allowed/client.pub", (root / "keys" / "allowed" / "client.pub").exists()),
         ("config/dev-server.toml", (root / "config" / "dev-server.toml").exists()),
         ("config/dev-client.toml", (root / "config" / "dev-client.toml").exists()),
+        (
+            "state dirs (8)",
+            all(
+                (root / d).is_dir()
+                for d in [
+                    "state/twitter-server",
+                    "state/twitter-client",
+                    "state/whatsapp-server",
+                    "state/whatsapp-client",
+                    "state/messenger-server",
+                    "state/messenger-client",
+                    "state/instagram-server",
+                    "state/instagram-client",
+                ]
+            ),
+        ),
+        ("whatsapp bridge.js (optional)", bridge_js.exists()),
     ]
+
+    # Validate dev configs (TOML parse + Pydantic).
+    config_checks: list[tuple[str, bool, str]] = []
+    for cfg_name in ("dev-server.toml", "dev-client.toml"):
+        cfg_path = root / "config" / cfg_name
+        if cfg_path.exists():
+            try:
+                from umbra.common.config import UmbraConfig
+
+                UmbraConfig.from_toml(cfg_path)
+                config_checks.append((f"config/{cfg_name} (valid)", True, ""))
+            except Exception as exc:
+                config_checks.append((f"config/{cfg_name}", False, str(exc)[:80]))
+        else:
+            config_checks.append((f"config/{cfg_name}", False, "file not found"))
 
     table = Table(title="Umbra Dev Doctor")
     table.add_column("Check", style="cyan")
@@ -942,10 +1138,26 @@ def dev_doctor() -> None:
         table.add_row(f"tool: {name}", "[green]✓ found[/green]" if ok else "[red]✗ not found[/red]")
 
     for name, present in key_checks:
-        all_ok = all_ok and present
-        table.add_row(
-            f"file: {name}", "[green]✓ exists[/green]" if present else "[yellow]⚠ missing[/yellow]"
-        )
+        # whatsapp bridge.js is optional; don't fail the overall check
+        is_optional = "optional" in name
+        if not is_optional:
+            all_ok = all_ok and present
+        if present:
+            table.add_row(f"file: {name}", "[green]✓ exists[/green]")
+        elif is_optional:
+            table.add_row(f"file: {name}", "[dim]— not built (optional)[/dim]")
+        else:
+            table.add_row(f"file: {name}", "[yellow]⚠ missing[/yellow]")
+
+    for cfg_label, ok, detail in config_checks:
+        all_ok = all_ok and ok
+        if ok:
+            table.add_row(f"config: {cfg_label}", "[green]✓ valid[/green]")
+        else:
+            table.add_row(
+                f"config: {cfg_label}",
+                "[red]✗ invalid[/red]" + (f"  [dim]{detail}[/dim]" if detail else ""),
+            )
 
     console.print(table)
 
