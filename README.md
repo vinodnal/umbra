@@ -78,9 +78,11 @@ umbra start
 ```bash
 git clone https://github.com/vinodnal/umbra
 cd umbra
-docker compose up
+bash scripts/deploy.sh  # checks prereqs, generates secrets, starts everything
 # Server: :9000 | API: :8081 | Web: :3001 | Grafana: :3000 | Metrics: :9090
 ```
+
+See [QUICKSTART.md](QUICKSTART.md) for the full step-by-step guide.
 
 ---
 
@@ -199,7 +201,8 @@ umbra dev lint
 umbra dev lint --fix
 umbra dev typecheck
 
-# Install git hooks (linting + type-checking + Conventional Commits enforcement)
+# Install git hooks (handled automatically by `umbra dev setup`)
+# Run this only if you skipped the dev setup step:
 uv run pre-commit install --install-hooks
 uv run pre-commit install --hook-type commit-msg
 ```

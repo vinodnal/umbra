@@ -32,9 +32,9 @@ jobs:
           - target: client
             dockerfile: Dockerfile.client
             image: umbra-client
-          - target: api
-            dockerfile: Dockerfile.api
-            image: umbra-api
+          - target: web
+            dockerfile: Dockerfile.web
+            image: umbra-web
 
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref, '-') }}
             type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
 
       - name: Set up Docker Buildx

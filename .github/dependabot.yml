@@ -1,0 +1,45 @@
+version: 2
+
+updates:
+  # ── Python (uv / pip ecosystem) ──────────────────────────────────────────────
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    groups:
+      python-dev-tools:
+        patterns:
+          - "ruff"
+          - "mypy"
+          - "pytest*"
+          - "pre-commit"
+          - "commitizen"
+          - "hypothesis"
+          - "git-cliff"
+
+  # ── Node.js / pnpm (umbra-web) ────────────────────────────────────────────────
+  - package-ecosystem: npm
+    directory: "/packages/umbra-web"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    groups:
+      next-and-react:
+        patterns:
+          - "next"
+          - "react"
+          - "react-dom"
+      radix-ui:
+        patterns:
+          - "@radix-ui/*"
+
+  # ── GitHub Actions ────────────────────────────────────────────────────────────
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10

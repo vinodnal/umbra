@@ -55,6 +55,27 @@ services:
     networks:
       - umbra
 
+  # ── Web dashboard (dev, hot-reload via next dev) ─────────────────────────────
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      target: builder
+    image: umbra-web:dev
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    volumes:
+      - ./packages/umbra-web/src:/app/packages/umbra-web/src
+    environment:
+      - NEXT_PUBLIC_UMBRA_API_URL=http://localhost:8081
+      - NEXT_TELEMETRY_DISABLED=1
+    command: ["pnpm", "dev"]
+    depends_on:
+      - server
+    networks:
+      - umbra
+
 volumes:
   umbra-state:
 

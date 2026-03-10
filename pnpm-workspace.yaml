@@ -1,0 +1,3 @@
+packages:
+  - packages/umbra-web
+  - packages/umbra-transport-social/bridge/whatsapp

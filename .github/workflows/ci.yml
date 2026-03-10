@@ -81,6 +81,33 @@ jobs:
       - name: Run mypy
         run: uv run mypy --strict packages/
 
+  # ── TypeScript type check ────────────────────────────────────────────────────
+  typecheck-ts:
+    name: Type check (tsc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+          cache-dependency-path: packages/umbra-web/pnpm-lock.yaml
+
+      - name: Install Node dependencies
+        run: pnpm --filter umbra-web install --frozen-lockfile
+
+      - name: TypeScript type check
+        run: pnpm --filter umbra-web run type-check
+
+      - name: Next.js lint
+        run: pnpm --filter umbra-web run lint
+
   # ── Unit tests ──────────────────────────────────────────────────────────────
   test:
     name: Unit tests (Python ${{ matrix.python-version }})
@@ -115,12 +142,14 @@ jobs:
         with:
           file: ./coverage.xml
           fail_ci_if_error: false
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
   # ── Build verification ──────────────────────────────────────────────────────
   build-packages:
     name: Build all packages
     runs-on: ubuntu-latest
-    needs: [lint, typecheck, test]
+    needs: [lint, typecheck, typecheck-ts, test]
     steps:
       - uses: actions/checkout@v4
 
@@ -139,10 +168,11 @@ jobs:
 
       - name: Build all workspace packages
         run: |
+          mkdir -p dist
           for pkg in packages/*/; do
             [[ -f "${pkg}pyproject.toml" ]] || continue
             echo "Building $pkg..."
-            uv build "$pkg"
+            uv build "$pkg" --out-dir dist/
           done
 
       - name: Upload build artifacts
@@ -157,7 +187,6 @@ jobs:
     name: Docker build check
     runs-on: ubuntu-latest
     needs: [lint, test]
-    if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@v4
 
@@ -170,14 +199,23 @@ jobs:
           context: .
           file: Dockerfile.server
           push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=server
+          cache-to: type=gha,mode=max,scope=server
 
-      - name: Build API image (no push)
+      - name: Build client image (no push)
         uses: docker/build-push-action@v6
         with:
           context: .
-          file: Dockerfile.api
+          file: Dockerfile.client
           push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=client
+          cache-to: type=gha,mode=max,scope=client
+
+      - name: Build Web image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.web
+          push: false
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web

@@ -1,7 +1,8 @@
 # ─── Build stage ───────────────────────────────────────────────────────────────
 FROM python:3.12-slim AS builder
 
-COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /uvx /usr/local/bin/
+# Install uv (pinned for reproducibility — bump via dependabot)
+COPY --from=ghcr.io/astral-sh/uv:0.5.29 /uv /uvx /usr/local/bin/
 
 WORKDIR /app
 COPY pyproject.toml .python-version uv.lock ./
@@ -27,5 +28,12 @@ WORKDIR /app
 RUN mkdir -p keys/ state/ && chown -R umbra:umbra /app
 
 USER umbra
+
+EXPOSE 1080
+EXPOSE 8080
+EXPOSE 8082
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/health', timeout=4)" || exit 1
 
 ENTRYPOINT ["umbra-client"]

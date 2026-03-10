@@ -21,7 +21,6 @@ done
 DOCKERFILES=(
     "Dockerfile.server:umbra-server"
     "Dockerfile.client:umbra-client"
-    "Dockerfile.api:umbra-api"
     "Dockerfile.web:umbra-web"
 )
 
