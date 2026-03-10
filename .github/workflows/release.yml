@@ -12,6 +12,7 @@ on:
 permissions:
   contents: write
   packages: write
+  pull-requests: read
 
 jobs:
   release:
@@ -51,10 +52,15 @@ jobs:
       # ── Generate the changelog body for THIS release only ────────────────────
       - name: Generate release notes
         id: notes
-        uses: orhun/git-cliff-action@v3
-        with:
-          config: cliff.toml
-          args: --latest --strip header
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          uv run git-cliff --latest --strip header --output release-notes.md
+          {
+            echo "content<<CLIFF_EOF"
+            cat release-notes.md
+            echo "CLIFF_EOF"
+          } >> "$GITHUB_OUTPUT"
 
       # ── Extract version from tag ──────────────────────────────────────────────
       - name: Parse version

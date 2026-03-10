@@ -61,10 +61,9 @@ jobs:
 
       # ── Regenerate CHANGELOG.md from full history using git-cliff ─────────────
       - name: Generate CHANGELOG.md
-        uses: orhun/git-cliff-action@v3
-        with:
-          config: cliff.toml
-          args: --output CHANGELOG.md
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: uv run git-cliff --output CHANGELOG.md
 
       # ── Amend the bump commit to include the updated changelog, then retag ────
       - name: Amend bump commit with changelog

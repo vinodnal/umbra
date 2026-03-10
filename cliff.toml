@@ -31,9 +31,9 @@ body = """
 {{ commit.message | upper_first -}}
 {% if commit.remote.username %} by @{{ commit.remote.username }}{% endif -%}
 {% if commit.remote.pr_number %} \
-([#{{ commit.remote.pr_number }}]({{ remote.github.url }}/pull/{{ commit.remote.pr_number }}))
+([#{{ commit.remote.pr_number }}](https://github.com/vinodnal/umbra/pull/{{ commit.remote.pr_number }}))
 {%- else %} \
-([`{{ commit.id | truncate(length=7, end="") }}`]({{ remote.github.url }}/commit/{{ commit.id }}))
+([`{{ commit.id | truncate(length=7, end="") }}`](https://github.com/vinodnal/umbra/commit/{{ commit.id }}))
 {%- endif -%}
 {% if commit.breaking %} ⚠ **BREAKING CHANGE**: {{ commit.breaking_description }}{% endif %}
 {% endfor %}
@@ -44,16 +44,16 @@ footer = """
 {% for release in releases -%}
     {% if loop.first -%}
         {% if release.version -%}
-[Unreleased]: {{ remote.github.url }}/compare/{{ release.version }}...HEAD
+[Unreleased]: https://github.com/vinodnal/umbra/compare/{{ release.version }}...HEAD
         {%- else -%}
-[Unreleased]: {{ remote.github.url }}/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.1.0...HEAD
         {%- endif %}
     {% endif -%}
     {% if release.version -%}
         {% if release.previous.version -%}
-[{{ release.version | trim_start_matches(pat="v") }}]: {{ remote.github.url }}/compare/{{ release.previous.version }}...{{ release.version }}
+[{{ release.version | trim_start_matches(pat="v") }}]: https://github.com/vinodnal/umbra/compare/{{ release.previous.version }}...{{ release.version }}
         {%- else -%}
-[{{ release.version | trim_start_matches(pat="v") }}]: {{ remote.github.url }}/releases/tag/{{ release.version }}
+[{{ release.version | trim_start_matches(pat="v") }}]: https://github.com/vinodnal/umbra/releases/tag/{{ release.version }}
         {%- endif %}
     {%- endif %}
 {% endfor %}
