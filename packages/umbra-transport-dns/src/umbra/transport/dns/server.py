@@ -21,10 +21,16 @@ Requirements: dnspython >= 2.4
 
 from __future__ import annotations
 
-import anyio
 import asyncio  # Required for compatibility with dnspython and UDP protocol classes.
-
 import base64
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import anyio
+
+else:
+    anyio = None  # type: ignore
+
 from dataclasses import dataclass, field
 import os
 import time
@@ -72,8 +78,9 @@ class _Session:
     token: str
     created: float = field(default_factory=time.monotonic)
     last_active: float = field(default_factory=time.monotonic)
-    upstream_queue: anyio.abc.ObjectSendStream | None = None  # Use anyio streams for portability
-    downstream_queue: anyio.abc.ObjectSendStream | None = None  # Use anyio streams for portability
+    upstream_queue: anyio.abc.ObjectSendStream[bytes] | None = None
+    downstream_queue: anyio.abc.ObjectSendStream[bytes] | None = None
+    # Use anyio streams for portability.
     # NOTE: asyncio.Queue is retained only for compatibility with dnspython event loop integration.
     upstream_buf: dict[int, dict[int, str]] = field(default_factory=dict)  # seq→{idx→label}
 
@@ -117,8 +124,19 @@ class DnsTunnelServer:
     async def put_downstream(self, session_token: str, data: bytes) -> None:
         """Queue data to be sent downstream to the client in the next poll response."""
         sess = self._sessions.get(session_token)
-        if sess:
-            await sess.downstream_queue.put(data)
+        if sess and sess.downstream_queue is not None:
+            dq = sess.downstream_queue
+            # Prefer asyncio.Queue handling if present
+            if isinstance(dq, asyncio.Queue):
+                await dq.put(data)
+            elif hasattr(dq, "send"):
+                await dq.send(data)
+            else:
+                # Unknown stream type; attempt best-effort put
+                try:
+                    await dq.put(data)  # type: ignore[attr-defined]
+                except Exception:
+                    log.warning("dns_server.downstream_put_failed", token=session_token)
 
     async def start(self) -> None:
         """Start the UDP DNS server."""
@@ -289,10 +307,23 @@ class DnsTunnelServer:
         # Drain up to 3 chunks from the downstream queue (TXT multi-answer)
         answers: list[str] = []
         for _ in range(3):
+            dq = sess.downstream_queue
+            if dq is None:
+                break
             try:
-                data = sess.downstream_queue.get_nowait()
+                if isinstance(dq, asyncio.Queue):
+                    data = dq.get_nowait()
+                elif hasattr(dq, "receive_nowait"):
+                    data = dq.receive_nowait()
+                elif hasattr(dq, "get_nowait"):
+                    data = dq.get_nowait()
+                else:
+                    break
                 answers.append(f"data:{_b32enc(data)}")
             except asyncio.QueueEmpty:
+                break
+            except Exception:
+                # Any other error from bridge/stream, stop draining for now
                 break
 
         if answers:
