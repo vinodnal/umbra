@@ -5,6 +5,12 @@ All notable changes to Umbra are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.6] — 2026-03-10
+
+### Fixed
+- **web**: Handle undefined value in Tooltip formatter for recharts 3.x compatibility by @vinodnal ([`019deeb`](https://github.com/vinodnal/umbra/commit/019deeb1b58f563b74e30818fc5aad7bee0567be))
+- **web**: Use type-inferred Tooltip formatter for recharts 3.x compatibility by @vinodnal ([`9ae96d2`](https://github.com/vinodnal/umbra/commit/9ae96d2c3af894ca49c1c8f000452e227f7fd0e7))
+
 ## [0.3.5] — 2026-03-10
 
 ### Fixed
@@ -108,7 +114,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **client**: Type _active_transport as Any to resolve Pylance attr errors by @vinodnal ([`2d682db`](https://github.com/vinodnal/umbra/commit/2d682dbdb3226280dc81fb5f2dad0fe28d17643d))
 - **api**: Shield uvicorn from anyio cancellation to eliminate CancelledError on restart by @vinodnal ([`cdba822`](https://github.com/vinodnal/umbra/commit/cdba822139e315990eacf6a0e0e406bb946b63d7))
 
-[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/vinodnal/umbra/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/vinodnal/umbra/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/vinodnal/umbra/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/vinodnal/umbra/compare/v0.3.2...v0.3.3

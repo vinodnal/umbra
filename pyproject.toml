@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "umbra"
-version = "0.3.5"
+version = "0.3.6"
 description = "Modular tunneling system routing traffic through unconventional transports"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -160,7 +160,7 @@ fail_under = 55
 # Run `uv run cz bump --help` for options.
 [tool.commitizen]
 name              = "cz_conventional_commits"
-version           = "0.3.5"
+version           = "0.3.6"
 version_scheme    = "semver"
 tag_format        = "v$version"
 update_changelog_on_bump = false   # git-cliff owns CHANGELOG.md
