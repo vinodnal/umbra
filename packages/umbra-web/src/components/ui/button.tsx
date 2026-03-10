@@ -20,6 +20,8 @@ const buttonVariants = cva(
         ghost:
           'text-gray-900 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-100 dark:hover:bg-gray-800 dark:hover:text-white',
         link: 'text-primary-600 underline-offset-4 hover:underline dark:text-primary-400',
+        umbra:
+          'bg-umbra-600 text-white hover:bg-umbra-700 dark:bg-umbra-500 dark:hover:bg-umbra-600',
       },
       size: {
         default: 'h-10 px-4 py-2',
