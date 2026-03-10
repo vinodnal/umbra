@@ -653,6 +653,12 @@ def dev_up(
         else [c.strip() for c in component.split(",")]
     )
 
+    # Ensure JS dependencies are installed before starting the web component.
+    if "web" in components_to_start:
+        console.print("[dim]Installing JS dependencies...[/dim]", end=" ")
+        _run(["pnpm", "install"], cwd=root, check=False)
+        console.print("[dim]done[/dim]")
+
     for name in components_to_start:
         if name not in _COMPONENTS:
             err_console.print(f"Unknown component: {name!r}. Choose from: {', '.join(_COMPONENTS)}")
