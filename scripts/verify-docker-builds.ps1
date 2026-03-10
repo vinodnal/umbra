@@ -13,7 +13,6 @@ $ErrorActionPreference = "Stop"
 $images = @(
     @{ Dockerfile = "Dockerfile.server"; Image = "umbra-server" },
     @{ Dockerfile = "Dockerfile.client"; Image = "umbra-client" },
-    @{ Dockerfile = "Dockerfile.api";    Image = "umbra-api"    },
     @{ Dockerfile = "Dockerfile.web";    Image = "umbra-web"    }
 )
 

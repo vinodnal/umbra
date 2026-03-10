@@ -32,9 +32,6 @@ jobs:
           - target: client
             dockerfile: Dockerfile.client
             image: umbra-client
-          - target: api
-            dockerfile: Dockerfile.api
-            image: umbra-api
           - target: web
             dockerfile: Dockerfile.web
             image: umbra-web
