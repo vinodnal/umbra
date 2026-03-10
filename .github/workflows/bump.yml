@@ -62,20 +62,26 @@ jobs:
         run: uv sync --frozen
 
       # ── Check whether there is anything to release ───────────────────────────
-      # cz bump --dry-run exits non-zero when no releasable commits exist.
-      # We capture this to skip the rest of the job gracefully.
+      # cz bump --dry-run exits 0 when there are commits to bump, 21 when there
+      # are none.  Capture the exit code explicitly so pipefail doesn't interfere.
       - name: Check if bump is needed
         id: dry
         run: |
           ARGS="--yes --no-verify"
           [[ -n "${{ inputs.increment }}" ]] && ARGS="$ARGS --increment ${{ inputs.increment }}"
           [[ -n "${{ inputs.prerelease }}" ]] && ARGS="$ARGS --prerelease ${{ inputs.prerelease }}"
-          if uv run cz bump --dry-run $ARGS 2>&1 | grep -q 'tag to'
-          then
+          set +e
+          DRY_EXIT=0
+          uv run cz bump --dry-run $ARGS > /dev/null 2>&1 || DRY_EXIT=$?
+          set -e
+          if [[ $DRY_EXIT -eq 0 ]]; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [[ $DRY_EXIT -eq 21 ]]; then
             echo "needed=false" >> "$GITHUB_OUTPUT"
             echo "No releasable commits found — skipping bump."
+          else
+            echo "Unexpected exit code $DRY_EXIT from cz bump --dry-run" >&2
+            exit $DRY_EXIT
           fi
 
       # ── Bump all version files and create bump commit + tag ──────────────────
