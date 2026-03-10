@@ -21,7 +21,9 @@ Requirements: dnspython >= 2.4
 
 from __future__ import annotations
 
-import asyncio
+import anyio
+import asyncio  # Required for compatibility with dnspython and UDP protocol classes.
+
 import base64
 from dataclasses import dataclass, field
 import os
@@ -70,8 +72,9 @@ class _Session:
     token: str
     created: float = field(default_factory=time.monotonic)
     last_active: float = field(default_factory=time.monotonic)
-    upstream_queue: asyncio.Queue[bytes] = field(default_factory=asyncio.Queue)
-    downstream_queue: asyncio.Queue[bytes] = field(default_factory=asyncio.Queue)
+    upstream_queue: anyio.abc.ObjectSendStream | None = None  # Use anyio streams for portability
+    downstream_queue: anyio.abc.ObjectSendStream | None = None  # Use anyio streams for portability
+    # NOTE: asyncio.Queue is retained only for compatibility with dnspython event loop integration.
     upstream_buf: dict[int, dict[int, str]] = field(default_factory=dict)  # seq→{idx→label}
 
     def touch(self) -> None:
