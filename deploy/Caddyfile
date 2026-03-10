@@ -1,0 +1,44 @@
+# Umbra Caddyfile — production TLS termination
+# Used with: docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
+#
+# Replace the domain placeholders with your actual domains, or let Caddy read
+# them from the UMBRA_API_DOMAIN / UMBRA_WEB_DOMAIN environment variables
+# (set them in .env before starting).
+#
+# Caddy automatically provisions and renews Let's Encrypt certificates.
+
+{env.UMBRA_API_DOMAIN} {
+    # Proxy to the Umbra embedded REST API
+    reverse_proxy server:8081
+
+    # Security headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    log {
+        output stderr
+        format json
+    }
+}
+
+{env.UMBRA_WEB_DOMAIN} {
+    # Proxy to the Next.js web dashboard
+    reverse_proxy umbra-web:3000
+
+    # Security headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    log {
+        output stderr
+        format json
+    }
+}

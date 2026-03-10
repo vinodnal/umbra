@@ -64,9 +64,12 @@ git clone https://github.com/<your-fork>/umbra.git
 cd umbra
 git checkout dev          # always start from dev
 uv sync
-uv run pre-commit install --install-hooks
-uv run pre-commit install --hook-type commit-msg   # enables Conventional Commit enforcement
+pnpm install              # install Node deps for umbra-web
+uv run umbra dev setup    # generates keys, installs pre-commit hooks (including commit-msg)
 ```
+
+> `umbra dev setup` runs `pre-commit install --install-hooks` **and**
+> `pre-commit install --hook-type commit-msg` automatically — no manual step needed.
 
 ### Create a topic branch from dev
 
@@ -100,13 +103,12 @@ Branch naming conventions:
 ### Run the full test + lint suite
 
 ```bash
-uv run pytest tests/ -v
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy --strict packages/
+uv run umbra dev lint          # ruff check + format (use --fix to auto-fix)
+uv run umbra dev typecheck     # mypy (Python) + tsc (TypeScript)
+uv run umbra dev test --unit   # all unit tests
 ```
 
-All four commands must exit with `0` before submitting a PR.
+All three commands must exit with `0` before submitting a PR.
 
 ### Submit a Pull Request
 

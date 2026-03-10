@@ -61,6 +61,10 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
+      # ── gate: run tests before bumping so we never tag broken code ───────────
+      - name: Run unit tests (pre-bump gate)
+        run: uv run pytest tests/unit/ -q --tb=short
+
       # ── Check whether there is anything to release ───────────────────────────
       # cz bump --dry-run exits 0 when there are commits to bump, 21 when there
       # are none.  Capture the exit code explicitly so pipefail doesn't interfere.

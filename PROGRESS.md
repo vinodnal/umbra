@@ -1,8 +1,8 @@
 ﻿# Umbra — Project Progress Tracker
 
-> **Last Updated:** March 7, 2026
-> **Current Phase:** Phase 4 (Messenger/Instagram stubs), completed: WhatsApp, Twitter, Docker scripts, health checks
-> **Overall Progress:** ██████████████████████░░░░░░░ 65%
+> **Last Updated:** March 10, 2026
+> **Current Phase:** Phase 4 (Messenger/Instagram stubs), completed: WhatsApp, Twitter, Docker scripts, health checks, CI/CD audit
+> **Overall Progress:** ██████████████████████░░░░░░░ 67%
 
 ---
 
@@ -67,7 +67,8 @@
 | 0.41 | Add commitizen `commit-msg` hook to `.pre-commit-config.yaml` | ✅ | Validates every local commit against Conventional Commits |
 | 0.42 | Create `.github/workflows/bump.yml` (Bump Version workflow) | ✅ | Manual trigger: cz bump → git-cliff → amend + tag → push |
 | 0.43 | Rewrite `.github/workflows/release.yml` | ✅ | Tests → build all packages → GitHub Release with artifacts |
-| 0.44 | Add `commitlint` job to `.github/workflows/ci.yml` | ✅ | Validates all PR commit messages via `cz check --rev-range` | |
+| 0.44 | Add `commitlint` job to `.github/workflows/ci.yml` | ✅ | Validates all PR commit messages via `cz check --rev-range` |
+| 0.45 | CI/CD audit: healthchecks, pnpm, dependabot, templates | ✅ | Full audit pass — see March 10 2026 changes |
 
 ---
 

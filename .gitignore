@@ -79,7 +79,8 @@ docker-compose.override.yml
 # ─── Build Artifacts ─────────────────────────────────────────
 packages/umbra-transport-social/bridge/whatsapp/dist/
 
-# ─── Lock files (not uv.lock) ────────────────────────────────
+# ─── Lock files ──────────────────────────────────────────────
+# npm/yarn lock files are not used — pnpm-lock.yaml IS committed
+# (required for reproducible Docker builds and CI installs).
 package-lock.json
 yarn.lock
-pnpm-lock.yaml

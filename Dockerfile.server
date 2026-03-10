@@ -1,8 +1,8 @@
 # ─── Build stage ───────────────────────────────────────────────────────────────
 FROM python:3.12-slim AS builder
 
-# Install uv
-COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /uvx /usr/local/bin/
+# Install uv (pinned for reproducibility — bump via dependabot)
+COPY --from=ghcr.io/astral-sh/uv:0.5.29 /uv /uvx /usr/local/bin/
 
 WORKDIR /app
 
@@ -36,6 +36,7 @@ USER umbra
 
 EXPOSE 9000
 EXPOSE 8081
+EXPOSE 9100
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health', timeout=4)" || exit 1

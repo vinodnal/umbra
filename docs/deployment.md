@@ -8,14 +8,16 @@ TLS certificates, configure transports, and operate the monitoring stack.
 ## Quick Start (single host)
 
 ```bash
-git clone https://github.com/your-org/umbra.git
+git clone https://github.com/vinodnal/umbra.git
 cd umbra
-cp umbra.example.toml umbra.toml   # edit to taste
+cp umbra.toml.example umbra.toml   # edit to taste
 docker compose up -d
 ```
 
-The compose file starts five containers: `server` (tunnel + embedded REST API), `umbra-web`,
-`prometheus`, `grafana`, and a `caddy` reverse proxy for TLS termination.
+The default compose file starts **four containers**: `server` (tunnel + embedded REST API),
+`umbra-web`, `prometheus`, and `grafana`. An optional `client` service is enabled via
+`--profile client`. For production TLS termination, overlay `docker-compose.tls.yml` (see
+[TLS / HTTPS in Production](#tls--https-in-production) below).
 
 ---
 
@@ -55,6 +57,13 @@ automatically by Docker Compose.
 |----------|---------|-------------|
 | `UMBRA_TRANSPORT_WEBRTC_SIGNALING_URL` | `http://localhost:9000` | Signaling server base URL |
 | `UMBRA_TRANSPORT_WEBRTC_ICE_SERVERS` | *(optional)* | JSON array of ICE server objects |
+
+### Monitoring
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `GRAFANA_PASSWORD` | `admin` | Grafana admin password — **change in production** |
+| `GRAFANA_ADMIN_USER` | `admin` | Grafana admin username |
 
 ### Social Transports
 
@@ -102,20 +111,25 @@ address = "your-server.example.com:9000"
 
 ## TLS / HTTPS in Production
 
-The default compose file includes a `caddy` service that provisions Let's Encrypt
-certificates automatically.
+The default `docker-compose.yml` does **not** include a TLS termination proxy — it is
+intentionally left out so you can bring your own (Nginx, Caddy, Traefik, or a cloud load
+balancer).
 
-```yaml
-# docker-compose.yml (excerpt)
-caddy:
-  image: caddy:2-alpine
-  ports: ["80:80", "443:443"]
-  volumes:
-    - ./deploy/Caddyfile:/etc/caddy/Caddyfile
-    - caddy_data:/data
+A ready-made optional overlay is provided at `docker-compose.tls.yml`. It adds a
+[Caddy](https://caddyserver.com/) v2 service that automatically provisions Let's Encrypt
+certificates via the ACME HTTP-01 challenge.
+
+**Usage:**
+
+```bash
+# Set your domain names in .env before starting
+UMBRA_API_DOMAIN=api.example.com
+UMBRA_WEB_DOMAIN=app.example.com
+
+docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
 ```
 
-Edit `deploy/Caddyfile`:
+Edit `deploy/Caddyfile` to match your domain names:
 
 ```
 api.example.com {
@@ -126,6 +140,13 @@ app.example.com {
   reverse_proxy umbra-web:3000
 }
 ```
+
+The overlay also mounts a persistent `caddy_data` volume so certificates survive
+container restarts. Ports 80 and 443 must be reachable from the internet for ACME to work.
+
+> **Note:** When running behind Caddy you should set `UMBRA_API_CORS_ORIGINS` to your
+> web domain (e.g. `https://app.example.com`) so the API permits cross-origin requests
+> from the dashboard.
 
 ---
 
@@ -154,7 +175,8 @@ Prometheus scrapes `/metrics` from `server` (port 9100 for daemon metrics, port 
 Grafana is pre-provisioned with the "Umbra Overview" dashboard.
 
 - Prometheus: http://your-host:9090
-- Grafana: http://your-host:3001 (default login `admin` / `umbra`)
+- Grafana: http://your-host:3000 (default login `admin` / `admin` — change via `GRAFANA_PASSWORD` env var)
+- Web dashboard: http://your-host:3001
 
 To add alerting rules, edit `deploy/prometheus.yml` and add an `alerting:` block
 + rule files.
@@ -205,5 +227,6 @@ Structured fields included in every log line: `timestamp`, `level`, `service`,
 
 ## Backup & Recovery
 
-The only persistent state is the `caddy_data` Docker volume (TLS certificates).
-All other data is ephemeral.  Back up `umbra.toml` and your server key pair.
+The only persistent state is the `caddy_data` Docker volume (TLS certificates, only present
+when using the TLS overlay) and whatever path your server key pair lives at.
+All other container data is ephemeral.  Back up `umbra.toml` and your server key pair.

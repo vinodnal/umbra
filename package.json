@@ -1,9 +1,8 @@
 {
-	"dependencies": {
-		"framer-motion": "^12.35.0",
-		"date-fns": "^4.1.0",
-		"zod": "^4.3.6",
-		"react-hook-form": "^7.71.2",
-		"@hookform/resolvers": "^5.2.2"
+	"private": true,
+	"packageManager": "pnpm@9.0.0",
+	"engines": {
+		"node": ">=20",
+		"pnpm": ">=9"
 	}
 }

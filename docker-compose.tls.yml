@@ -1,0 +1,43 @@
+# Umbra TLS — optional Caddy overlay
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
+#
+# Prerequisites:
+#   1. Set UMBRA_API_DOMAIN and UMBRA_WEB_DOMAIN in .env (or export them).
+#   2. Ports 80 and 443 must be reachable from the internet (ACME HTTP-01).
+#   3. The main docker-compose.yml services must be healthy first.
+#
+# This overlay adds a Caddy v2 reverse proxy that automatically provisions
+# Let's Encrypt TLS certificates for the API and web dashboard.
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3 (QUIC)
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      UMBRA_API_DOMAIN: ${UMBRA_API_DOMAIN:-api.example.com}
+      UMBRA_WEB_DOMAIN: ${UMBRA_WEB_DOMAIN:-app.example.com}
+    depends_on:
+      server:
+        condition: service_healthy
+    networks:
+      - umbra-net
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  caddy_data:
+    driver: local
+  caddy_config:
+    driver: local
