@@ -1,50 +1,80 @@
 name: Release
 
-# Triggered when a version tag (v*.*.*) is pushed to main.
-# Guards against tags on other branches by checking the commit is reachable from main.
-# Builds all Python packages, generates the per-release changelog fragment,
-# and publishes a GitHub Release with the built artifacts attached.
+# Two trigger paths:
+# 1. workflow_run — fires automatically when Bump Version completes on main.
+#    Works even when GITHUB_TOKEN pushes the tag (GITHUB_TOKEN cannot trigger
+#    tag-push events across workflows, but workflow_run is not affected).
+# 2. push tags (v*.*.*) — fires when a maintainer pushes a tag manually (e.g.
+#    using a RELEASE_PAT, hotfix, or re-tag).  The guard job ensures the tag
+#    is reachable from main so tags on dev/feature branches are ignored.
 
 on:
+  workflow_run:
+    workflows: ["Bump Version"]
+    types: [completed]
+    branches: [main]
   push:
     tags:
       - "v*.*.*"
-
-# Only run when the tagged commit is actually on main.
-jobs:
-  guard:
-    name: Check tag is on main
-    runs-on: ubuntu-latest
-    outputs:
-      on_main: ${{ steps.check.outputs.on_main }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - id: check
-        run: |
-          if git merge-base --is-ancestor "${{ github.sha }}" origin/main 2>/dev/null || \
-             git branch -r --contains "${{ github.sha }}" | grep -q 'origin/main'; then
-            echo "on_main=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "on_main=false" >> "$GITHUB_OUTPUT"
-          fi
 
 permissions:
   contents: write
   packages: write
   pull-requests: read
 
+jobs:
+  # ── Guard (tag-push path only) ───────────────────────────────────────────────
+  # For workflow_run, we trust the bump job ran on main.
+  # For push-tag, verify the commit is reachable from main.
+  guard:
+    name: Check preconditions
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.decide.outputs.should_release }}
+      tag: ${{ steps.decide.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: decide
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
+            # Only proceed if the upstream Bump Version job succeeded.
+            if [[ "${{ github.event.workflow_run.conclusion }}" != "success" ]]; then
+              echo "Bump Version did not succeed — skipping release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # Get the tag that was just pushed by the bump job.
+            git fetch --tags
+            TAG=$(git describe --tags --abbrev=0 HEAD)
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          else
+            # push-tag path: verify tag commit is on main.
+            TAG="${{ github.ref_name }}"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            if git merge-base --is-ancestor "$(git rev-list -n1 "${TAG}" 2>/dev/null)" origin/main 2>/dev/null || \
+               git branch -r --contains "$(git rev-list -n1 "${TAG}" 2>/dev/null)" 2>/dev/null | grep -q 'origin/main'; then
+              echo "should_release=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Tag ${TAG} is not on main — skipping release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
   release:
     name: Build & publish GitHub Release
     runs-on: ubuntu-latest
     needs: guard
-    if: needs.guard.outputs.on_main == 'true'
+    if: needs.guard.outputs.should_release == 'true'
 
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ needs.guard.outputs.tag }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -88,9 +118,8 @@ permissions:
       - name: Parse version
         id: ver
         run: |
-          TAG="${{ github.ref_name }}"
+          TAG="${{ needs.guard.outputs.tag }}"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-          # Determine pre-release flag
           if [[ "$TAG" =~ -(alpha|beta|rc) ]]; then
             echo "prerelease=true"  >> "$GITHUB_OUTPUT"
           else
@@ -101,9 +130,10 @@ permissions:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name:   ${{ github.ref_name }}
+          tag_name:   ${{ needs.guard.outputs.tag }}
           name:       "Umbra ${{ steps.ver.outputs.version }}"
           body:       ${{ steps.notes.outputs.content }}
           files:      dist/*
           draft:      false
           prerelease: ${{ steps.ver.outputs.prerelease }}
+
