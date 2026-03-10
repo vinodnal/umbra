@@ -488,14 +488,16 @@ class UmbraConfig(BaseModel):
         }
 
         # [client]
-        data["client"] = {
+        client_data: dict[str, Any] = {
             "server_public_key": self.client.server_public_key,
             "socks_listen": self.client.socks_listen,
-            "http_listen": self.client.http_listen,
             "strategy": _ev(self.client.strategy),
             "reconnect_max_backoff": self.client.reconnect_max_backoff,
             "reconnect_base_delay": self.client.reconnect_base_delay,
         }
+        if self.client.http_listen is not None:
+            client_data["http_listen"] = self.client.http_listen
+        data["client"] = client_data
 
         # [server]
         server_data: dict[str, Any] = {
@@ -528,7 +530,7 @@ class UmbraConfig(BaseModel):
         # [transport.*]
         transport_data: dict[str, Any] = {}
         for name, tcfg in self.transport.items():
-            transport_data[name] = tcfg.model_dump()
+            transport_data[name] = tcfg.model_dump(exclude_none=True)
         if transport_data:
             data["transport"] = transport_data
 
