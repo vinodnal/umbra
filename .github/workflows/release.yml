@@ -49,6 +49,15 @@ jobs:
             # Get the tag that was just pushed by the bump job.
             git fetch --tags
             TAG=$(git describe --tags --abbrev=0 HEAD)
+            # Only release if the latest tag was freshly created on HEAD.
+            # When no bump was needed, HEAD is a non-bump commit and TAG != HEAD.
+            TAG_SHA=$(git rev-list -n1 "${TAG}" 2>/dev/null || true)
+            HEAD_SHA=$(git rev-parse HEAD)
+            if [[ "$TAG_SHA" != "$HEAD_SHA" ]]; then
+              echo "Tag ${TAG} is not at HEAD (no new bump) — skipping release."
+              echo "should_release=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
             echo "should_release=true" >> "$GITHUB_OUTPUT"
           else
