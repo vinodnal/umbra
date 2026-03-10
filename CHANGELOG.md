@@ -5,6 +5,15 @@ All notable changes to Umbra are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] — 2026-03-10
+
+### Fixed
+- **ci**: Resolve pnpm version conflict breaking CI on main by @vinodnal ([`4a52e3d`](https://github.com/vinodnal/umbra/commit/4a52e3da606c93deb9ffe22cdc0e736af3177143))
+
+
+### Security
+- **ci**: One-click deploy, TLS overlay, quickstart, doc fixes, pin uv by @vinodnal ([`0b4c332`](https://github.com/vinodnal/umbra/commit/0b4c3321e251dfa9da8a7195cf2431ee2be6f9fe))
+
 ## [0.3.1] — 2026-03-10
 
 ### Fixed
@@ -84,7 +93,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **client**: Type _active_transport as Any to resolve Pylance attr errors by @vinodnal ([`2d682db`](https://github.com/vinodnal/umbra/commit/2d682dbdb3226280dc81fb5f2dad0fe28d17643d))
 - **api**: Shield uvicorn from anyio cancellation to eliminate CancelledError on restart by @vinodnal ([`cdba822`](https://github.com/vinodnal/umbra/commit/cdba822139e315990eacf6a0e0e406bb946b63d7))
 
-[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/vinodnal/umbra/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/vinodnal/umbra/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/vinodnal/umbra/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/vinodnal/umbra/releases/tag/v0.2.0

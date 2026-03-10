@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "umbra-transport-raw"
-version = "0.3.1"
+version = "0.3.2"
 description = "Umbra raw TCP, TLS, and WebSocket transports"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0-or-later" }
