@@ -740,9 +740,26 @@ def dev_up(
     # Windows race condition where two concurrent `uv run` invocations both
     # try to overwrite umbra.exe ("Access is denied" / os error 5).  The
     # component commands use `--no-sync` so they never trigger a reinstall.
-    console.print("[dim]Syncing venv...[/dim]", end=" ")
-    _run(["uv", "sync"], cwd=root, check=False)
-    console.print("[dim]done[/dim]")
+    #
+    # Output is suppressed: on a rapid down→up the running umbra.exe holds
+    # the file lock; uv prints an error but the sync is safe to skip because
+    # every component uses --no-sync anyway.
+    use_shell = platform.system() == "Windows"
+    _sync_result = subprocess.run(
+        ["uv", "sync"],  # noqa: S607
+        cwd=root,
+        shell=use_shell,
+        capture_output=True,
+    )
+    if _sync_result.returncode != 0:
+        _sync_stderr = _sync_result.stderr.decode(errors="replace")
+        # "os error 32" (Windows file lock) and "os error 5" (access denied)
+        # are harmless — the existing venv is intact and --no-sync is used.
+        if "os error 32" not in _sync_stderr and "os error 5" not in _sync_stderr:
+            err_console.print(
+                f"[yellow]Warning: uv sync failed (exit {_sync_result.returncode}). "
+                "The venv may be stale — run [cyan]uv sync[/cyan] manually if needed.[/yellow]"
+            )
 
     state = _load_state(root)
 
