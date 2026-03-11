@@ -28,3 +28,13 @@ packages = ["src/umbra"]
 
 [tool.hatch.build]
 sources = ["src"]
+
+# ─── Coverage (per-package) ────────────────────────────────────────────────────
+# Run with: uv run pytest tests/ --cov=packages/umbra-core/src --cov-fail-under=80
+[tool.coverage.run]
+source = ["src"]
+omit = ["*/__main__.py"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 80
