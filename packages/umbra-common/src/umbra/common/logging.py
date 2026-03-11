@@ -121,6 +121,37 @@ def _register_trace_level() -> None:
 
 _register_trace_level()
 
+# Keys whose values are always replaced with "***" in structured log output.
+_DEFAULT_REDACT_KEYS: frozenset[str] = frozenset(
+    {"password", "token", "api_key", "secret", "access_token", "refresh_token"}
+)
+
+
+def make_redact_processor(
+    keys: frozenset[str] | set[str] | None = None,
+) -> Any:
+    """Return a structlog processor that redacts sensitive event-dict values.
+
+    Any key whose name is in *keys* (case-sensitive) will have its value
+    replaced with the literal string ``"***"``.
+
+    Args:
+        keys: Set of key names to redact.  Defaults to
+              :data:`_DEFAULT_REDACT_KEYS` when ``None``.
+
+    Returns:
+        A callable compatible with the structlog processor chain.
+    """
+    _keys: frozenset[str] = frozenset(keys) if keys is not None else _DEFAULT_REDACT_KEYS
+
+    def _processor(_logger: Any, _method: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+        for key in _keys:
+            if key in event_dict:
+                event_dict[key] = "***"
+        return event_dict
+
+    return _processor
+
 
 class UmbraLogger(Protocol):
     """Logger interface that includes the custom ``trace`` level (level 5).
@@ -173,6 +204,7 @@ def configure_logging(
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
         structlog.processors.ExceptionRenderer(),
+        make_redact_processor(),
     ]
 
     if fmt == "json":
