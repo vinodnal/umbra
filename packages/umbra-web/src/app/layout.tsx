@@ -1,13 +1,19 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { DashboardShell } from '@/components/dashboard-shell';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { RoleProvider } from '@/lib/role-context';
+import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from 'sonner';
 
 export const metadata: Metadata = {
   title: { default: 'Umbra Dashboard', template: '%s · Umbra' },
   description: 'Umbra tunneling system management dashboard',
+};
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -16,7 +22,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-screen bg-background antialiased">
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
           <RoleProvider>
-            <DashboardShell>{children}</DashboardShell>
+            <ErrorBoundary>
+              <DashboardShell>{children}</DashboardShell>
+            </ErrorBoundary>
           </RoleProvider>
           <Toaster
             theme="dark"

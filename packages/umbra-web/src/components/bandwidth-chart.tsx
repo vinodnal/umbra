@@ -139,13 +139,3 @@ export function BandwidthChart({ stats }: BandwidthChartProps) {
     </div>
   );
 }
-
-interface DataPoint {
-  time: string;
-  sent: number;
-  received: number;
-}
-
-interface BandwidthChartProps {
-  stats: Stats | null;
-}

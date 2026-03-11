@@ -20,6 +20,7 @@ import {
   MonitorSmartphone,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { APP_VERSION, GITHUB_REPO_URL } from '@/lib/constants';
 import { Separator } from '@/components/ui/separator';
 import { useRole } from '@/lib/role-context';
 import { ApiEndpointSwitcher } from './api-endpoint-switcher';
@@ -90,7 +91,7 @@ export function Sidebar({ isMobileOpen = false, onMobileClose }: SidebarProps) {
           </div>
           <div className="ml-auto flex flex-col items-end gap-1">
             <span className="rounded-full bg-umbra-600/15 px-2 py-0.5 text-[10px] font-medium text-umbra-400 ring-1 ring-umbra-500/20">
-              v0.2
+              v{APP_VERSION}
             </span>
             {role && (
               <span
@@ -171,7 +172,7 @@ export function Sidebar({ isMobileOpen = false, onMobileClose }: SidebarProps) {
         <div className="space-y-2 p-4">
           <ApiEndpointSwitcher />
           <a
-            href="https://github.com/umbra-project/umbra"
+            href={GITHUB_REPO_URL}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"

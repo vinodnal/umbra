@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { motion, type Variants } from 'framer-motion';
 import {
   Activity,
@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Link2,
   KeyRound,
+  AlertTriangle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api, type TunnelStatus, type Stats, connectEventStream } from '@/lib/api';
@@ -28,6 +29,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 const container: Variants = {
   hidden: {},
@@ -48,6 +57,12 @@ export default function DashboardPage() {
   const [starting, setStarting] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    open: boolean;
+    title: string;
+    description: string;
+    onConfirm: () => void;
+  }>({ open: false, title: '', description: '', onConfirm: () => {} });
 
   const refresh = useCallback(async (manual = false) => {
     if (manual) setRefreshing(true);
@@ -102,31 +117,43 @@ export default function DashboardPage() {
   }, []);
 
   const stopDaemon = async () => {
-    if (!confirm('Send stop signal to the Umbra daemon?')) return;
-    setStopping(true);
-    try {
-      const r = await api.stop();
-      toast.success(r.message ?? 'Stop signal sent');
-      setTimeout(() => void refresh(), 2000);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to stop daemon');
-    } finally {
-      setStopping(false);
-    }
+    setConfirmDialog({
+      open: true,
+      title: 'Stop daemon',
+      description: 'Send a stop signal to the Umbra daemon? Active sessions will be terminated.',
+      onConfirm: async () => {
+        setStopping(true);
+        try {
+          const r = await api.stop();
+          toast.success(r.message ?? 'Stop signal sent');
+          setTimeout(() => void refresh(), 2000);
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : 'Failed to stop daemon');
+        } finally {
+          setStopping(false);
+        }
+      },
+    });
   };
 
   const restartDaemon = async () => {
-    if (!confirm('Restart the Umbra daemon? It will briefly stop and come back up automatically.')) return;
-    setRestarting(true);
-    try {
-      const r = await api.restart();
-      toast.success(r.message ?? 'Restarting…');
-      setTimeout(() => void refresh(), 4000);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to restart daemon');
-    } finally {
-      setRestarting(false);
-    }
+    setConfirmDialog({
+      open: true,
+      title: 'Restart daemon',
+      description: 'Restart the Umbra daemon? It will briefly stop and come back up automatically.',
+      onConfirm: async () => {
+        setRestarting(true);
+        try {
+          const r = await api.restart();
+          toast.success(r.message ?? 'Restarting…');
+          setTimeout(() => void refresh(), 4000);
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : 'Failed to restart daemon');
+        } finally {
+          setRestarting(false);
+        }
+      },
+    });
   };
 
   const startDaemon = async () => {
@@ -188,7 +215,43 @@ export default function DashboardPage() {
   };
 
   return (
-    <motion.div variants={container} initial="hidden" animate="show" className="space-y-8">
+    <>
+      {/* Confirmation dialog — replaces browser confirm() */}
+      <Dialog
+        open={confirmDialog.open}
+        onOpenChange={(open) => setConfirmDialog((d) => ({ ...d, open }))}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-400" />
+              {confirmDialog.title}
+            </DialogTitle>
+            <DialogDescription>{confirmDialog.description}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setConfirmDialog((d) => ({ ...d, open: false }))}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                setConfirmDialog((d) => ({ ...d, open: false }));
+                void confirmDialog.onConfirm();
+              }}
+            >
+              Confirm
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <motion.div variants={container} initial="hidden" animate="show" className="space-y-8">
       {/* Page header */}
       <motion.div variants={item} className="flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -468,5 +531,6 @@ export default function DashboardPage() {
         </Card>
       </motion.div>
     </motion.div>
+    </>
   );
 }

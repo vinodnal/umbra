@@ -198,7 +198,7 @@ export default function KeysPage() {
                     <div className="space-y-1.5">
                       {keyInfo.allowed_clients.map((fp, i) => (
                         <div
-                          key={i}
+                          key={`${fp}-${i}`}
                           className="flex items-center justify-between rounded-md bg-secondary/40 px-3 py-2"
                         >
                           <code className="font-mono text-xs text-foreground/80">{fp}</code>

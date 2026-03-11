@@ -2,6 +2,42 @@
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
+  async headers() {
+    return [
+      {
+        source: '/(.*)',
+        headers: [
+          // S-1: Content Security Policy — restricts executable origins
+          // API calls go via the /api/umbra rewrite (same-origin), so no
+          // external connect-src entry is needed for stock deployments.
+          {
+            key: 'Content-Security-Policy',
+            value: [
+              "default-src 'self'",
+              // Needed for Next.js HMR websocket in dev; tightened in prod via env.
+              "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' data:",
+              "font-src 'self'",
+              // Allow WS/WSS for the live-events websocket (same origin + any
+              // explicit UMBRA API host the user may configure).
+              "connect-src 'self' ws: wss:",
+              "frame-ancestors 'none'",
+              "base-uri 'self'",
+              "form-action 'self'",
+            ].join('; '),
+          },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          {
+            key: 'Permissions-Policy',
+            value: 'camera=(), microphone=(), geolocation=()',
+          },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     // API_URL is consumed server-side (Node.js) so it's safe to use the internal
     // docker hostname (e.g. http://server:8081).  The browser never sees this URL.

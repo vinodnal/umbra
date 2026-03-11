@@ -7,6 +7,9 @@
  *  3. Relative /api/umbra — proxied through Next.js rewrites (prod default)
  */
 
+import { logger } from '@/lib/logger';
+import { API_REQUEST_TIMEOUT_MS } from '@/lib/constants';
+
 /**
  * Returns the API v1 base URL to use for all REST calls.
  * Call this dynamically (not once at module load) so localStorage changes are
@@ -56,17 +59,35 @@ export function getWsUrl(): string {
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${getApiBase()}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...init,
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), API_REQUEST_TIMEOUT_MS);
+  const url = `${getApiBase()}${path}`;
 
-  if (!res.ok) {
-    const msg = await res.text().catch(() => res.statusText);
-    throw new Error(`API ${res.status}: ${msg}`);
+  try {
+    const res = await fetch(url, {
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      ...init,
+    });
+
+    if (!res.ok) {
+      const msg = await res.text().catch(() => res.statusText);
+      const err = new Error(`API ${res.status}: ${msg}`);
+      logger.warn('api', `Request failed: ${path}`, { status: res.status, message: msg });
+      throw err;
+    }
+
+    logger.debug('api', `OK ${path}`, { status: res.status });
+    return res.json() as Promise<T>;
+  } catch (e) {
+    if (e instanceof DOMException && e.name === 'AbortError') {
+      logger.error('api', `Request timed out: ${path}`, { timeoutMs: API_REQUEST_TIMEOUT_MS });
+      throw new Error(`Request timed out after ${API_REQUEST_TIMEOUT_MS / 1000}s`);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
-
-  return res.json() as Promise<T>;
 }
 
 // ── Types ────────────────────────────────────────────────────────────────────

@@ -32,6 +32,7 @@ export default function LogsPage() {
   const [source, setSource] = useState('');
   const [autoScroll, setAutoScroll] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -39,6 +40,9 @@ export default function LogsPage() {
       try {
         const data = await api.logs(200, level === 'all' ? undefined : level, source || undefined);
         setLogs(data);
+        setError('');
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load logs');
       } finally {
         setLoading(false);
       }
@@ -127,6 +131,12 @@ export default function LogsPage() {
         </div>
       </div>
 
+      {error && (
+        <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+
       {/* Log pane */}
       <Card className="flex-1 overflow-hidden">
         <CardContent className="h-full p-0">
@@ -146,7 +156,7 @@ export default function LogsPage() {
                     const style = LEVEL_STYLES[log.level] ?? LEVEL_STYLES.info;
                     return (
                       <tr
-                        key={i}
+                        key={`${log.timestamp}-${i}`}
                         className="group border-b border-border/30 hover:bg-secondary/30"
                       >
                         <td className="select-none whitespace-nowrap py-1 pl-4 pr-3 text-muted-foreground/60">
