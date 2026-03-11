@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import contextlib
 import os
 
@@ -237,7 +238,7 @@ class DnsTransport(BaseTransport):
                     await self._ingest_txt_answers(resp)
             except asyncio.CancelledError:
                 return
-            except Exception as exc:
+            except (OSError, dns.exception.DNSException, ValueError) as exc:  # network or DNS error
                 log.warning("dns.poll_error", error=str(exc))
 
     async def _ingest_txt_answers(self, resp: dns.message.Message) -> None:
@@ -256,7 +257,7 @@ class DnsTransport(BaseTransport):
                             self._record_received(len(payload))
                             await self._recv_queue.put(payload)
                             self._downstream_seq += 1
-                    except Exception as exc:
+                    except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
                         log.warning("dns.decode_error", raw=raw[:20], error=str(exc))
 
     async def _query(
