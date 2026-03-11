@@ -143,14 +143,12 @@ class SocialTransport(BaseTransport):
                     "social.recv_queue_full",
                     transport=str(self.transport_id),
                 )
-        except Exception as exc:
+        except (ValueError, UnicodeDecodeError) as exc:  # encoding decode error
             log.debug(
                 "social.decode_error",
                 transport=str(self.transport_id),
                 error=str(exc),
             )
-
-    # ──────────────────────────────────────── Abstract hooks ──────────────────
 
     @abstractmethod
     async def _platform_setup(self, address: str, **kwargs: Any) -> None:  # noqa: ANN401

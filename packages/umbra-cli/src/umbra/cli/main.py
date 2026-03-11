@@ -295,7 +295,7 @@ def config_validate(
         for error in exc.errors():
             err_console.print(f"  {' → '.join(str(x) for x in error['loc'])}: {error['msg']}")
         raise typer.Exit(1)  # noqa: B904
-    except Exception as exc:
+    except (OSError, ValueError) as exc:  # file I/O or TOML parse error not covered above
         err_console.print(f"Error reading {config!r}: {exc}")
         raise typer.Exit(1)  # noqa: B904
 
@@ -415,7 +415,7 @@ def config_set(
     except ConfigError as exc:
         err_console.print(f"Config error: {exc}")
         raise typer.Exit(1)  # noqa: B904
-    except Exception as exc:
+    except (OSError, ValueError) as exc:  # file I/O or serialisation error not covered above
         err_console.print(f"Error: {exc}")
         raise typer.Exit(1)  # noqa: B904
 
@@ -1111,10 +1111,11 @@ def logs(
 
             try:
                 from umbra.common.config import UmbraConfig
+                from umbra.common.errors import ConfigError
 
                 cfg = UmbraConfig.from_toml(cfg_path)
                 resolved = cfg.general.log.file
-            except Exception as exc:
+            except (ConfigError, OSError, ValueError) as exc:
                 err_console.print(f"Cannot load config {cfg_path!r}: {exc}")
                 raise typer.Exit(1)  # noqa: B904
 

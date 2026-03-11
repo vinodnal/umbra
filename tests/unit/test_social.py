@@ -14,6 +14,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+# Test-only placeholders — never use in production
+_TEST_SESSION_TOKEN = "umbra-test-session-token-DO-NOT-USE"
+_TEST_TWITTER_PASSWORD = "umbra-test-twitter-pass-DO-NOT-USE"
+_TEST_TRANSPORT_PASSWORD = "umbra-test-transport-pass-DO-NOT-USE"
+
 # ─── SessionStore ───────────────────────────────────────────────────────────────
 
 
@@ -22,9 +27,9 @@ class TestSessionStore:
         from umbra.transport.social.session_store import SessionStore
 
         store = SessionStore(tmp_path, platform="test")  # type: ignore[arg-type]
-        store.save("alice", {"token": "abc123"})
+        store.save("alice", {"token": _TEST_SESSION_TOKEN})
         data = store.load("alice")
-        assert data == {"token": "abc123"}
+        assert data == {"token": _TEST_SESSION_TOKEN}
 
     def test_load_missing_returns_none(self, tmp_path: pytest.TempPathFactory) -> None:
         from umbra.transport.social.session_store import SessionStore
@@ -184,7 +189,7 @@ class TestTwitterConfig:
         cfg = TwitterConfig(
             username="relay_bot",
             email="relay@example.com",
-            password="hunter2",
+            password=_TEST_TWITTER_PASSWORD,
             poll_interval=5.0,
             max_message_size=1200,
         )
@@ -226,7 +231,7 @@ def twitter_transport(tmp_path: pytest.TempPathFactory, twikit_client_mock: Magi
     transport = TwitterTransport(
         username="testuser",
         email="test@example.com",
-        password="pw",
+        password=_TEST_TRANSPORT_PASSWORD,
         session_dir=str(tmp_path),  # type: ignore[arg-type]
         encoding="base64",  # use base64 for simpler test assertions
         rate_limit="60/second",  # no practical limit in tests

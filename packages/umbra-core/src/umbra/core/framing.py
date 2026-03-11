@@ -116,7 +116,13 @@ class FrameDecoder:
             _up = msgpack.Unpacker(raw=False, max_buffer_size=len(frame_bytes))
             _up.feed(frame_bytes)
             msg: dict[str, Any] = cast("dict[str, Any]", _up.unpack())
-        except Exception as exc:
+        except (
+            msgpack.exceptions.ExtraData,
+            msgpack.exceptions.UnpackValueError,
+            ValueError,
+        ) as exc:
+            # msgpack-specific decoding errors are wrapped in FramingError for
+            # callers to handle as protocol-level failures.
             raise FramingError(f"msgpack decode error: {exc}") from exc
 
         if not isinstance(msg, dict):

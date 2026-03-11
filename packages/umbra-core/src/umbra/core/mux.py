@@ -26,6 +26,7 @@ Flags:
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 from dataclasses import dataclass
 from enum import IntEnum
@@ -298,9 +299,20 @@ class Multiplexer:
         while not self._closed:
             try:
                 raw = await self._transport.recv(max_bytes=65535)
-            except Exception as _exc:
+            except (asyncio.CancelledError, OSError) as _exc:
+                # Transport-level cancellation or OS errors (socket closed, etc.).
                 log.debug("mux.run_transport_error", error=str(_exc))
                 break
+            except Exception as _exc:
+                # Unexpected transport error mapped to a TransportError if available.
+                from umbra.common.errors import TransportError
+
+                if isinstance(_exc, TransportError):
+                    log.debug("mux.run_transport_error", error=str(_exc))
+                else:
+                    # Re-raise unexpected exceptions so they are visible during
+                    # development/testing rather than being silently swallowed.
+                    raise
 
             log.trace("mux.recv_raw", raw_len=len(raw))
             if len(raw) < _MUX_HEADER_LEN:

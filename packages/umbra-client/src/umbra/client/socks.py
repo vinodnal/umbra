@@ -77,9 +77,8 @@ class Socks5Server:
         async def handler(stream: anyio.abc.ByteStream) -> None:
             try:
                 await self._handle_connection(stream)
-            except Exception as exc:
+            except (OSError, TransportError, ProtocolError) as exc:
                 log.warning("socks5.connection_error", error=str(exc))
-            finally:
                 await stream.aclose()
 
         listener = await anyio.create_tcp_listener(local_host=host, local_port=int(port_str))
@@ -116,7 +115,7 @@ class Socks5Server:
         log.debug("socks5.connect", destination=destination)
         try:
             tunnel_stream = await self._connect_fn(destination)
-        except Exception as exc:
+        except (TransportError, OSError) as exc:  # tunnel connection refused or network error
             await stream.send(_socks5_reply(_REP_CONN_REFUSED))
             msg = f"SOCKS5: failed to open tunnel to {destination!r}: {exc}"
             raise TransportError(msg) from exc

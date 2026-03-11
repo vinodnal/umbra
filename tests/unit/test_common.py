@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import pytest
 
+# Test-only placeholders — never use in production
+_TEST_API_KEY_SECRET = "umbra-test-api-secret-key-DO-NOT-USE"
+_TEST_API_KEY_MY_SECRET = "umbra-test-my-secret-key-DO-NOT-USE"
+
 # ─── errors ────────────────────────────────────────────────────────────────────
 
 
@@ -1012,11 +1016,11 @@ class TestCrossFieldValidation:
                 "api": {
                     "enabled": True,
                     "cors_origins": ["https://myapp.example.com"],
-                    "api_key": "secret-key",
+                    "api_key": _TEST_API_KEY_SECRET,
                 }
             }
         )
-        assert cfg.api.api_key == "secret-key"
+        assert cfg.api.api_key == _TEST_API_KEY_SECRET
 
     def test_api_non_local_origin_without_api_key_fails(self) -> None:
         from pydantic import ValidationError
@@ -1119,10 +1123,10 @@ class TestEnvOverrides:
         from umbra.common.config import ConfigManager
 
         path = self._make_toml(tmp_path, '[api]\napi_key = ""\n')
-        monkeypatch.setenv("UMBRA_API__API_KEY", "my-secret-key")
+        monkeypatch.setenv("UMBRA_API__API_KEY", _TEST_API_KEY_MY_SECRET)
         mgr = ConfigManager(path)
         mgr.load()
-        assert mgr.get().api.api_key == "my-secret-key"
+        assert mgr.get().api.api_key == _TEST_API_KEY_MY_SECRET
 
     def test_numeric_field_override(
         self, tmp_path: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch

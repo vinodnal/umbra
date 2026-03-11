@@ -222,7 +222,7 @@ class WhatsAppTransport(BaseTransport):
                 self._bridge.terminate()
                 with anyio.move_on_after(5):
                     await self._bridge.wait()
-            except Exception as exc:
+            except (OSError, anyio.ClosedResourceError) as exc:  # subprocess I/O or closed stream
                 log.debug("whatsapp.close_error", exc=str(exc))
             self._bridge = None
             self._bridge_stdout = None

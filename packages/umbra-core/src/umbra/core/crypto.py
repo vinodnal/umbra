@@ -26,6 +26,7 @@ from pathlib import Path
 import struct
 from typing import NamedTuple
 
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.hashes import BLAKE2s, Hash
@@ -139,7 +140,7 @@ def _decrypt(key: bytes, nonce: int, ad: bytes, ciphertext: bytes) -> bytes:
     cipher = ChaCha20Poly1305(key)
     try:
         return cipher.decrypt(nonce_bytes, ciphertext, ad)
-    except Exception as exc:
+    except InvalidTag as exc:  # authentication tag mismatch — ciphertext is corrupt or wrong key
         raise DecryptionError(f"AEAD decryption failed: {exc}") from exc
 
 

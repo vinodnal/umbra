@@ -25,6 +25,15 @@ import pytest
 if TYPE_CHECKING:
     from pathlib import Path
 
+# Test-only placeholders — never use in production
+_TEST_MESSENGER_PASSWORD = "umbra-test-messenger-pass-DO-NOT-USE"
+_TEST_INSTAGRAM_PASSWORD = "umbra-test-instagram-pass-DO-NOT-USE"
+_TEST_TWITTER_PASSWORD = "umbra-test-twitter-pass-DO-NOT-USE"
+_TEST_API_KEY_SECRET = "umbra-test-api-secret-DO-NOT-USE"
+_TEST_API_KEY_SUPERSECRET = "umbra-test-api-supersecret-DO-NOT-USE"
+_TEST_API_KEY_MY_SECRET = "umbra-test-my-api-secret-DO-NOT-USE"
+_TEST_ENV_API_KEY = "umbra-test-env-api-key-DO-NOT-USE"
+
 # ═══════════════════════════════════════════════════════════════════════════════
 # Helpers
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -469,9 +478,9 @@ class TestMessengerConfig:
     def test_credentials_set(self) -> None:
         from umbra.common.config import MessengerConfig
 
-        t = MessengerConfig(username="user@example.com", password="s3cr3t")
+        t = MessengerConfig(username="user@example.com", password=_TEST_MESSENGER_PASSWORD)
         assert t.username == "user@example.com"
-        assert t.password == "s3cr3t"
+        assert t.password == _TEST_MESSENGER_PASSWORD
 
 
 class TestInstagramConfig:
@@ -489,7 +498,7 @@ class TestInstagramConfig:
     def test_credentials_set(self) -> None:
         from umbra.common.config import InstagramConfig
 
-        t = InstagramConfig(username="iguser", password="igpass")
+        t = InstagramConfig(username="iguser", password=_TEST_INSTAGRAM_PASSWORD)
         assert t.username == "iguser"
 
 
@@ -544,7 +553,7 @@ class TestTwitterConfig:
         t = TwitterConfig(
             username="twituser",
             email="tw@example.com",
-            password="twpass",
+            password=_TEST_TWITTER_PASSWORD,
             address="123456789",
         )
         assert t.username == "twituser"
@@ -695,10 +704,10 @@ class TestUmbraConfig:
         cfg = UmbraConfig(
             api=ApiConfig(
                 cors_origins=["https://external.example.com"],
-                api_key="secret",
+                api_key=_TEST_API_KEY_SECRET,
             )
         )
-        assert cfg.api.api_key == "secret"
+        assert cfg.api.api_key == _TEST_API_KEY_SECRET
 
     def test_cross_field_api_disabled_no_key_ok(self) -> None:
         from umbra.common.config import ApiConfig, UmbraConfig
@@ -731,7 +740,7 @@ class TestUmbraConfig:
 
         write_toml(
             tmp_path / "umbra.toml",
-            """
+            f"""
 [general]
 mode = "server"
 private_key = "keys/srv.key"
@@ -751,7 +760,7 @@ dns_resolver = "https://dns.google/dns-query"
 [api]
 enabled = true
 listen = "127.0.0.1:8081"
-api_key = "supersecret"
+api_key = "{_TEST_API_KEY_SUPERSECRET}"
 cors_origins = ["http://localhost:3000"]
 
 [metrics]
@@ -784,7 +793,7 @@ poll_interval = 500
         assert cfg.server.max_sessions == 42
         assert cfg.server.max_stream_bandwidth == 1_048_576
         assert cfg.server.dns_resolver == "https://dns.google/dns-query"
-        assert cfg.api.api_key == "supersecret"
+        assert cfg.api.api_key == _TEST_API_KEY_SUPERSECRET
         assert cfg.metrics.enabled is False
         assert cfg.transport["raw-tcp"].enabled is True
         assert cfg.transport["dns"].domain == "tunnel.example.com"  # type: ignore[union-attr]
@@ -908,12 +917,12 @@ class TestToToml:
 
         cfg = UmbraConfig(
             api=ApiConfig(
-                api_key="my-secret",
+                api_key=_TEST_API_KEY_MY_SECRET,
                 cors_origins=["http://localhost:3000"],
             )
         )
         _, data = self._roundtrip(cfg)
-        assert data["api"]["api_key"] == "my-secret"
+        assert data["api"]["api_key"] == _TEST_API_KEY_MY_SECRET
 
     def test_transport_none_fields_excluded(self) -> None:
         """Optional None fields in transport configs must not reach tomli_w."""
@@ -1496,10 +1505,10 @@ class TestEnvOverrides:
     def test_api_key_override(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         from umbra.common.config import UmbraConfig
 
-        monkeypatch.setenv("UMBRA_API__API_KEY", "env-secret")
+        monkeypatch.setenv("UMBRA_API__API_KEY", _TEST_ENV_API_KEY)
         p = write_toml(tmp_path / "u.toml", '[api]\nenabled = true\napi_key = ""\n')
         cfg = UmbraConfig.from_toml(p)
-        assert cfg.api.api_key == "env-secret"
+        assert cfg.api.api_key == _TEST_ENV_API_KEY
 
     def test_server_max_sessions_override(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

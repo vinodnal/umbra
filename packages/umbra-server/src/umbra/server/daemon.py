@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING
 
 import anyio
 
-from umbra.common.errors import AuthError, HandshakeError, TransportError
+from umbra.common.errors import AuthError, HandshakeError, ProtocolError, TransportError
 from umbra.common.logging import configure_logging, get_logger
 from umbra.common.types import (
     KeyFingerprint,
@@ -268,7 +268,7 @@ class ServerDaemon:
         try:
             with anyio.CancelScope(shield=True):
                 await self._run_api()
-        except Exception as exc:
+        except (OSError, RuntimeError) as exc:  # API server failed to bind or crashed unexpectedly
             log.error("api.crashed", error=str(exc), exc_info=True)
             log.warning("api.disabled", reason="see api.crashed log entry above")
 
@@ -316,7 +316,7 @@ class ServerDaemon:
         except HandshakeError as exc:
             log.warning("server.handshake_failed", error=str(exc), remote=remote_addr)
             return
-        except Exception as exc:
+        except (TransportError, OSError) as exc:  # unexpected transport or I/O error during accept
             log.error("server.accept_error", error=str(exc), remote=remote_addr, exc_info=True)
             return
 
@@ -352,9 +352,8 @@ class ServerDaemon:
                 session.cancel_scope = tg.cancel_scope
                 tg.start_soon(session_conn.run)
                 tg.start_soon(self._serve_session, session_conn, session.session_id)
-        except Exception as exc:
+        except (TransportError, ProtocolError, OSError) as exc:  # session-level error
             log.warning("server.session_error", session_id=session.session_id, error=str(exc))
-        finally:
             self._sessions.remove(session.session_id)
             if client_pub:
                 self._access.on_session_closed(client_pub)
@@ -375,9 +374,7 @@ class ServerDaemon:
             while True:
                 try:
                     mux_stream, destination = await conn.accept_stream()
-                except Exception as exc:
-                    # The mux run loop has ended (EOF, decryption error, etc.).
-                    # Log and break to let the session task group exit cleanly.
+                except (TransportError, ProtocolError, EOFError, OSError) as exc:
                     log.debug(
                         "server.accept_stream_ended",
                         session_id=str(session_id),
@@ -406,7 +403,7 @@ class ServerDaemon:
                 ) -> None:
                     try:
                         await h.run()
-                    except Exception as exc:
+                    except (TransportError, ProtocolError, OSError, EOFError) as exc:
                         log.debug(
                             "server.stream_error",
                             destination=h._destination,
@@ -457,7 +454,7 @@ def _load_allowed_keys(keys_dir: str) -> set[bytes]:
                         file=str(pub_file),
                         error=f"decoded to {len(decoded)} bytes, expected 32",
                     )
-        except Exception as exc:
+        except (OSError, ValueError) as exc:  # unreadable file or invalid key encoding
             log.warning("server.bad_key_file", file=str(pub_file), error=str(exc))
     return keys
 
