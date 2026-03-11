@@ -1,13 +1,23 @@
 name: Docker Publish
 
 on:
+  # Fires automatically when the Release workflow completes on main.
+  # Required because tags pushed by GITHUB_TOKEN (from the bump workflow)
+  # do NOT trigger push.tags events — workflow_run is not affected by this
+  # restriction. This mirrors the same pattern used in release.yml.
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+    branches: [main]
+  # Fires when a maintainer pushes a tag manually (using a PAT or hotfix).
   push:
     tags:
       - "v*.*.*"
+  # Manual trigger — useful for re-publishing a specific tag or latest.
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image tag (e.g. latest, v1.0.0)"
+        description: "Image tag to publish (e.g. v1.0.0 or latest)"
         required: true
         default: "latest"
 
@@ -16,9 +26,56 @@ env:
   IMAGE_PREFIX: ${{ github.repository_owner }}/umbra
 
 jobs:
+  # ── Guard ────────────────────────────────────────────────────────────────────
+  # Resolve the exact version tag to build, and skip if Release did not succeed.
+  guard:
+    name: Resolve tag
+    runs-on: ubuntu-latest
+    outputs:
+      should_publish: ${{ steps.decide.outputs.should_publish }}
+      tag: ${{ steps.decide.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - id: decide
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
+            # Only proceed if the upstream Release job succeeded.
+            if [[ "${{ github.event.workflow_run.conclusion }}" != "success" ]]; then
+              echo "Release did not succeed — skipping Docker publish."
+              echo "should_publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git fetch --tags
+            TAG=$(git describe --tags --abbrev=0 HEAD)
+            TAG_SHA=$(git rev-list -n1 "${TAG}" 2>/dev/null || true)
+            HEAD_SHA=$(git rev-parse HEAD)
+            if [[ "$TAG_SHA" != "$HEAD_SHA" ]]; then
+              echo "Tag ${TAG} is not at HEAD — skipping."
+              echo "should_publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          elif [[ "${{ github.event_name }}" == "push" ]]; then
+            # push.tags path (manual PAT push / hotfix)
+            TAG="${{ github.ref_name }}"
+            echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          else
+            # workflow_dispatch — use provided input
+            echo "tag=${{ github.event.inputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ── Build & push ─────────────────────────────────────────────────────────────
   build-and-push:
     name: Build & push ${{ matrix.target }}
     runs-on: ubuntu-latest
+    needs: guard
+    if: needs.guard.outputs.should_publish == 'true'
     permissions:
       contents: read
       packages: write
@@ -38,6 +95,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          # Check out the exact tag commit so Docker layers are reproducible.
+          ref: ${{ needs.guard.outputs.tag }}
 
       - name: Log in to Container Registry
         uses: docker/login-action@v4
@@ -52,10 +112,10 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}-${{ matrix.target }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/') && !contains(github.ref, '-') }}
-            type=raw,value=${{ github.event.inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=${{ needs.guard.outputs.tag }}
+            type=semver,pattern={{version}},value=${{ needs.guard.outputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ needs.guard.outputs.tag }}
+            type=raw,value=latest,enable=${{ !contains(needs.guard.outputs.tag, '-') }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
