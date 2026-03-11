@@ -16,7 +16,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from rich.console import Console
 from rich.markup import escape as _markup_escape
@@ -114,7 +114,9 @@ def _start_component(root: Path, state: dict[str, Any], name: str, *, reload: bo
     cfg = _COMPONENTS[name]
 
     # Check for port conflicts with foreign processes before spawning.
-    ports_to_check = [p for p in (cfg.get("port"), cfg.get("api_port")) if p]
+    ports_to_check: list[int] = [
+        cast("int", p) for p in (cfg.get("port"), cfg.get("api_port")) if p is not None
+    ]
     for port in ports_to_check:
         if _port_in_use(port):
             owner = _port_owner(port)
@@ -871,7 +873,7 @@ def dev_ps() -> None:
         if info:
             pid = info.get("pid", -1)
             alive = _pid_alive(pid)
-            primary_port = _COMPONENTS[name]["port"]
+            primary_port: int = cast("int", _COMPONENTS[name]["port"])
             port_up = _port_in_use(primary_port) if alive else False
             if alive:
                 status = (
