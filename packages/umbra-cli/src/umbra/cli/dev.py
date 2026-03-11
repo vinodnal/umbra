@@ -166,7 +166,9 @@ def _start_component(root: Path, state: dict[str, Any], name: str, *, reload: bo
             del state[name]
             _save_state(root, state)
             return False
-        status = "[green]ready[/green]" if came_up else "[yellow]started (port not yet open)[/yellow]"
+        status = (
+            "[green]ready[/green]" if came_up else "[yellow]started (port not yet open)[/yellow]"
+        )
         console.print(status)
     console.print(
         f"[green]{name:8s}[/green]  started (PID {proc.pid}) "
@@ -293,8 +295,8 @@ def _port_owner(port: int) -> str:
     """Best-effort: return 'PID <n>' or '' if we can't determine the owner."""
     try:
         if sys.platform == "win32":
-            out = subprocess.check_output(  # noqa: S603 S607
-                ["netstat", "-ano"],
+            out = subprocess.check_output(
+                ["netstat", "-ano"],  # noqa: S607
                 stderr=subprocess.DEVNULL,
                 text=True,
             )
@@ -304,8 +306,8 @@ def _port_owner(port: int) -> str:
                 if len(parts) >= 5 and f":{port}" in parts[1]:
                     return f"PID {parts[-1]}"
         else:
-            out = subprocess.check_output(  # noqa: S603 S607
-                ["lsof", "-ti", f"TCP:{port}"],
+            out = subprocess.check_output(  # noqa: S603
+                ["lsof", "-ti", f"TCP:{port}"],  # noqa: S607
                 stderr=subprocess.DEVNULL,
                 text=True,
             )
@@ -809,7 +811,9 @@ def dev_down(
     state = _load_state(root)
 
     # Auto-prune entries for processes that already exited.
-    stale = [k for k, v in state.items() if not k.startswith("_") and not _pid_alive(v.get("pid", -1))]
+    stale = [
+        k for k, v in state.items() if not k.startswith("_") and not _pid_alive(v.get("pid", -1))
+    ]
     for k in stale:
         del state[k]
     if stale:
