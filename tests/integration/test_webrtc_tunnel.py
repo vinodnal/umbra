@@ -89,7 +89,6 @@ async def _run_answerer(
 
 @pytest.fixture()
 async def signaling_server() -> AsyncGenerator[WebRTCSignalingServer, None]:  # noqa: F821
-
     sig = WebRTCSignalingServer(host="127.0.0.1", port=_SIG_PORT)
     await sig.start()
     yield sig

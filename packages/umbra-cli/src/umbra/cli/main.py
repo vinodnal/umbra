@@ -300,6 +300,7 @@ def config_validate(
         raise typer.Exit(1)  # noqa: B904
 
 
+@config_app.command("reload")
 def config_reload(
     api_url: str = typer.Option(
         _DEFAULT_SERVER_API, "--api", help="Explicit API URL (overrides --role)."
@@ -419,6 +420,7 @@ def config_set(
         raise typer.Exit(1)  # noqa: B904
 
 
+@config_app.command("env")
 def config_env(
     section: str = typer.Argument("", help="Section to filter (omit for all sections)."),
     config: str = typer.Option("umbra.toml", "--config", "-c", help="Config file path."),
@@ -1116,6 +1118,8 @@ def logs(
             except (ConfigError, OSError, ValueError) as exc:
                 err_console.print(f"Cannot load config {cfg_path!r}: {exc}")
                 raise typer.Exit(1)  # noqa: B904
+
+        if not resolved:
             err_console.print(
                 "No log file configured.\n"
                 'Set [bold]file = "logs/daemon.log"[/bold] under [general.log] '
