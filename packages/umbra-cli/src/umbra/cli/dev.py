@@ -1223,10 +1223,11 @@ def dev_doctor() -> None:
         if cfg_path.exists():
             try:
                 from umbra.common.config import UmbraConfig
+                from umbra.common.errors import ConfigError
 
                 UmbraConfig.from_toml(cfg_path)
                 config_checks.append((f"config/{cfg_name} (valid)", True, ""))
-            except Exception as exc:
+            except (ConfigError, OSError, ValueError) as exc:
                 config_checks.append((f"config/{cfg_name}", False, str(exc)[:80]))
         else:
             config_checks.append((f"config/{cfg_name}", False, "file not found"))
