@@ -11,6 +11,7 @@ import queue
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -111,6 +112,17 @@ def _start_component(root: Path, state: dict[str, Any], name: str, *, reload: bo
         return True
 
     cfg = _COMPONENTS[name]
+
+    # Check for port conflicts with foreign processes before spawning.
+    ports_to_check = [p for p in (cfg.get("port"), cfg.get("api_port")) if p]
+    for port in ports_to_check:
+        if _port_in_use(port):
+            err_console.print(
+                f"{name}: port :{port} is already in use by another process.\n"
+                f"  Stop whatever is holding it and retry, or check with: "
+                f"[cyan]umbra dev doctor[/cyan]"
+            )
+            return False
     log_dir = root / _DEV_LOG_DIR
     log_dir.mkdir(exist_ok=True)
     log_file = log_dir / f"{name}.log"
@@ -229,6 +241,17 @@ def _kill_pid(pid: int) -> None:
                 time.sleep(0.5)
     except (ProcessLookupError, OSError):
         pass
+
+
+def _port_in_use(port: int) -> bool:
+    """Return True if something is already listening on *port* on 127.0.0.1."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.3)
+        try:
+            s.connect(("127.0.0.1", port))
+            return True
+        except (ConnectionRefusedError, OSError):
+            return False
 
 
 def _run(cmd: list[str], cwd: Path, check: bool = True) -> int:
@@ -652,6 +675,12 @@ def dev_up(
         if component == "all"
         else [c.strip() for c in component.split(",")]
     )
+
+    # Ensure JS dependencies are installed before starting the web component.
+    if "web" in components_to_start:
+        console.print("[dim]Installing JS dependencies...[/dim]", end=" ")
+        _run(["pnpm", "install"], cwd=root, check=False)
+        console.print("[dim]done[/dim]")
 
     for name in components_to_start:
         if name not in _COMPONENTS:
