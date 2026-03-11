@@ -53,6 +53,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
 from umbra.common.config import UmbraConfig
+from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger
 from umbra.common.utils import format_bytes, format_duration
 from umbra.common.version import get_version
@@ -557,7 +558,7 @@ def create_app(
         try:
             parsed = tomllib.loads(body.raw)
             UmbraConfig.model_validate(parsed)
-        except Exception as exc:
+        except (tomllib.TOMLDecodeError, ValueError) as exc:  # TOML or Pydantic error
             raise HTTPException(status_code=422, detail=f"Invalid configuration: {exc}") from exc
 
         config_path = _find_config_path() or "umbra.toml"
@@ -592,7 +593,7 @@ def create_app(
                     data = tomllib.load(f)
                 UmbraConfig.model_validate(data)
                 return ValidateConfigResponse(valid=True, message="Configuration is valid ✓")
-            except Exception as exc:
+            except (OSError, ValueError) as exc:  # TOML read/parse or Pydantic validation error
                 return ValidateConfigResponse(valid=False, message=str(exc))
         return ValidateConfigResponse(valid=False, message="No umbra.toml found")
 
@@ -621,7 +622,7 @@ def create_app(
             with Path(config_path).open("rb") as f:
                 data = tomllib.load(f)
             new_cfg = UmbraConfig.model_validate(data)
-        except Exception as exc:
+        except (OSError, ValueError) as exc:  # file I/O, TOML parse, or Pydantic validation failure
             raise HTTPException(status_code=422, detail=f"Invalid config: {exc}") from exc
 
         reloaded: list[str] = []
@@ -862,7 +863,7 @@ def create_app(
 
             with contextlib.suppress(Exception):
                 setattr(cfg, section, _FALLBACK_MODELS[section].model_validate(merged_section))
-        except Exception as exc:
+        except (OSError, ValueError) as exc:  # file I/O, TOML, or Pydantic validation error
             raise HTTPException(status_code=422, detail=f"Invalid config: {exc}") from exc
 
         # Identify hot-reloadable fields that were touched.
@@ -1141,10 +1142,9 @@ def create_app(
             async def _do_reconnect() -> None:
                 try:
                     await reconnect_fn(name)
-                except Exception as exc:
+                except (TransportError, OSError, RuntimeError) as exc:  # reconnect failed
                     log.warning("api.transport_restart_failed", transport=name, error=str(exc))
 
-            background_tasks.add_task(_do_reconnect)
             log.info("api.transport_restart_scheduled", transport=name)
             return OkResponse(message=f"Transport '{name}' restarting — reconnecting immediately.")
 
