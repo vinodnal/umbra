@@ -5,6 +5,42 @@ All notable changes to Umbra are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] — 2026-03-11
+
+### Added
+- **cli**: Run pnpm install before starting web in dev up by @vinodnal ([`8c482b1`](https://github.com/vinodnal/umbra/commit/8c482b1c8717167f94d8526720a4306281f29f5f))
+- **cli**: Detect port conflicts and auto-install JS deps in dev up ([`b16e17a`](https://github.com/vinodnal/umbra/commit/b16e17ab322998504f7562d397093ada933293e3))
+- **cli**: Improve dev up/down/ps startup and shutdown ([`6c0a5a5`](https://github.com/vinodnal/umbra/commit/6c0a5a52968aaf5f06373f4e6432fccd009785c3))
+
+
+### Changed
+- **client**: Migrate transport_manager.py to anyio.Lock for async lock management by @vinodnal ([`7905049`](https://github.com/vinodnal/umbra/commit/7905049838d2559d6931ae09b2dc8aa316c4ba6b))
+- **server**: Migrate queue management to anyio streams for improved portability by @vinodnal ([`6e922e2`](https://github.com/vinodnal/umbra/commit/6e922e258f085fc38bca1ee099221d64555d0cc1))
+
+
+### Documentation
+- **webrtc**: Update module note to clarify asyncio dependency and migration limitations by @vinodnal ([`0d0aad0`](https://github.com/vinodnal/umbra/commit/0d0aad009159bae5293865ffc60267bb66855f09))
+- **security**: Add secret provisioning guidelines ([`3d0326d`](https://github.com/vinodnal/umbra/commit/3d0326d1403c589c88a22ef4a263dd5b6aec0354))
+
+
+### Fixed
+- **test**: Correct metrics smoke test port from 9100 to 8081 by @vinodnal ([`12aeb50`](https://github.com/vinodnal/umbra/commit/12aeb5009230126b8178debc756174d915f2c0a7))
+- **config**: Remove committed api_key from example config and document env var usage by @vinodnal ([`47440e4`](https://github.com/vinodnal/umbra/commit/47440e4a2b5531dd4f52837ec7d23ecfdd4185c6))
+- **errors**: Narrow broad excepts in core modules (registry, mux, framing, logging) by @vinodnal ([`d349211`](https://github.com/vinodnal/umbra/commit/d349211355b2981196e304a179758a0f0758ca88))
+- **crypto**: Narrow broad except to InvalidTag in decrypt ([`562ff19`](https://github.com/vinodnal/umbra/commit/562ff198147fac9f33d0d4ba967690ef5d927bc4))
+- **config**: Narrow broad excepts in config loading helpers ([`02ba889`](https://github.com/vinodnal/umbra/commit/02ba8898d9725ef7a9e64791150ad7a68fb69ef6))
+- **transport-social**: Narrow broad excepts in social transports ([`e2f494f`](https://github.com/vinodnal/umbra/commit/e2f494fb3365ac92b6e6ea35ccb348be6ca2734e))
+- **client**: Narrow broad excepts in SOCKS5, HTTP proxy, and daemon ([`449f636`](https://github.com/vinodnal/umbra/commit/449f636172411d72cd035275d83e256083fa312b))
+- **server**: Narrow broad excepts in server daemon ([`3da864f`](https://github.com/vinodnal/umbra/commit/3da864f4513b4758a1f888f529d67cf7c0de820c))
+- **api**: Narrow broad excepts in REST API endpoints ([`e2b5edf`](https://github.com/vinodnal/umbra/commit/e2b5edfbbdd8669fb2395f4b44e045add12df419))
+- **cli**: Narrow broad excepts in CLI commands ([`55ed404`](https://github.com/vinodnal/umbra/commit/55ed404ed8e036a59975e63b1e3abd5828dfb737))
+- **transport-dns**: Narrow broad excepts in DNS transport ([`6085c78`](https://github.com/vinodnal/umbra/commit/6085c78254589e0a400bbe035f64cc9d2133e7f2))
+- **tests**: Correct test failures after audit changes ([`3ccf8b2`](https://github.com/vinodnal/umbra/commit/3ccf8b2d559cc86b804178632d7282aed2b474f8))
+- **cli**: Resolve ruff lint errors in dev.py ([`616377d`](https://github.com/vinodnal/umbra/commit/616377d98e336632c2edec91f7c0bf974bac299a))
+- **cli**: Add cast import and fix mypy/ruff errors in dev.py ([`908cbbd`](https://github.com/vinodnal/umbra/commit/908cbbd01bec7f835bce340e389377c47329d785))
+- **cli**: Suppress uv sync output and swallow file-lock errors in dev up ([`42173de`](https://github.com/vinodnal/umbra/commit/42173de20df9d8526b299742362c6462be7a1847))
+- **docker**: Update uv pin from 0.5.29 to 0.10.8 to match lockfile format ([`a558fbc`](https://github.com/vinodnal/umbra/commit/a558fbc4886718f4c9cd1023b3b951a54bbf0eb7))
+
 ## [0.3.6] — 2026-03-10
 
 ### Fixed
@@ -114,7 +150,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **client**: Type _active_transport as Any to resolve Pylance attr errors by @vinodnal ([`2d682db`](https://github.com/vinodnal/umbra/commit/2d682dbdb3226280dc81fb5f2dad0fe28d17643d))
 - **api**: Shield uvicorn from anyio cancellation to eliminate CancelledError on restart by @vinodnal ([`cdba822`](https://github.com/vinodnal/umbra/commit/cdba822139e315990eacf6a0e0e406bb946b63d7))
 
-[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/vinodnal/umbra/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/vinodnal/umbra/compare/v0.3.6...v0.4.0
 [0.3.6]: https://github.com/vinodnal/umbra/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/vinodnal/umbra/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/vinodnal/umbra/compare/v0.3.3...v0.3.4
@@ -123,3 +160,4 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 [0.3.1]: https://github.com/vinodnal/umbra/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/vinodnal/umbra/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/vinodnal/umbra/releases/tag/v0.2.0
+
