@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import anyio
 import anyio.abc
 
+from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger
 
 if TYPE_CHECKING:
@@ -76,9 +77,8 @@ class HttpConnectProxy:
         async def _handler(stream: anyio.abc.ByteStream) -> None:
             try:
                 await self._handle(stream)
-            except Exception as exc:
+            except (OSError, TransportError) as exc:  # connection error; stream closed in finally
                 log.debug("http_proxy.connection_error", error=str(exc))
-            finally:
                 await stream.aclose()
 
         listener = await anyio.create_tcp_listener(
@@ -112,7 +112,7 @@ class HttpConnectProxy:
 
         try:
             stream = await self._connect_fn(destination)
-        except Exception as exc:
+        except (TransportError, OSError) as exc:  # tunnel connection refused or network error
             log.warning("http_proxy.tunnel_error", destination=destination, error=str(exc))
             await client.send(_HTTP_503)
             return
