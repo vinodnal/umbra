@@ -17,6 +17,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .errors import ConfigError
 from .types import LogLevel, TransportStrategy
 
 # ── Annotated constraint types ────────────────────────────────────────────────
@@ -678,7 +679,7 @@ def load_config_or_default(path: str | Path = "umbra.toml") -> UmbraConfig:
     """Load config from path, returning defaults if file is not found."""
     try:
         return UmbraConfig.from_toml(path)
-    except Exception as exc:
+    except (ConfigError, OSError, ValueError) as exc:  # file not found, TOML, or Pydantic error
         import structlog as _sl
 
         _sl.get_logger().warning("config.load_failed", path=str(path), error=str(exc))
@@ -789,7 +790,7 @@ class ConfigManager:
                 data = tomllib.load(f)
             UmbraConfig.model_validate(data)
             return True, []
-        except Exception as exc:
+        except (OSError, ValueError) as exc:  # TOML parse error or Pydantic validation failure
             return False, [str(exc)]
 
     # ── Mutations ─────────────────────────────────────────────────────────────

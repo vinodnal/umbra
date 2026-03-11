@@ -152,7 +152,7 @@ class TwitterTransport(BaseTransport):
                     auth_info_2=self._email or self._username,
                     password=self._password,
                 )
-            except Exception as exc:
+            except (OSError, RuntimeError) as exc:  # twikit HTTP/network error during login
                 raise TransportError(f"Twitter login failed: {exc}") from exc
             self._cookies_path.parent.mkdir(parents=True, exist_ok=True)
             self._client.save_cookies(str(self._cookies_path))
@@ -162,7 +162,7 @@ class TwitterTransport(BaseTransport):
         try:
             me = await self._client.user_id()
             self._my_id = str(me)
-        except Exception as exc:
+        except (OSError, RuntimeError) as exc:  # twikit HTTP/network error retrieving user ID
             raise TransportError(f"Failed to retrieve own Twitter user ID: {exc}") from exc
 
         # ── Build deterministic 1-to-1 conversation ID ───────────────────────
@@ -190,7 +190,7 @@ class TwitterTransport(BaseTransport):
         text = encoded.decode("utf-8") if isinstance(encoded, bytes) else encoded
         try:
             await self._client.send_dm(user_id=self._peer_id, text=text)
-        except Exception as exc:
+        except (OSError, RuntimeError) as exc:  # twikit HTTP/network error sending DM
             self._record_error()
             raise TransportError(f"Twitter send_dm failed: {exc}") from exc
         self._record_sent(len(data))
@@ -225,8 +225,7 @@ class TwitterTransport(BaseTransport):
                 # Twitter returns newest-first; take first item's ID as cursor
                 self._last_message_id = str(msg_list[0].id)
                 log.debug("twitter.cursor_seeded", last_id=self._last_message_id)
-        except Exception as exc:
-            # Non-fatal: conversation may not exist yet (first use)
+        except (OSError, RuntimeError, ValueError) as exc:  # twikit HTTP/network error — non-fatal
             log.debug("twitter.cursor_seed_error", error=str(exc))
 
     async def _poll_loop(self) -> None:
@@ -242,7 +241,7 @@ class TwitterTransport(BaseTransport):
                 consecutive_errors = 0
             except asyncio.CancelledError:
                 break
-            except Exception as exc:
+            except (OSError, RuntimeError, ValueError) as exc:  # twikit HTTP/network or parse error
                 consecutive_errors += 1
                 self._record_error()
                 backoff = min(10.0 * consecutive_errors, 120.0)
@@ -300,7 +299,7 @@ class TwitterTransport(BaseTransport):
                 self._recv_queue.put_nowait(decoded)
             else:
                 log.warning("twitter.recv_queue_full")
-        except Exception as exc:
+        except (ValueError, UnicodeDecodeError) as exc:  # base65536 decode error
             log.debug("twitter.decode_error", error=str(exc))
 
 

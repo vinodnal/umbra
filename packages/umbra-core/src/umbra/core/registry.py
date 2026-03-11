@@ -76,7 +76,8 @@ class TransportRegistry:
             module_path, class_name = ep_value.rsplit(":", 1)
             module = importlib.import_module(module_path)
             cls = getattr(module, class_name)
-        except Exception as exc:
+        except (ImportError, AttributeError) as exc:
+            # Importing the transport module or locating the class failed.
             from umbra.common.errors import TransportError
 
             log.error("registry.transport_load_failed", name=name, ep=ep_value, error=str(exc))

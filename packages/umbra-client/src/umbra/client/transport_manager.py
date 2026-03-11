@@ -14,11 +14,15 @@ retried after an exponential backoff.
 
 from __future__ import annotations
 
-import asyncio
+# NOTE: anyio is the project standard for async primitives.
+# asyncio is avoided unless required by third-party libraries.
+# Use anyio.Lock for async lock management.
 from dataclasses import dataclass
 from enum import StrEnum
 import time
 from typing import TYPE_CHECKING, Any
+
+import anyio
 
 from umbra.common.errors import TransportError
 from umbra.common.logging import get_logger
@@ -92,7 +96,8 @@ class TransportManager:
         self._strategy = strategy
         self._entries: list[TransportEntry] = []
         self._rr_index: int = 0
-        self._lock = asyncio.Lock()
+        self._lock = anyio.Lock()
+        # anyio.Lock ensures compatibility across async backends.
 
     def add(self, transport: Transport, priority: int = 0) -> None:
         """Register a transport with the given priority (lower = higher)."""

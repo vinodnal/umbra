@@ -68,11 +68,11 @@
   .card-surface {
     @apply rounded-xl border border-border bg-card;
   }
-  
+
   .card-hover {
     @apply transition-all duration-200 hover:border-umbra-500/30 hover:bg-white/[0.03];
   }
-  
+
   /* Status indicator dots */
   .status-dot {
     @apply inline-block h-2 w-2 rounded-full shrink-0;

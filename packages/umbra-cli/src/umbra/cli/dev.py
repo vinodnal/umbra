@@ -11,11 +11,12 @@ import queue
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
 import time
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from rich.console import Console
 from rich.markup import escape as _markup_escape
@@ -111,6 +112,22 @@ def _start_component(root: Path, state: dict[str, Any], name: str, *, reload: bo
         return True
 
     cfg = _COMPONENTS[name]
+
+    # Check for port conflicts with foreign processes before spawning.
+    ports_to_check: list[int] = [
+        cast("int", p) for p in (cfg.get("port"), cfg.get("api_port")) if p is not None
+    ]
+    for port in ports_to_check:
+        if _port_in_use(port):
+            owner = _port_owner(port)
+            owner_hint = f" ({owner})" if owner else ""
+            err_console.print(
+                f"{name}: port :{port} is already in use{owner_hint}.\n"
+                f"  Stop whatever is holding it and retry, or check with: "
+                f"[cyan]umbra dev doctor[/cyan]"
+            )
+            return False
+
     log_dir = root / _DEV_LOG_DIR
     log_dir.mkdir(exist_ok=True)
     log_file = log_dir / f"{name}.log"
@@ -133,6 +150,28 @@ def _start_component(root: Path, state: dict[str, Any], name: str, *, reload: bo
 
     state[name] = {"pid": proc.pid, "log": str(log_file.relative_to(root)), "reload": reload}
     _save_state(root, state)
+
+    # Wait for the primary port to become reachable (confirms successful bind).
+    primary_port: int | None = cfg.get("port")  # type: ignore[assignment]
+    if primary_port:
+        console.print(
+            f"[dim]{name:8s}  starting (PID {proc.pid})...[/dim]",
+            end=" ",
+        )
+        came_up = _wait_for_port(primary_port, timeout=15.0)
+        if not _pid_alive(proc.pid):
+            console.print("[red]FAILED[/red]")
+            err_console.print(
+                f"{name}: process exited immediately. "
+                f"Check [cyan].umbra-dev-logs/{name}.log[/cyan] for details."
+            )
+            del state[name]
+            _save_state(root, state)
+            return False
+        status = (
+            "[green]ready[/green]" if came_up else "[yellow]started (port not yet open)[/yellow]"
+        )
+        console.print(status)
     console.print(
         f"[green]{name:8s}[/green]  started (PID {proc.pid}) "
         f"-> [dim]{cfg['desc']}[/dim]  log: [cyan].umbra-dev-logs/{name}.log[/cyan]"
@@ -156,6 +195,18 @@ def _stop_component(root: Path, state: dict[str, Any], name: str) -> None:
         console.print(f"[dim]{name:8s}  was not running (PID {pid})[/dim]")
     del state[name]
     _save_state(root, state)
+
+    # Confirm the primary port is released so the next 'dev up' won't see a
+    # false positive from a zombie socket still in TIME_WAIT.
+    primary_port: int | None = _COMPONENTS.get(name, {}).get("port")  # type: ignore[assignment]
+    if primary_port and _port_in_use(primary_port):
+        # Give the OS up to 2 s to reclaim the port.
+        freed = not _wait_for_port(primary_port, timeout=2.0, interval=0.2)
+        if not freed:
+            console.print(
+                f"[dim]{name:8s}  note: port :{primary_port} still in use (TIME_WAIT — "
+                f"safe to ignore)[/dim]"
+            )
 
 
 def _pid_alive(pid: int) -> bool:
@@ -229,6 +280,54 @@ def _kill_pid(pid: int) -> None:
                 time.sleep(0.5)
     except (ProcessLookupError, OSError):
         pass
+
+
+def _port_in_use(port: int) -> bool:
+    """Return True if something is already listening on *port* on 127.0.0.1."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.3)
+        try:
+            s.connect(("127.0.0.1", port))
+            return True
+        except (ConnectionRefusedError, OSError):
+            return False
+
+
+def _port_owner(port: int) -> str:
+    """Best-effort: return 'PID <n>' or '' if we can't determine the owner."""
+    try:
+        if sys.platform == "win32":
+            out = subprocess.check_output(
+                ["netstat", "-ano"],  # noqa: S607
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+            for line in out.splitlines():
+                parts = line.split()
+                # TCP  0.0.0.0:PORT  ...  LISTENING  PID
+                if len(parts) >= 5 and f":{port}" in parts[1]:
+                    return f"PID {parts[-1]}"
+        else:
+            out = subprocess.check_output(  # noqa: S603
+                ["lsof", "-ti", f"TCP:{port}"],  # noqa: S607
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+            pid = out.strip().splitlines()[0] if out.strip() else ""
+            return f"PID {pid}" if pid else ""
+    except (subprocess.CalledProcessError, FileNotFoundError, OSError):
+        pass
+    return ""
+
+
+def _wait_for_port(port: int, timeout: float = 8.0, interval: float = 0.25) -> bool:
+    """Poll until *port* on 127.0.0.1 accepts a connection or *timeout* elapses."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if _port_in_use(port):
+            return True
+        time.sleep(interval)
+    return False
 
 
 def _run(cmd: list[str], cwd: Path, check: bool = True) -> int:
@@ -713,8 +812,18 @@ def dev_down(
     root = _find_root()
     state = _load_state(root)
 
+    # Auto-prune entries for processes that already exited.
+    stale = [
+        k for k, v in state.items() if not k.startswith("_") and not _pid_alive(v.get("pid", -1))
+    ]
+    for k in stale:
+        del state[k]
+    if stale:
+        _save_state(root, state)
+        console.print(f"[dim]Pruned stale entries: {', '.join(stale)}[/dim]")
+
     if not state:
-        console.print("[yellow]No dev processes tracked. Nothing to stop.[/yellow]")
+        console.print("[yellow]No dev processes running. Nothing to stop.[/yellow]")
         return
 
     targets = (
@@ -723,8 +832,15 @@ def dev_down(
         else [c.strip() for c in component.split(",")]
     )
 
-    for name in targets:
-        _stop_component(root, state, name)
+    # Stop all targets in parallel for faster teardown.
+    threads = [
+        threading.Thread(target=_stop_component, args=(root, state, name), daemon=True)
+        for name in targets
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
 
 
 # ── ps ────────────────────────────────────────────────────────────────────────
@@ -750,14 +866,25 @@ def dev_ps() -> None:
 
     all_names = list(_COMPONENTS.keys())
     shown = set()
+    stale_pids: list[str] = []
 
     for name in all_names:
         info = state.get(name)
         if info:
             pid = info.get("pid", -1)
             alive = _pid_alive(pid)
-            status = "[green]running[/green]" if alive else "[red]dead[/red]"
-            port = str(_COMPONENTS[name]["port"])
+            primary_port: int = cast("int", _COMPONENTS[name]["port"])
+            port_up = _port_in_use(primary_port) if alive else False
+            if alive:
+                status = (
+                    "[green]running[/green]  [dim](port up)[/dim]"
+                    if port_up
+                    else "[green]running[/green]  [dim](starting…)[/dim]"
+                )
+            else:
+                status = "[red]dead[/red]"
+                stale_pids.append(name)
+            port = str(primary_port)
             api_port = (
                 str(_COMPONENTS[name]["api_port"]) if _COMPONENTS[name].get("api_port") else "—"
             )
@@ -775,6 +902,12 @@ def dev_ps() -> None:
             )
 
     console.print(table)
+
+    if stale_pids:
+        console.print(
+            f"[dim]Tip: run [cyan]umbra dev down[/cyan] to clean up stale entries: "
+            f"{', '.join(stale_pids)}[/dim]"
+        )
 
 
 # ── logs ──────────────────────────────────────────────────────────────────────
@@ -1229,10 +1362,11 @@ def dev_doctor() -> None:
         if cfg_path.exists():
             try:
                 from umbra.common.config import UmbraConfig
+                from umbra.common.errors import ConfigError
 
                 UmbraConfig.from_toml(cfg_path)
                 config_checks.append((f"config/{cfg_name} (valid)", True, ""))
-            except Exception as exc:
+            except (ConfigError, OSError, ValueError) as exc:
                 config_checks.append((f"config/{cfg_name}", False, str(exc)[:80]))
         else:
             config_checks.append((f"config/{cfg_name}", False, "file not found"))

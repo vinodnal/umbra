@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 
 import anyio
 
-from umbra.common.errors import HandshakeError, ProtocolError, TransportError
+from umbra.common.errors import DecryptionError, HandshakeError, ProtocolError, TransportError
 from umbra.common.logging import configure_logging, get_logger
 from umbra.common.types import TransportId, TunnelState, TunnelStats
 from umbra.common.version import get_version
@@ -230,7 +230,7 @@ class ClientDaemon:
         try:
             with anyio.CancelScope(shield=True):
                 await self._run_api()
-        except Exception as exc:
+        except (OSError, RuntimeError) as exc:  # API server failed to bind or crashed unexpectedly
             log.error("api.crashed", error=str(exc), exc_info=True)
             log.warning("api.disabled", reason="see api.crashed log entry above")
 
@@ -279,8 +279,7 @@ class ClientDaemon:
                 self._reconnect_attempts += 1
                 await anyio.sleep(backoff)
                 backoff = min(max_backoff, backoff * 2) * (0.75 + 0.5 * random.random())  # noqa: S311
-            except Exception as exc:
-                # Unexpected error — log and reconnect rather than crashing.
+            except (ValueError, RuntimeError) as exc:  # unexpected error — log and reconnect
                 log.error("client.unexpected_error", error=str(exc), exc_info=True)
                 self._stats.state = TunnelState.RECONNECTING
                 self._reconnect_attempts += 1
@@ -331,21 +330,17 @@ class ClientDaemon:
         server_addr = self._pick_server_address(transport_name)
         try:
             await transport.connect(server_addr)
-        except Exception:
-            # Reset references before propagating so the loop doesn't hold
-            # a stale transport.
+        except (TransportError, OSError):  # reset reference before propagating so loop starts fresh
             self._active_transport = None
             raise
 
         tunnel = TunnelClient(self._local_key, self._server_public)
         try:
             await tunnel.connect(transport)
-        except Exception:
+        except (HandshakeError, TransportError, OSError):  # Noise handshake or I/O failure
             await _close_silent(transport)
             self._active_transport = None
             raise
-
-        self._tunnel = tunnel
         self._stats.state = TunnelState.RUNNING
         log.info("client.connected", transport=transport_name, server=server_addr)
 
@@ -379,9 +374,8 @@ class ClientDaemon:
             raise ProtocolError("_run_mux called before tunnel is connected")
         try:
             await self._tunnel.run()
-        except Exception as exc:
+        except (TransportError, ProtocolError, DecryptionError, OSError, EOFError) as exc:
             log.debug("client.mux_ended", error=str(exc))
-        finally:
             log.info("client.disconnected")
             self._stats.state = TunnelState.RECONNECTING
             cancel_scope.cancel()
@@ -432,7 +426,7 @@ class ClientDaemon:
             log.trace("client.keepalive_ping")
             try:
                 await self._tunnel.ping()
-            except Exception as exc:
+            except (TransportError, OSError, EOFError) as exc:  # tunnel not alive
                 log.warning("client.keepalive_failed", error=str(exc))
                 cancel_scope.cancel()
                 break

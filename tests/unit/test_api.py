@@ -12,6 +12,12 @@ import pytest
 from umbra.api.app import create_app
 from umbra.common.config import UmbraConfig
 
+# Test-only placeholders — never use in production
+_TEST_API_KEY = "umbra-test-api-key-DO-NOT-USE"
+_TEST_BEARER_KEY = "umbra-test-bearer-key-DO-NOT-USE"
+_TEST_REAL_KEY = "umbra-test-real-key-DO-NOT-USE"
+_TEST_CORS_API_KEY = "umbra-test-cors-api-key-DO-NOT-USE"
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Fixtures
 # ──────────────────────────────────────────────────────────────────────────────
@@ -28,7 +34,7 @@ def client() -> TestClient:
 def client_with_key() -> TestClient:
     """API client with API key authentication enabled."""
     cfg = UmbraConfig.default()
-    cfg.api.api_key = "test-secret"
+    cfg.api.api_key = _TEST_API_KEY
     app = create_app(config=cfg, daemon=None)
     return TestClient(app)
 
@@ -71,7 +77,7 @@ class TestAuthentication:
     def test_protected_endpoint_with_correct_key_returns_200(
         self, client_with_key: TestClient
     ) -> None:
-        resp = client_with_key.get("/api/v1/status", headers={"X-Api-Key": "test-secret"})
+        resp = client_with_key.get("/api/v1/status", headers={"X-Api-Key": _TEST_API_KEY})
         assert resp.status_code == 200
 
     def test_no_auth_configured_allows_all(self, client: TestClient) -> None:
@@ -443,18 +449,18 @@ class TestApiKeyVariants:
         from umbra.common.config import UmbraConfig
 
         cfg = UmbraConfig.default()
-        cfg.api.api_key = "bearer-secret"
+        cfg.api.api_key = _TEST_BEARER_KEY
         app = create_app(config=cfg, daemon=None)
         c = TestClient(app)
         # Try X-Api-Key header
-        resp = c.get("/api/v1/status", headers={"X-Api-Key": "bearer-secret"})
+        resp = c.get("/api/v1/status", headers={"X-Api-Key": _TEST_BEARER_KEY})
         assert resp.status_code == 200
 
     def test_empty_key_header_rejected(self) -> None:
         from umbra.common.config import UmbraConfig
 
         cfg = UmbraConfig.default()
-        cfg.api.api_key = "real-key"
+        cfg.api.api_key = _TEST_REAL_KEY
         app = create_app(config=cfg, daemon=None)
         c = TestClient(app)
         resp = c.get("/api/v1/status", headers={"X-Api-Key": ""})
@@ -581,7 +587,7 @@ class TestRestartEndpoint:
         assert resp.status_code == 405
 
     def test_restart_with_api_key_auth(self, client_with_key: TestClient) -> None:
-        resp = client_with_key.post("/api/v1/restart", headers={"X-API-Key": "test-secret"})
+        resp = client_with_key.post("/api/v1/restart", headers={"X-API-Key": _TEST_API_KEY})
         assert resp.status_code == 200
 
     def test_restart_wrong_api_key_rejected(self, client_with_key: TestClient) -> None:
@@ -930,7 +936,7 @@ class TestSchemaEnrichment:
             "[api]\n"
             "enabled = true\n"
             'cors_origins = ["https://myapp.example.com"]\n'
-            'api_key = "secure123"\n'
+            f'api_key = "{_TEST_CORS_API_KEY}"\n'
         )
         resp = client.put("/api/v1/config", json={"raw": toml_payload})
         assert resp.status_code == 200

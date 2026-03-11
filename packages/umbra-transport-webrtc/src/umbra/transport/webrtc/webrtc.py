@@ -1,5 +1,10 @@
 """WebRTC data-channel transport — full implementation.
 
+Note: This module requires asyncio due to aiortc and aiohttp dependencies.
+Migration to anyio is not currently feasible unless upstream libraries support
+it. All async methods and event loop constructs are asyncio-based and not
+compatible with other async frameworks.
+
 Tunnels data over a WebRTC SCTP data channel (reliable, ordered).
 Uses aiortc for the WebRTC stack and a lightweight WebSocket signaling
 server (or the Umbra API) for SDP/ICE exchange.

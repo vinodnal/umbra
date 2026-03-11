@@ -71,7 +71,8 @@ enabled = true
 listen = "127.0.0.1:8081"
 # API key required for all /api/v1/* endpoints.
 # Set via UMBRA_API_API_KEY env var — do not commit this file with a real key.
-api_key = "change-me-before-deploying"
+# api_key is required for API access. Set via UMBRA_API__API_KEY environment variable.
+# api_key = "change-me-before-deploying"
 # Allowed CORS origins for the web dashboard
 cors_origins = ["http://localhost:3000"]
 
