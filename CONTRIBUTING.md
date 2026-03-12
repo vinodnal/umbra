@@ -65,6 +65,7 @@ cd umbra
 git checkout dev          # always start from dev
 uv sync
 pnpm install              # install Node deps for umbra-web
+pnpm add -g pm2           # install PM2 for dev-stack process management
 uv run umbra dev setup    # generates keys, installs pre-commit hooks (including commit-msg)
 ```
 

@@ -218,7 +218,7 @@
 | 8.8 | `status` command (via API) | ✅ | Rich table + `version` + `logs` commands |
 | 8.9 | Rich output formatting (tables, colors) | ✅ | Rich panels, tables, status indicators |
 | 8.10 | Unit tests for CLI commands | ✅ | test_cli.py: config/keys/transports/status |
-| 8.11 | `umbra dev` subcommand group | ✅ | setup/up/down/ps/logs/test/lint/typecheck/build/doctor + default Python watcher auto-restart for server/client |
+| 8.11 | `umbra dev` subcommand group | ✅ | setup/up/down/ps/logs/restart/test/lint/typecheck/build/doctor; refactored into `dev/` subpackage (`_const`, `_errors`, `_proc`, `_pm2`, `_logs`, `_setup`, `_commands`); PM2 backend for process management with crash-restart; psutil for process/port inspection |
 | 8.12 | Unified logging: `_TeeStream` file sink + `umbra logs` redesign | ✅ | `configure_logging(file=)` writes to file+stderr; `umbra logs` supports `--source file\|api\|auto`, `--follow`, `--file`; `umbra dev logs` uses `general.log.file` from TOML with `.umbra-dev-logs` fallback; TTY-aware, ANSI-sanitized, injection-safe output |
 
 ---

@@ -13,6 +13,7 @@ building new transport plugins for Umbra.
 | [uv](https://docs.astral.sh/uv/) | 0.4+ | replaces pip + venv |
 | Node.js | 20 LTS | web dashboard + WhatsApp bridge |
 | pnpm | 9+ | `npm i -g pnpm` |
+| PM2 | 5+ | `pnpm add -g pm2` — manages dev-stack processes |
 | Docker + Compose | v2 | integration / full-stack dev |
 
 ---
@@ -36,6 +37,9 @@ uv run pre-commit install --hook-type commit-msg   # enforces Conventional Commi
 
 # 5. Install Node.js deps for the web dashboard (required for the full dev stack)
 pnpm install
+
+# 6. Install PM2 globally (used by `umbra dev up` to manage background processes)
+pnpm add -g pm2
 ```
 
 > **Branch strategy:** All work is done on `dev` or short-lived topic branches
@@ -65,33 +69,39 @@ key with the server, and writes the server public key into
 **Step 2 — start the whole stack:**
 
 ```bash
-uv run umbra dev up          # start server + client + web in the background
-uv run umbra dev ps          # check running components + ports
+uv run umbra dev up          # start server + client + web (via PM2)
+uv run umbra dev up --watch  # start with auto-reload (server/client restart on .py changes)
+uv run umbra dev ps          # check running components + ports + restart count
 uv run umbra dev down        # stop everything
 ```
 
-`umbra dev up` enables auto-reload by default. When a `.py` file under
-`packages/` changes, `server` and `client` restart independently via
-[hupper](https://pypi.org/project/hupper/) — each daemon process is its own
-watcher parent. `web` is not affected (Next.js HMR handles that).
+`umbra dev up` uses **PM2** to manage the dev stack as background processes.
+PM2 provides crash-restart with configurable back-off, per-process log files,
+and a clean status view.  Install PM2 once before running `dev up`:
+
+```bash
+pnpm add -g pm2   # or: npm install -g pm2
+```
+
+When `--watch` is passed, `--reload` is appended to the server and client
+commands, enabling [hupper](https://pypi.org/project/hupper/) file-watcher
+auto-reload.  The web dashboard is unaffected (Next.js HMR handles that).
 
 *VS Code:* press `Ctrl+Shift+B` (default build task → **Umbra: Dev Stack**) — opens server, client, and web dashboard each in a dedicated terminal panel.
 
 ### Per-component commands
 
 ```bash
-uv run umbra dev up --component server   # start only server
-uv run umbra dev up --component client   # start only client
-uv run umbra dev up --component web      # start only web
-uv run umbra dev up --no-watch           # disable auto-reload (--reload flag omitted)
-uv run umbra dev logs                     # follow all components combined
-uv run umbra dev logs server             # follow server only
-uv run umbra dev logs server,client      # follow server + client merged
-uv run umbra dev logs -n 100             # 100 lines history per component
-uv run umbra dev logs --no-follow server # dump last 50 lines and exit
-uv run umbra dev up --follow             # start stack and tail logs immediately
-uv run umbra dev up -f -n 5             # start + follow with 5 lines history
-uv run umbra dev doctor                  # check tools, keys, ports
+uv run umbra dev up --only server          # start only server
+uv run umbra dev up --only client          # start only client
+uv run umbra dev up --only server,client   # start server + client only
+uv run umbra dev logs                      # follow all components combined
+uv run umbra dev logs server               # follow server only
+uv run umbra dev logs -n 100               # 100 lines history per component
+uv run umbra dev logs --no-follow          # dump last 50 lines and exit
+uv run umbra dev restart                   # restart all components
+uv run umbra dev restart server            # restart server only
+uv run umbra dev doctor                    # check tools, keys, ports, PM2 status
 ```
 
 ### Status & control

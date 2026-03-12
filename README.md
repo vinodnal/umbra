@@ -164,7 +164,7 @@ ClientTransportPlugin whatsapp exec umbra pt-client
 ## Development
 
 ```bash
-# Check all prerequisites
+# Check all prerequisites (including PM2)
 umbra dev doctor
 
 # One-time: generate keys and configure dev configs
@@ -173,25 +173,29 @@ umbra dev setup
 # Install all dependencies (uv sync + pnpm install)
 umbra dev build
 
-# Start the full dev stack (background processes)
+# Install PM2 (once, globally)
+pnpm add -g pm2
+
+# Start the full dev stack managed by PM2
 umbra dev up
-# Disable file watcher if needed
-umbra dev up --no-watch
+# Enable auto-reload (server/client restart on .py changes via hupper)
+umbra dev up --watch
 
 # Monitor / inspect
 umbra dev ps
 umbra dev logs                  # follow all components combined
-umbra dev logs server             # follow server only
-umbra dev up --follow             # start + follow logs immediately
+umbra dev logs server           # follow server only
+umbra dev restart server        # restart a single component
 
 # Stop
 umbra dev down
 ```
 
-By default, `umbra dev up` starts `server` and `client` with `--reload`,
-which uses [hupper](https://pypi.org/project/hupper/) to watch Python source
-files and restart each daemon independently on changes. The web dashboard
-process is not affected (Next.js HMR handles live reload there).
+`umbra dev up` uses **PM2** to manage server, client, and web as persistent
+background processes.  PM2 automatically restarts crashed processes and writes
+per-component log files to `.umbra-dev-logs/`.  Pass `--watch` to also enable
+[hupper](https://pypi.org/project/hupper/) file-watcher auto-reload for the
+Python daemons.  The web dashboard uses Next.js HMR regardless.
 
 ```bash
 # Test, lint, type-check
