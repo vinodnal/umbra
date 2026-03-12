@@ -72,6 +72,7 @@ keys/
 .umbra-dev.json
 .umbra-dev-logs/
 *.log
+pm2.config.cjs
 
 # ─── Docker ──────────────────────────────────────────────────
 docker-compose.override.yml
