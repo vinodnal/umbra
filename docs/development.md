@@ -28,18 +28,11 @@ cd umbra
 # 2. Switch to the development branch
 git checkout dev
 
-# 3. Install all workspace packages and their dependencies
+# 3. Bootstrap the Python environment (needed to run the umbra CLI)
 uv sync
 
-# 4. Install pre-commit hooks (linting, type-checking, and commit-msg validation)
-uv run pre-commit install --install-hooks
-uv run pre-commit install --hook-type commit-msg   # enforces Conventional Commits
-
-# 5. Install Node.js deps for the web dashboard (required for the full dev stack)
-pnpm install
-
-# 6. Install PM2 globally (used by `umbra dev up` to manage background processes)
-pnpm add -g pm2
+# 4. One-stop dev setup — installs Node/pnpm deps, PM2, pre-commit hooks, and generates keys
+uv run umbra dev setup
 ```
 
 > **Branch strategy:** All work is done on `dev` or short-lived topic branches
@@ -62,9 +55,13 @@ development extras.  A single virtual environment is created at `.venv/`.
 uv run umbra dev setup
 ```
 
-Generates `keys/server.key` and `keys/client.key`, registers the client public
-key with the server, and writes the server public key into
-`config/dev-client.toml` automatically.
+Installs all Python and Node.js dependencies, installs PM2 globally if needed,
+installs pre-commit hooks, generates `keys/server.key` and `keys/client.key`,
+registers the client public key with the server, and writes the server public
+key into `config/dev-client.toml` automatically.
+
+Pass `--force` to regenerate keys even if they already exist.  Pass
+`--skip-deps` to skip dependency installation (useful in CI).
 
 **Step 2 — start the whole stack:**
 
@@ -77,11 +74,7 @@ uv run umbra dev down        # stop everything
 
 `umbra dev up` uses **PM2** to manage the dev stack as background processes.
 PM2 provides crash-restart with configurable back-off, per-process log files,
-and a clean status view.  Install PM2 once before running `dev up`:
-
-```bash
-pnpm add -g pm2   # or: npm install -g pm2
-```
+and a clean status view.  PM2 is installed automatically by `umbra dev setup`.
 
 When `--watch` is passed, `--reload` is appended to the server and client
 commands, enabling [hupper](https://pypi.org/project/hupper/) file-watcher

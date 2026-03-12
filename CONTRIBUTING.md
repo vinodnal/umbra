@@ -63,14 +63,13 @@ feat/my-feature  →  dev  →  (PR)  →  main
 git clone https://github.com/<your-fork>/umbra.git
 cd umbra
 git checkout dev          # always start from dev
-uv sync
-pnpm install              # install Node deps for umbra-web
-pnpm add -g pm2           # install PM2 for dev-stack process management
-uv run umbra dev setup    # generates keys, installs pre-commit hooks (including commit-msg)
+uv sync                   # bootstrap Python env (needed to run umbra CLI)
+uv run umbra dev setup    # installs all deps, PM2, pre-commit hooks, and generates dev keys
 ```
 
-> `umbra dev setup` runs `pre-commit install --install-hooks` **and**
-> `pre-commit install --hook-type commit-msg` automatically — no manual step needed.
+> `umbra dev setup` runs `uv sync`, `pnpm install`, installs PM2 globally if
+> needed, and installs pre-commit hooks (including `commit-msg`) — no manual
+> steps needed.
 
 ### Create a topic branch from dev
 

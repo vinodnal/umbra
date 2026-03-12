@@ -283,16 +283,89 @@ def register_setup(app: typer.Typer) -> None:
         force: Annotated[
             bool, typer.Option("--force", "-f", help="Regenerate keys even if they exist.")
         ] = False,
+        skip_deps: Annotated[
+            bool,
+            typer.Option(
+                "--skip-deps",
+                help="Skip uv sync / pnpm install / PM2 install (useful in CI).",
+            ),
+        ] = False,
     ) -> None:
-        """Generate dev key pairs, register allowed keys, and patch dev configs.
+        """Bootstrap the development environment.
 
-        Also patches social-transport credentials when the corresponding
-        ``UMBRA_DEV_*`` env vars are set.
+        Runs ``uv sync``, ``pnpm install``, installs PM2 globally if absent,
+        installs pre-commit hooks, generates dev key pairs, registers allowed
+        keys, and patches dev configs with credentials from ``UMBRA_DEV_*``
+        env vars.
+
+        Pass ``--force`` to regenerate keys even if they already exist.
+        Pass ``--skip-deps`` to skip dependency installation (CI mode).
         """
         import base64
 
         root = find_root()
 
+        if not skip_deps:
+            # ── uv sync ───────────────────────────────────────────────────────
+            console.print(
+                "[bold]── Python deps ──────────────────────────────────────────────────────[/bold]"
+            )
+            _uv_bin = shutil.which("uv") or "uv"
+            run_cmd([_uv_bin, "sync"], cwd=root)
+            console.print()
+
+            # ── Node.js / pnpm / PM2 ──────────────────────────────────────────
+            console.print(
+                "[bold]── Node.js / pnpm / PM2 ────────────────────────────────────────────[/bold]"
+            )
+            _use_shell = platform.system() == "Windows"
+            node_bin = shutil.which("node")
+            pnpm_bin = shutil.which("pnpm")
+            if node_bin is None:
+                console.print(
+                    "  [yellow]node not found — install Node.js ≥ 20 LTS and re-run setup[/yellow]"
+                )
+            else:
+                _nv = subprocess.run(  # noqa: S603
+                    [node_bin, "--version"],
+                    capture_output=True,
+                    text=True,
+                    shell=_use_shell,
+                )
+                _node_ver = _nv.stdout.strip().lstrip("v")
+                _node_major = int(_node_ver.split(".")[0]) if _node_ver else 0
+                if _node_major < 20:
+                    console.print(
+                        f"  [yellow]node {_node_ver} — upgrade to ≥ 20 LTS recommended[/yellow]"
+                    )
+                else:
+                    console.print(f"  [green]node  {_node_ver}[/green]")
+
+                if pnpm_bin is None:
+                    console.print("  [yellow]pnpm not found — run: npm install -g pnpm[/yellow]")
+                else:
+                    run_cmd([pnpm_bin, "install"], cwd=root)
+                    pm2_bin = shutil.which("pm2")
+                    if pm2_bin is None:
+                        console.print(
+                            "  [dim]pm2 not found — installing globally with pnpm ...[/dim]"
+                        )
+                        run_cmd([pnpm_bin, "add", "-g", "pm2"], cwd=root)
+                        console.print("  [green]pm2  installed[/green]")
+                    else:
+                        _pm2v = subprocess.run(  # noqa: S603
+                            [pm2_bin, "--version"],
+                            capture_output=True,
+                            text=True,
+                            shell=_use_shell,
+                        )
+                        console.print(f"  [green]pm2  {_pm2v.stdout.strip()}[/green]")
+            console.print()
+
+        # ── Keys & config ─────────────────────────────────────────────────────
+        console.print(
+            "[bold]── Keys & config ────────────────────────────────────────────────────[/bold]"
+        )
         from umbra.core.crypto import KeyPair
 
         keys_dir = root / "keys"
