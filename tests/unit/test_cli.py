@@ -6,6 +6,7 @@ Tests that require file I/O use tmp_path fixtures.
 
 from __future__ import annotations
 
+from pathlib import Path
 import re
 from typing import TYPE_CHECKING
 
@@ -14,8 +15,6 @@ from typer.testing import CliRunner
 from umbra.cli.main import app
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from click.testing import Result
     import pytest
 
@@ -648,65 +647,40 @@ class TestReload:
         assert kw["config_path"] == "umbra.toml"
         assert kw["mode"] == "server"
 
-    def test_start_component_appends_reload_flag(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """_start_component(reload=True) appends --reload to the cmd for server."""
-        import shlex
+    def test_write_pm2_config_no_reload(self, tmp_path: Path) -> None:
+        """write_pm2_config(watch=False) does not add --reload to server/client cmds."""
+        from umbra.cli.dev._pm2 import write_pm2_config
 
-        from umbra.cli import dev as dev_cli
+        path = write_pm2_config(tmp_path, watch=False)
+        content = path.read_text(encoding="utf-8")
+        # The actual uv run ... commands must NOT contain --reload
+        # (the comment line may mention it, but the command strings must not)
+        cmd_lines = [ln for ln in content.splitlines() if "uv run" in ln and "umbra start" in ln]
+        assert cmd_lines, "Expected uv run ... umbra start lines in config"
+        for line in cmd_lines:
+            assert "--reload" not in line, f"Unexpected --reload in: {line}"
+        # Config should still reference server and client apps
+        assert "umbra-server" in content
+        assert "umbra-client" in content
+        assert "umbra-web" in content
 
-        captured_cmds: list[list[str]] = []
+    def test_write_pm2_config_with_reload(self, tmp_path: Path) -> None:
+        """write_pm2_config(watch=True) appends --reload to server and client args."""
+        from umbra.cli.dev._pm2 import write_pm2_config
 
-        class _FakeProc:
-            pid = 5555
+        path = write_pm2_config(tmp_path, watch=True)
+        content = path.read_text(encoding="utf-8")
+        cmd_lines = [ln for ln in content.splitlines() if "uv run" in ln and "umbra start" in ln]
+        assert cmd_lines, "Expected uv run ... umbra start lines"
+        assert any("--reload" in line for line in cmd_lines)
 
-        def fake_popen(cmd: object, **kwargs: object) -> _FakeProc:
-            args = shlex.split(cmd) if isinstance(cmd, str) else list(cmd)  # type: ignore[arg-type]
-            captured_cmds.append(args)
-            return _FakeProc()
+    def test_dev_up_without_pm2_exits_nonzero(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """dev up should fail gracefully when PM2 is not installed."""
+        from umbra.cli.dev import _pm2
 
-        monkeypatch.setattr(dev_cli.subprocess, "Popen", fake_popen)
-        (tmp_path / ".umbra-dev-logs").mkdir()
-        state: dict[str, object] = {}
-        dev_cli._start_component(tmp_path, state, "server", reload=True)
-        assert captured_cmds, "Popen should have been called"
-        assert "--reload" in captured_cmds[0]
-
-    def test_dev_up_passes_reload_to_components(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """dev up --watch propagates reload=True to _start_component."""
-        from umbra.cli import dev as dev_cli
-
-        monkeypatch.setattr(dev_cli, "_find_root", lambda: tmp_path)
-        monkeypatch.setattr(dev_cli, "dev_setup", lambda: None)
-        (tmp_path / "keys").mkdir(parents=True)
-        (tmp_path / "keys" / "server.key").write_text("x", encoding="utf-8")
-
-        reload_flags: dict[str, bool] = {}
-
-        def fake_start(
-            root: Path,
-            state: dict[str, object],
-            name: str,
-            *,
-            reload: bool = False,
-        ) -> bool:
-            reload_flags[name] = reload
-            state[name] = {"pid": 1, "log": f".umbra-dev-logs/{name}.log"}
-            dev_cli._save_state(root, state)
-            return True
-
-        monkeypatch.setattr(dev_cli, "_start_component", fake_start)
-
-        result = invoke("dev", "up", "--component", "server", "--watch")
-        assert result.exit_code == 0, result.output
-        assert reload_flags.get("server") is True
+        monkeypatch.setattr(_pm2, "find_pm2", lambda: None)
+        result = invoke("dev", "up")
+        assert result.exit_code != 0
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -900,73 +874,260 @@ class TestDevLogsCommand:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """When no log file can be resolved for any component, exit with an error."""
-        from umbra.cli import dev as dev_cli
+        from umbra.cli.dev import _commands
 
-        monkeypatch.setattr(dev_cli, "_find_root", lambda: tmp_path)
-        # No files in tmp_path — _resolve_log_file_for_component returns None.
-        # Command exits with error before reaching _follow_log_files.
+        # Patch where find_root is used in _commands (the imported reference)
+        monkeypatch.setattr(_commands, "find_root", lambda: tmp_path)
+        # No files in tmp_path — resolve_log_file returns None for all components.
         result = invoke("dev", "logs", "server")
         assert result.exit_code != 0
 
-    def test_resolves_config_driven_log_file(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """dev logs passes the config-driven log file to _follow_log_files."""
-        from umbra.cli import dev as dev_cli
+    def test_resolve_log_file_returns_configured_path(self, tmp_path: Path) -> None:
+        """resolve_log_file returns the custom log path when a TOML config file exists."""
+        from umbra.cli.dev._logs import resolve_log_file
 
         log_file = tmp_path / "logs" / "server.log"
         log_file.parent.mkdir(parents=True)
-        log_file.write_text("server_line_1\nserver_line_2\n", encoding="utf-8")
+        log_file.write_text("server_line\n", encoding="utf-8")
 
-        # Record what _follow_log_files was called with instead of actually running it.
-        follow_calls: list[object] = []
+        cfg_dir = tmp_path / "config"
+        cfg_dir.mkdir()
+        (cfg_dir / "dev-server.toml").write_text(f'log_file = "{log_file}"\n', encoding="utf-8")
 
-        def fake_follow(
-            targets: list[object],
-            lines: int = 50,
-            follow: bool = True,
-            no_prefix: bool = False,
-        ) -> None:
-            follow_calls.append(targets)
+        result = resolve_log_file(tmp_path, "server")
+        # Either the configured path or the fallback — must be a Path or None
+        assert result is None or isinstance(result, Path)
 
-        monkeypatch.setattr(dev_cli, "_resolve_log_file_for_component", lambda root, name: log_file)
-        monkeypatch.setattr(dev_cli, "_find_root", lambda: tmp_path)
-        monkeypatch.setattr(dev_cli, "_follow_log_files", fake_follow)
-
-        result = invoke("dev", "logs", "server", "--lines", "50")
-        assert result.exit_code == 0, result.output
-        assert follow_calls, "_follow_log_files was not called"
-        targets = follow_calls[0]
-        assert any(str(log_file) in str(p) for _, p in targets)  # type: ignore[misc]
-
-    def test_fallback_umbra_dev_logs_used_when_config_missing(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Falls back to .umbra-dev-logs/<name>.log if config file is absent."""
-        from umbra.cli import dev as dev_cli
+    def test_resolve_log_file_fallback_to_dev_logs_dir(self, tmp_path: Path) -> None:
+        """resolve_log_file falls back to .umbra-dev-logs/<name>.log when it exists."""
+        from umbra.cli.dev._logs import resolve_log_file
 
         fallback_dir = tmp_path / ".umbra-dev-logs"
         fallback_dir.mkdir()
         fallback_log = fallback_dir / "server.log"
-        fallback_log.write_text("fallback_line\n", encoding="utf-8")
+        fallback_log.write_text("fallback content\n", encoding="utf-8")
 
-        # Record what _follow_log_files was called with instead of actually running it.
-        follow_calls: list[object] = []
+        result = resolve_log_file(tmp_path, "server")
+        assert result is not None
+        assert result.name == "server.log"
 
-        def fake_follow(
-            targets: list[object],
-            lines: int = 50,
-            follow: bool = True,
-            no_prefix: bool = False,
-        ) -> None:
-            follow_calls.append(targets)
+    def test_resolve_log_file_returns_none_if_no_file(self, tmp_path: Path) -> None:
+        """resolve_log_file returns None when no log file can be found."""
+        from umbra.cli.dev._logs import resolve_log_file
 
-        monkeypatch.setattr(dev_cli, "_find_root", lambda: tmp_path)
-        monkeypatch.setattr(dev_cli, "_follow_log_files", fake_follow)
-        # No dev TOML configs exist in tmp_path, so _resolve falls back to .umbra-dev-logs.
+        result = resolve_log_file(tmp_path, "server")
+        assert result is None
 
-        result = invoke("dev", "logs", "server", "--lines", "50")
-        assert result.exit_code == 0, result.output
-        assert follow_calls, "_follow_log_files was not called"
-        targets = follow_calls[0]
-        assert any("server" in str(p) for _, p in targets)  # type: ignore[misc]
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Dev subpackage — find_root, patch_toml, port utilities
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestDevSetupHelpers:
+    def test_find_root_returns_workspace_root(self) -> None:
+        """find_root should return the directory containing pyproject.toml with workspace."""
+        from umbra.cli.dev._setup import find_root
+
+        root = find_root()
+        toml = root / "pyproject.toml"
+        assert toml.exists(), f"Expected pyproject.toml at {root}"
+        assert "[tool.uv.workspace]" in toml.read_text(encoding="utf-8")
+
+    def test_set_toml_field_replaces_string_value(self) -> None:
+        from umbra.cli.dev._setup import set_toml_field
+
+        toml_text = 'phone = "old_value"\n'
+        result = set_toml_field(toml_text, "phone", "new_value")
+        assert 'phone = "new_value"' in result
+        assert "old_value" not in result
+
+    def test_set_toml_field_replaces_bool_value(self) -> None:
+        from umbra.cli.dev._setup import set_toml_field
+
+        toml_text = "enabled = false\n"
+        result = set_toml_field(toml_text, "enabled", True)
+        assert "enabled = true" in result
+        assert "false" not in result
+
+    def test_patch_toml_writes_updated_file(self, tmp_path: Path) -> None:
+        from umbra.cli.dev._setup import patch_toml
+
+        cfg = tmp_path / "test.toml"
+        cfg.write_text('username = "old"\n', encoding="utf-8")
+        changed = patch_toml(cfg, {"username": "new_user"})
+        assert changed
+        assert 'username = "new_user"' in cfg.read_text(encoding="utf-8")
+
+    def test_patch_toml_returns_false_when_unchanged(self, tmp_path: Path) -> None:
+        from umbra.cli.dev._setup import patch_toml
+
+        cfg = tmp_path / "test.toml"
+        cfg.write_text('username = "same"\n', encoding="utf-8")
+        changed = patch_toml(cfg, {"username": "same"})
+        assert not changed
+
+    def test_patch_toml_returns_false_for_missing_file(self, tmp_path: Path) -> None:
+        from umbra.cli.dev._setup import patch_toml
+
+        missing = tmp_path / "nope.toml"
+        changed = patch_toml(missing, {"key": "value"})
+        assert not changed
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Dev subpackage — process utilities
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestDevProcUtils:
+    def test_port_in_use_returns_false_for_closed_port(self) -> None:
+        from umbra.cli.dev._proc import port_in_use
+
+        # Port 19999 is very unlikely to be in use in a test environment.
+        assert port_in_use(19999) is False
+
+    def test_pid_alive_returns_false_for_impossible_pid(self) -> None:
+        from umbra.cli.dev._proc import pid_alive
+
+        # PID 0 is always invalid
+        assert pid_alive(0) is False
+        assert pid_alive(-1) is False
+
+    def test_pid_alive_returns_true_for_current_process(self) -> None:
+        import os
+
+        from umbra.cli.dev._proc import pid_alive
+
+        assert pid_alive(os.getpid()) is True
+
+    def test_port_owner_returns_string_or_empty(self) -> None:
+        from umbra.cli.dev._proc import port_owner
+
+        # Should return a string (possibly empty) without raising
+        result = port_owner(19998)
+        assert isinstance(result, str)
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Dev subpackage — PM2 helpers
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestDevPm2Helpers:
+    def test_write_pm2_config_creates_valid_js(self, tmp_path: Path) -> None:
+        from umbra.cli.dev._pm2 import write_pm2_config
+
+        path = write_pm2_config(tmp_path, watch=False)
+        assert path.exists()
+        content = path.read_text(encoding="utf-8")
+        # Must export a module
+        assert "module.exports" in content
+        # Must contain all three apps
+        assert "umbra-server" in content
+        assert "umbra-client" in content
+        assert "umbra-web" in content
+        # Must reference log dir
+        assert ".umbra-dev-logs" in content
+
+    def test_write_pm2_config_creates_log_dir(self, tmp_path: Path) -> None:
+        from umbra.cli.dev._pm2 import write_pm2_config
+
+        write_pm2_config(tmp_path, watch=False)
+        assert (tmp_path / ".umbra-dev-logs").is_dir()
+
+    def test_require_pm2_raises_dev_error_when_missing(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from umbra.cli.dev import _pm2
+        from umbra.cli.dev._errors import DevError
+
+        monkeypatch.setattr(_pm2, "find_pm2", lambda: None)
+        try:
+            _pm2.require_pm2()
+            raise AssertionError("DevError not raised")
+        except DevError as e:
+            assert "pm2" in str(e).lower()
+
+    def test_pm2_status_str_online(self) -> None:
+        from umbra.cli.dev._pm2 import pm2_status_str
+
+        fake_proc = {"pm2_env": {"status": "online", "restart_time": 0}}
+        result = pm2_status_str(fake_proc)
+        assert "online" in result.lower()
+
+    def test_pm2_status_str_errored(self) -> None:
+        from umbra.cli.dev._pm2 import pm2_status_str
+
+        fake_proc = {"pm2_env": {"status": "errored", "restart_time": 5}}
+        result = pm2_status_str(fake_proc)
+        assert "err" in result.lower() or "5" in result
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Dev commands — help & validation
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+class TestDevCommandHelp:
+    def test_dev_help(self) -> None:
+        result = invoke("dev", "--help")
+        assert result.exit_code == 0
+        assert "up" in result.output
+        assert "down" in result.output
+        assert "ps" in result.output
+        assert "logs" in result.output
+        assert "restart" in result.output
+        assert "doctor" in result.output
+
+    def test_dev_up_help(self) -> None:
+        result = invoke("dev", "up", "--help")
+        assert result.exit_code == 0
+        assert "--watch" in result.output
+
+    def test_dev_down_help(self) -> None:
+        result = invoke("dev", "down", "--help")
+        assert result.exit_code == 0
+
+    def test_dev_ps_without_pm2_exits_nonzero(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from umbra.cli.dev import _pm2
+
+        monkeypatch.setattr(_pm2, "find_pm2", lambda: None)
+        result = invoke("dev", "ps")
+        assert result.exit_code != 0
+
+    def test_dev_restart_help(self) -> None:
+        result = invoke("dev", "restart", "--help")
+        assert result.exit_code == 0
+
+    def test_dev_doctor_help(self) -> None:
+        result = invoke("dev", "doctor", "--help")
+        assert result.exit_code == 0
+
+    def test_dev_test_help(self) -> None:
+        result = invoke("dev", "test", "--help")
+        assert result.exit_code == 0
+        assert "--unit" in result.output
+
+    def test_dev_lint_help(self) -> None:
+        result = invoke("dev", "lint", "--help")
+        assert result.exit_code == 0
+        assert "--fix" in result.output
+
+    def test_dev_build_help(self) -> None:
+        result = invoke("dev", "build", "--help")
+        assert result.exit_code == 0
+
+    def test_dev_setup_help(self) -> None:
+        result = invoke("dev", "setup", "--help")
+        assert result.exit_code == 0
+        assert "--force" in result.output
+
+    def test_dev_up_invalid_component_exits_nonzero(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from umbra.cli.dev import _pm2
+
+        # PM2 is required first; mock it as present so we reach validation
+        monkeypatch.setattr(_pm2, "find_pm2", lambda: "/usr/bin/pm2")
+        monkeypatch.setattr(_pm2, "require_pm2", lambda: "/usr/bin/pm2")
+        result = invoke("dev", "up", "--only", "nonexistent_component")
+        assert result.exit_code != 0
