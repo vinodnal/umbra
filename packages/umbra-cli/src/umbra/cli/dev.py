@@ -246,10 +246,16 @@ def _kill_pid(pid: int) -> None:
             # (the group was created with CREATE_NEW_PROCESS_GROUP in dev_up).
             # Python's asyncio/anyio event loop translates it to
             # KeyboardInterrupt -> task-group cancellation -> daemon.close().
-            import contextlib
-
-            with contextlib.suppress(OSError, PermissionError):
+            #
+            # Use plain try/except rather than contextlib.suppress here:
+            # on CPython 3.12 for Windows, os.kill(CTRL_BREAK_EVENT) can leak
+            # an internal exception flag for WinError 87, which causes
+            # suppress.__exit__ to raise SystemError even when OSError is
+            # listed as a suppressed type.  A bare except clause clears it.
+            try:  # noqa: SIM105
                 os.kill(pid, signal.CTRL_BREAK_EVENT)
+            except (OSError, PermissionError, SystemError):
+                pass
             # Give the daemon up to 5 s to complete graceful teardown.
             for _ in range(50):
                 time.sleep(0.1)
@@ -297,7 +303,7 @@ def _port_owner(port: int) -> str:
     """Best-effort: return 'PID <n>' or '' if we can't determine the owner."""
     try:
         if sys.platform == "win32":
-            out = subprocess.check_output(
+            out = subprocess.check_output(  # noqa: S603
                 ["netstat", "-ano"],  # noqa: S607
                 stderr=subprocess.DEVNULL,
                 text=True,
@@ -745,7 +751,7 @@ def dev_up(
     # the file lock; uv prints an error but the sync is safe to skip because
     # every component uses --no-sync anyway.
     use_shell = platform.system() == "Windows"
-    _sync_result = subprocess.run(
+    _sync_result = subprocess.run(  # noqa: S603
         ["uv", "sync"],  # noqa: S607
         cwd=root,
         shell=use_shell,
