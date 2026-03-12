@@ -31,6 +31,7 @@ COMPONENTS: dict[str, dict[str, Any]] = {
         "cmd": ["uv", "run", "--no-sync", "umbra", "start", "--config", "config/dev-server.toml"],
         "desc": "Tunnel server  (API :8081)",
         "port": 9000,
+        "ready_port": 9000,  # Noise IK listener - starts immediately
         "api_port": 8081,
         "supports_reload": True,
         "pm2_autorestart": True,
@@ -40,6 +41,7 @@ COMPONENTS: dict[str, dict[str, Any]] = {
         "cmd": ["uv", "run", "--no-sync", "umbra", "start", "--config", "config/dev-client.toml"],
         "desc": "Tunnel client  (SOCKS5 :1080 / HTTP :8080 / API :8082 / metrics :9101)",
         "port": 1080,
+        "ready_port": 8082,  # API starts immediately; SOCKS5 only after tunnel connects
         "api_port": 8082,
         "supports_reload": True,
         "pm2_autorestart": True,
@@ -49,6 +51,7 @@ COMPONENTS: dict[str, dict[str, Any]] = {
         "cmd": ["pnpm", "--filter", "umbra-web", "dev"],
         "desc": "Next.js dashboard  :3000",
         "port": 3000,
+        "ready_port": 3000,
         "api_port": None,
         "supports_reload": False,
         "pm2_autorestart": False,

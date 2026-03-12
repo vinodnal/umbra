@@ -100,10 +100,14 @@ def register_up(app: typer.Typer) -> None:
         # ── Wait for ports ────────────────────────────────────────────────
         for name in names:
             cfg = COMPONENTS[name]
-            port = cfg.get("port")
+            # Use ready_port (falls back to port) — client API starts
+            # immediately; SOCKS5 only binds after the tunnel is established.
+            port = cfg.get("ready_port") or cfg.get("port")
+            # Next.js needs more time to compile; Python daemons start fast.
+            timeout = 60.0 if name == "web" else 30.0
             if port:
                 color = LOG_COLORS.get(name, "white")
-                ok = wait_for_port(port, timeout=30.0)
+                ok = wait_for_port(port, timeout=timeout)
                 symbol = "[green]✓[/green]" if ok else "[yellow]⚠[/yellow]"
                 console.print(
                     f"  {symbol} [{color}]{name}[/][dim]:{port}[/dim] "

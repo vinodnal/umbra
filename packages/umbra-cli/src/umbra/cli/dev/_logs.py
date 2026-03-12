@@ -59,8 +59,9 @@ def print_log_line(
         else:
             console.print(f"{prefix}{clean}")
     else:
-        prefix = "" if no_prefix else f"{name:<{label_width}} │ "
-        sys.stdout.write(f"{prefix}{clean}\n")
+        prefix = "" if no_prefix else f"{name:<{label_width}} \u2502 "
+        line = f"{prefix}{clean}\n"
+        sys.stdout.buffer.write(line.encode(sys.stdout.encoding or "utf-8", errors="replace"))
         sys.stdout.flush()
 
 
