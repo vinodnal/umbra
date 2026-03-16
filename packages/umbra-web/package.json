@@ -14,7 +14,7 @@
     "next": "^14.2.0",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
-    "framer-motion": "^12.35.0",
+    "framer-motion": "^12.37.0",
     "date-fns": "^4.1.0",
     "zod": "^4.3.6",
     "react-hook-form": "^7.71.2",
