@@ -88,8 +88,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: pnpm/action-setup@v4
-        # No 'version' here — pnpm/action-setup@v4 reads from
+      - uses: pnpm/action-setup@v5
+        # No 'version' here — pnpm/action-setup@v5 reads from
         # the root package.json "packageManager" field automatically.
         # Specifying both causes ERR_PNPM_BAD_PM_VERSION.
 
