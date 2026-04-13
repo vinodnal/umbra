@@ -49,7 +49,7 @@ dev = [
     "ruff>=0.9",
     "pre-commit>=4.0",
     "commitizen>=4.1",
-    "testcontainers>=4.8",
+    "testcontainers>=4.14.2",
     # Workspace packages — editable installs for development
     "umbra-api",
     "umbra-cli",
